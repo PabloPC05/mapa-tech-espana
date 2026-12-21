@@ -41,5 +41,30 @@
       "url": "https://fabcasadelmig.cat/",
       "source": "https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic/taller-impressio-3d-amb-ia-99400769969"
     }
+  },
+  {
+    "id": "capturaabandeirav2",
+    "organizer": "Captura a Bandeira",
+    "name": "Captura a Bandeira v2 · CTF estudiantil",
+    "city": "Santiago de Compostela",
+    "coords": [
+      -8.54569,
+      42.88052
+    ],
+    "type": "CTF",
+    "url": "https://capturaabandeira.es/",
+    "start": "2027-02-04",
+    "end": "2027-02-04",
+    "place": {
+      "venue": "Edificio Emprendia · Campus Sur, USC",
+      "source": "https://capturaabandeira.es/"
+    },
+    "references": [
+      "https://es.linkedin.com/posts/mart%C3%ADn-gonz%C3%A1lez-dios_captura-a-bandeira-v2-evento-ctf-activity-7538538889855045632-dtzE"
+    ],
+    "registration": {
+      "url": "https://capturaabandeira.es/",
+      "source": "https://capturaabandeira.es/"
+    }
   }
 ]

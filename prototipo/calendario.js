@@ -19,7 +19,7 @@ function createCalendar(params){
   }
   const fields=['region','province','city']
   const placeholders=['Todas las comunidades','Todas las provincias','Todos los municipios']
-  const categories=['Hackathons','Charlas','Talleres','Conferencias','Meetups']
+  const categories=['Hackathons','Charlas','Talleres','Conferencias','Meetups','CTF','Competiciones']
   const value=(e,k)=>k==='city'?e.town:e[k]
   let area=null
   let active=params.get('vista')==='calendario',loaded=false

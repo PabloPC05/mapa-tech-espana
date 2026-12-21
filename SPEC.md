@@ -1,6 +1,6 @@
 # OSIX Action · Ecosistema estudiantil en España
 
-**Fase 0 · Diseño propuesto · 21 de diciembre de 2026.** Este documento describe el objetivo y la transición desde el prototipo. Las decisiones de la sección 7 requieren validación antes de implementar. No se ha migrado la base ni activado ningún servicio.
+**Catálogo estudiantil v2 · 21 de diciembre de 2026.** Diseño aprobado y migración aplicada en desarrollo. Las secciones de diseño describen también los criterios objetivo. Consultar [MEDICIONES.md](MEDICIONES.md) para la cobertura comprobada y [OPERACION-OSIX.md](OPERACION-OSIX.md) para las tareas de servidor pendientes.
 
 ## 1. Qué entra en el catálogo
 
@@ -168,7 +168,7 @@ Inspección de la copia local del 21 de diciembre. Las rutas siguientes son rela
 
 **Fase 3 · Startups y operación.** Probar altas, reconfirmación, caducidad y recuperación con reloj simulado y correo de prueba. Entregar fichas SEO de las tres entidades, paquete operativo y medición de cobertura. **Parar antes de activar servicios externos.**
 
-## 7. Decisiones para validar con Pablo
+## 7. Decisiones de diseño
 
 | Decisión | Propuesta de Fase 0 |
 |---|---|
@@ -179,4 +179,4 @@ Inspección de la copia local del 21 de diciembre. Las rutas siguientes son rela
 | Gobernanza | Revisión interna de OSIX Action para altas externas y casos dudosos. PR para cambios de código y conectores. |
 | Dominio y operación | Usar `OSIX_PUBLIC_URL` sin fijar dominio. Elegir destino, proveedor de API, correo y avisos antes de activar cada servicio. |
 
-La aprobación de este diseño habilita únicamente la Fase 1. Ninguna fase autoriza por sí misma el despliegue de infraestructura.
+Las fases de desarrollo y migración local están autorizadas. La activación de infraestructura externa se decide aparte.

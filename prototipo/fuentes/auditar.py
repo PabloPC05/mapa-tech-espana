@@ -164,6 +164,25 @@ def audit(base=None, root=ROOT):
     check(visited == cities, agenda, f'ciudades sin página: {sorted(cities - visited)}')
 
     check(len(domains) == 1, agenda, 'dominios canónicos inconsistentes')
+    if data.get('schemaVersion')==2:
+        org_ids=set()
+        for folder,field in [('organizaciones','organizations'),('startups','startups')]:
+            index=page(origin+folder+'/')
+            body=json.loads(read(origin+folder+'.json'))
+            check(body['revision']==data['revision'] and body['scope']=='student',origin+folder,'revisión inconsistente')
+            seen=set()
+            for item in body[field]:
+                target=origin+folder+'/'+item['id']+'/'
+                doc=page(target)
+                check(target in index.links and text(item['name']) in doc.body and item['sourceUrl'] in doc.links,
+                      target,'ficha sin enlace, nombre o fuente')
+                check(item['id'] not in seen and item['status']=='active' and item['verifiedAt'] and item['sources'],
+                      target,'identidad o estado inválido')
+                seen.add(item['id'])
+            if field=='organizations':org_ids=seen
+        for row in rows:
+            check(row.get('organizationId') in org_ids|{None} and row['status']=='active' and row['verifiedAt']
+                  and row['sources'] and row['eligibility'] in ('organizer','audience','both'),agenda,'vínculo sin verificar')
     return dict(modo=base or 'disco', fecha=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
                 catalogo=data.get('updatedAt'), fichas=len(rows), legibles=readable,
                 porcentaje=round(100*readable/len(rows), 2) if rows else None,

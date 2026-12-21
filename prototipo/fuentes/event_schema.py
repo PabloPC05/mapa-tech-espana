@@ -69,7 +69,7 @@ def _previous(item):
 
 
 def _state(item):
-    state = item.get('status', 'confirmed')
+    state = item.get('eventState') or item.get('status', 'confirmed')
     if item.get('cancelled') or state == 'cancelled':
         return 'cancelled'
     if state == 'postponed':

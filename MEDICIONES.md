@@ -1,5 +1,11 @@
 # Medición de la agenda
 
+## Cambio de ámbito del 21 de diciembre de 2026
+
+El ensayo, la migración local y una reconstrucción desde SQLite vacío produjeron 9 eventos, 47 organizaciones y 3 proyectos. De los 79 eventos visibles anteriores se conservaron 9 con prueba estudiantil, 7 fechados y 2 sin día confirmado. Son ocho hackathones y un CTF. Hay 2 vínculos directos con un colectivo y 7 convocatorias acreditadas por su público. Las nueve convocatorias y los tres proyectos parten de páginas seleccionadas. No se contabilizan como descubrimientos autónomos. Las 59 fichas pasan la auditoría HTML. Ningún evento tiene por ahora el conjunto completo de sede y dirección exigido para el marcado Event. La muestra no permite estimar cobertura nacional.
+
+## Mediciones históricas
+
 ## Lectura sin JavaScript
 
 Desde la raíz del repositorio, ejecutar sobre la misma versión de `agenda.json` y de las páginas generadas.
@@ -103,3 +109,9 @@ La publicación pasa de 117 a 108 fichas al limitar a tres las próximas sesione
 Se probaron siete calendarios adicionales en Navarra, Cantabria, Murcia, Toledo, Mallorca y Cáceres. Todos respondieron con iCalendar válido y sin próximas convocatorias. Se retiraron cinco feeds científicos de la consulta periódica y se mantiene RedIRIS. La web ya no publica el directorio de organizaciones.
 
 En la demo de Vercel la agenda es una instantánea y el contacto abre la aplicación de correo. El sitio no almacena mensajes. Se comprobaron en WebKit y Chromium las entradas de Impacthon desde lista, marcador y tarjeta destacada. Solo la tarjeta activa la escena binaria.
+
+## 21 de diciembre de 2026 · Ámbito comunitario
+
+La agenda anterior contenía 108 eventos de todo tipo. Tras aplicar el criterio de organización comunitaria, revisar los calendarios de Luma y RadarTech y recorrer los grupos adicionales se publicaron 79 fichas en 25 municipios, 20 provincias y 12 comunidades autónomas. Una ficha carece de municipio confirmado. Se publicaron también 13 titulares de tres canales independientes de la agenda. El número de fichas no mide el número de organizadores distintos.
+
+De 159 entradas activas del directorio con ubicación y referencias a Meetup se probaron 115 calendarios adicionales distintos en dos tandas de 28 y 87. 108 se leyeron sin error y siete fallaron. Tras cruzar con los eventos existentes y limitar las series recurrentes quedaron seis sesiones adicionales, en Málaga y Madrid. El informe local distingue el catálogo interno de la cobertura publicada en el campo `alcance`.

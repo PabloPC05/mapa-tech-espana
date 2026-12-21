@@ -1,0 +1,11 @@
+[Unit]
+Description=Revisión de OSIX Action cada media hora
+
+[Timer]
+OnCalendar=*-*-* *:00,30:00
+Persistent=true
+RandomizedDelaySec=60
+Unit=osix-catalogo.service
+
+[Install]
+WantedBy=timers.target

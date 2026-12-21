@@ -4,7 +4,7 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from subprocess import run,Popen
 from threading import Thread,Event
 import sys,os
-import contacto
+import contacto, intake
 
 root=Path(__file__).resolve().parent.parent
 os.chdir(root)
@@ -24,7 +24,9 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_error(404)
 
     def do_POST(self):
-        self.send_response(contacto.recibir(self))
+        status=contacto.recibir(self) if self.path=='/api/contacto' else intake.receive(self)
+        if status is None:return
+        self.send_response(status)
         self.send_header('Cache-Control','no-store')
         self.send_header('Content-Length','0')
         self.end_headers()

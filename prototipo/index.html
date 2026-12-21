@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OSIX Action · Eventos tecnológicos en España</title>
-  <meta name="description" content="Explora el mapa y el calendario de hackathons, conferencias y encuentros tecnológicos de España. Descubre los eventos de OSIX Action.">
+  <title>OSIX Action · Eventos, organizaciones y startups estudiantiles</title>
+  <meta name="description" content="Explora el mapa y el calendario de eventos para estudiantes en España. Descubre asociaciones universitarias y proyectos creados por estudiantes.">
   <link rel="icon" href="favicon.svg">
   <link rel="stylesheet" href="zona.css">
   <link rel="stylesheet" href="propios.css">
@@ -20,10 +20,11 @@
     <a href="./" class="site-id"><img src="propios/action.svg" alt="OSIX Action"></a>
     <button class="menu-key" aria-controls="site-links" aria-expanded="false" hidden>Menú ☰</button>
     <div role="navigation" aria-label="Principal" id="site-links">
-      <a href="./#propios">Nuestros hackathons</a>
-      <a href="./#eventos">Explorar eventos</a>
-      <a href="agenda/">Fichas</a>
-      <a href="historia.html">Nuestra historia</a>
+      <a href="./#propios">Hackathons</a>
+      <a href="./#eventos">Eventos</a>
+      <a href="organizaciones/">Organizaciones</a>
+      <a href="startups/">Startups</a>
+      <a href="historia.html">Historia</a>
       <a href="./#contacto">Contacto</a>
       <a class="subscribe" href="./?newsletter=1#eventos">Newsletter ↗</a>
     </div>
@@ -32,7 +33,7 @@
     <section class="hero">
       <img src="encuentro.jpg" alt="" fetchpriority="high">
       <h1>La tecnología<br>se vive en persona.</h1>
-      <p>Encuentra hackathons, charlas y talleres en toda España.</p>
+      <p>Encuentra eventos, asociaciones y startups de estudiantes en España.</p>
       <div class="hero-actions">
         <a href="historia.html">Nuestra historia <span>↗</span></a>
       </div>
@@ -41,13 +42,21 @@
       <h2 id="own-title">Organizados por OSIX</h2>
       <div id="features">
         <a href="campus.html?evento=impacthon2027">Impacthon USC 2027 · Partner especial Lovable ↗</a>
-        <a href="campus.html?evento=vixia2027">Vixía · Galicia ↗</a>
       </div>
     </section>
     <section id="eventos" aria-labelledby="explore-title">
-      <div class="explore-title"><h2 id="explore-title">Agenda tecnológica</h2><a href="agenda/">Todas las fichas ↗</a></div>
+      <div class="explore-title"><h2 id="explore-title">Agenda estudiantil</h2><a href="agenda/">Todas las fichas ↗</a></div>
       <iframe allowfullscreen src="campus.html" aria-label="Buscar y explorar eventos en España"></iframe>
     </section>
+    <section id="alta">
+      <div><h2>¿Falta alguien?</h2><p>Comparte la web de tu asociación, un evento para estudiantes o un proyecto nacido en la universidad. Revisaremos la fuente antes de publicarla.</p></div>
+      <form action="/api/submit" method="post">
+        <label>Tipo de ficha<select name="kind"><option value="auto">Detectar automáticamente</option><option value="organization">Organización</option><option value="event">Evento</option><option value="startup">Startup o proyecto</option></select></label>
+        <label>Enlace público<input required type="url" name="url" placeholder="https://" pattern="https://.*" maxlength="1800"></label>
+        <button>Proponer ficha ↗</button><small role="status" aria-live="polite"></small>
+      </form>
+    </section>
+    <script defer src="alta.js"></script>
   </main>
   <footer id="contacto">
     <div class="contact-grid">

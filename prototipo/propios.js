@@ -19,7 +19,7 @@ const ActionArt=(()=>{
     }
     const label=document.createElement('div')
     label.className='art-label'
-    const year=(event.start||event.expectedMonth||'').slice(0,4)
+    const year=(event.start||event.expectedMonth||event.expected?.match(/20[0-9]{2}/)?.[0]||'').slice(0,4)
     label.textContent=impact?'ETSE  /  USC   ·   '+year+'   ·   36 H':'GALICIA  /  DEFENSA Y EMERGENCIAS'
     const name=document.createElement(detail?'h2':'strong')
     name.className='art-title'

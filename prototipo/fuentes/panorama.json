@@ -1,0 +1,49 @@
+[
+  {
+    "id": "luma-expresso",
+    "kind": "luma",
+    "url": "https://luma.com/expresso",
+    "curated": true
+  },
+  {
+    "id": "luma-exponential",
+    "kind": "luma",
+    "url": "https://luma.com/exponential",
+    "curated": true
+  },
+  {
+    "id": "luma-madrid",
+    "kind": "luma",
+    "url": "https://luma.com/madrid",
+    "curated": false
+  },
+  {
+    "id": "luma-barcelona",
+    "kind": "luma",
+    "url": "https://luma.com/barcelona",
+    "curated": false
+  },
+  {
+    "id": "radartech",
+    "kind": "radar",
+    "url": "https://www.radartech.es/eventos"
+  },
+  {
+    "id": "rss-exponential",
+    "kind": "press",
+    "name": "Exponential News",
+    "url": "https://news.goexponential.org/rss"
+  },
+  {
+    "id": "rss-ms",
+    "kind": "press",
+    "name": "Microsoft User Groups Spain",
+    "url": "https://www.microsoftusergroups.es/api/feeds/archive.rss"
+  },
+  {
+    "id": "rss-rooted",
+    "kind": "press",
+    "name": "RootedCON",
+    "url": "https://rootedcon.com/feed/"
+  }
+]

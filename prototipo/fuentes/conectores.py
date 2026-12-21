@@ -71,7 +71,9 @@ def normalize(source, title, description, url, start, end, location, organizer=N
 def tribe(source):
     for page in range(1, 6):
         url = source['url'] + (f'?page={page}' if page > 1 else '')
-        data = json.loads(fetch(url)[0])
+        raw = fetch(url)[0]
+        if source.get('_capture'):source.update(_raw=raw,_source=url)
+        data = json.loads(raw)
         count(source, 'paginas')
         for row in data['events']:
             count(source, 'leidos')
@@ -98,7 +100,8 @@ def tribe(source):
                 value = row.get(key) or ''
                 return value[:10] if row.get('all_day') else value.replace(' ', 'T')
             yield normalize(source, clean(row.get('title')), clean(row.get('description')), row.get('url'),
-                            stamp('start_date'), stamp('end_date'), location)
+                            stamp('start_date'), stamp('end_date'), location,
+                            next((o for o in (row.get('organizer') or []) if isinstance(o,dict) and o.get('organizer')),{}).get('organizer'))
         if page >= data['total_pages']:
             return
     partial(source, 'Quedan páginas Tribe sin leer')
@@ -276,7 +279,9 @@ def meetup_detail(source, event, organizer, description):
 
 def calendar(source, fallback=None):
     from icalendar import Calendar
-    data = Calendar.from_ical(fetch(source['url'])[0])
+    raw = fetch(source['url'])[0]
+    if source.get('_capture'):source['_raw']=raw
+    data = Calendar.from_ical(raw)
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return

@@ -83,14 +83,14 @@ def request(url,binary=False,*,clean=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
     ip = socket.gethostbyname(domain)
-    if not ipaddress.ip_address(ip).is_global:
+    if not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast:
         raise ValueError('Destino no público')
     time.sleep(max(0,last[domain]+0.65-time.monotonic()))
     last[domain]=time.monotonic()
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
     tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
-    raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
+    raw = subprocess.check_output(['curl','-q','-gs','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
         *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
         '--',url],timeout=12)

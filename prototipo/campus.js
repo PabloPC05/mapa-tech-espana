@@ -18,15 +18,17 @@ const embedded=document.documentElement.classList.contains('embedded')
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
 const kinds=new Set()
+let headlines=[],stream="press"
 let agenda=[],tab=['saved','news'].includes(params.get('tab'))?params.get('tab'):'events',active,venue,vigo=false,origin,previousView,visible=[]
 let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
 let palettes={},brands={}
 const calendar=createCalendar(params)
 if(embedded)setupExpansion()
 function install({data,colors,logos,revision}){
+  headlines=Array.isArray(data.headlines)?data.headlines:[]
   const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
-  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.status)&&(!a.end||a.end>=today))
+  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
   agenda=rows.map(a=>{
     const location=a.place||logos[a.id]
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
@@ -49,7 +51,7 @@ function install({data,colors,logos,revision}){
     pendingFeature=null
   }
 }
-const snapshotKey='osix-agenda-v1'
+const snapshotKey='osix-agenda-student-v2'
 async function resource(name){
   const response=await fetch(name,{cache:'no-store'})
   if(!response.ok)throw new Error(name+' HTTP '+response.status)
@@ -64,7 +66,7 @@ async function updateFeed(){
     const revision=names.map(name=>files[name].sha256).join('-')
     if(stamp===revision)return
     const [data,colors,logos]=await Promise.all(names.map(async name=>{
-      const bytes=await (await resource(name)).arrayBuffer()
+      const bytes=await (await resource(files[name].path||name)).arrayBuffer()
       if(globalThis.crypto?.subtle){
         const digest=await crypto.subtle.digest('SHA-256',bytes)
         const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
@@ -95,6 +97,8 @@ window.addEventListener('online',updateFeed)
 setInterval(updateFeed,60000)
 document.addEventListener('visibilitychange',updateFeed)
 const glyphs={
+  CTF:'<path d="M5 21V4m0 1c5-5 9 4 15-1v10c-6 5-10-4-15 1"/>',
+  Competiciones:'<path d="M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v6m-5 1h10"/>',
   Todos:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   Hackathons:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/>',
   Conferencias:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10M6 9h12m-12 4h6"/>',
@@ -180,8 +184,44 @@ function toggleSaved(a){
   catch{return saved.has(a.id)?'Añadido a favoritos solo durante esta sesión':'Eliminado de favoritos solo durante esta sesión'}
   return saved.has(a.id)?'Añadido a favoritos':'Eliminado de favoritos'
 }
+function inPress(){return tab==='news'&&stream==='press'}
+for(const b of document.querySelectorAll('[data-stream]')){
+  b.onclick=()=>{
+    stream=b.dataset.stream
+    if(showing)closeEvent(false)
+    clearFilters()
+  }
+}
+function pressList(){
+  const term=normalize($('#query').value.trim())
+  const key=JSON.stringify(['press',stamp,term])
+  if(previousRows===key)return
+  previousRows=key
+  $('#count').parentElement.hidden=true
+  const list=$('#list')
+  list.replaceChildren()
+  for(const item of headlines){
+    if(!normalize([item.source,item.title,item.kind].join(' ')).includes(term))continue
+    const a=externalLink(item.url,'')
+    if(!a)continue
+    a.className='press-item'
+    const line=document.createElement('small')
+    line.textContent=item.source+' · Revisado el '+new Date(item.published).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'Europe/Madrid'})
+    const title=document.createElement('strong')
+    title.textContent=item.title+' ↗'
+    a.append(line,title)
+    list.append(a)
+  }
+  list.classList.toggle('empty',!list.childElementCount)
+  if(!list.childElementCount)list.textContent=term?'No hay noticias para esta búsqueda.':'Sin noticias recientes.'
+  list.scrollTop=0
+}
 function render(){
-  const query=normalize($('#query').value.trim())
+  document.body.classList.toggle('news-mode',tab==='news')
+  for(const b of document.querySelectorAll('[data-stream]'))b.setAttribute('aria-pressed',b.dataset.stream===stream)
+  $('#query').placeholder=inPress()?'Busca noticias o comunidades':'Busca un evento, tema o lugar'
+  $('#query').setAttribute('aria-label',$('#query').placeholder)
+  const query=inPress()?'':normalize($('#query').value.trim())
   $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab))
   document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind?kinds.has(b.dataset.kind):!kinds.size))
@@ -198,6 +238,7 @@ let previousRows='',venueGroup
 $('#clearVenue').onclick=()=>{if(calendar.day)return calendar.clearDay();venueGroup=null;updateList()}
 function updateList(){
   if(showing)return
+  if(inPress())return pressList()
   const area=map?.getBounds()
   const areaRows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
   const rows=calendar.active?calendar.rows(visible):venueGroup?areaRows.filter(a=>venueGroup.ids.has(a.id)):areaRows
@@ -438,10 +479,11 @@ for(const button of document.querySelectorAll('[data-tab]')){
   button.onclick=()=>{
     if(showing)closeEvent(false)
     tab=button.dataset.tab
+    stream='press'
     clearFilters()
   }
 }
-for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups']){
+for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups','CTF','Competiciones']){
   const button=document.createElement('button')
   button.dataset.kind=type
   button.innerHTML='<span class="selection" aria-hidden="true"></span>'+symbol(type||'Todos')
@@ -788,6 +830,18 @@ function setupTicket(a){
     const organizer=document.createElement('p')
     organizer.textContent='Organiza · '+a.organizer
     $('#actions').before(organizer)
+  }
+  if(a.communitySource&&a.communitySource!==a.url){
+    const proof=externalLink(a.communitySource,'Ver convocatoria de la comunidad ↗')
+    if(proof)$('#actions').before(proof)
+  }
+  if(a.source_id==='radartech'){
+    const credit=document.createElement('small')
+    credit.append('Datos adaptados de ',externalLink(a.listingUrl,'RadarTech')||'RadarTech',' · ',
+      externalLink('https://eventos.wiki/','eventos.wiki'),' · ',externalLink('https://agenda-tech.h1756.es/','Agenda Tech'),
+      ' · ',externalLink('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0'),' · ',
+      externalLink('https://github.com/tech-conferences/conference-data/blob/main/LICENSE','confs.tech (MIT)'))
+    $('#actions').before(credit)
   }
   if(a.specialPartners?.length){
     const partner=document.createElement('p')

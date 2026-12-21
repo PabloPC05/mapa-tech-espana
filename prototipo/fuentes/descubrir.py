@@ -33,7 +33,7 @@ COMPUTING_HOSTS = {'agenda.ciemat.es','indico.ifca.es','indico.cells.es','indico
     if feed.get('computing_only')
 }
 TOPIC = re.compile(
-    COMPUTING + r'|\b(?:go|react|angular|vue|agentes?|electr[oó]nica|ia|ai)\b|hack(?:at[hóo]|athon|udc|vigo)|game ?jam|tech\b|'
+    COMPUTING + r'|\b(?:go|react|angular|vue|agentes?|electr[oó]nica|ia|ai)\b|\bctfs?\b|capture the flag|captura (?:a bandeira|la bandera)|olimpiada inform[aá]tica|hack(?:at[hóo]|athon|udc|vigo)|game ?jam|tech\b|'
     r'developers?|cyber|\.net\b|dotnet|automatizaci[oó]n|blockchain|GDG|DevFest|Gemini|maker(?:space| faire)?|'
     r'fab[ -]?lab|fabrica(?:ción|ció) digital|impressi[oó] 3d|impresi[oó]n 3d', re.I)
 MONTHS='enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
@@ -185,7 +185,10 @@ def fields(item,source):
         if place:data['place']=dict(place,source=source)
     for key in ('organizer','performer'):
         party=item.get(key)
-        if isinstance(party,list):party=next(iter(party),None)
+        if isinstance(party,list):
+            if key=='organizer' and len(party)>1:
+                data['coOrganizers']=[str(v.get('name','') if isinstance(v,dict) else v)[:150] for v in party]
+            party=next(iter(party),None)
         if isinstance(party,dict):party=party.get('name')
         if isinstance(party,str) and party.strip():data[key]=party.strip()[:150]
     for key,tag in [('startAt','startDate'),('endAt','endDate')]:
@@ -263,6 +266,8 @@ def parse(item,url,*,allow_external=False):
     kind='Meetups' if host(target) == 'gdg.community.dev' and 'devfest' not in name.lower() else 'Conferencias'
     for token,label in [('game jam','Hackathons'),('gamejam','Hackathons'),('hack','Hackathons'),('meetup','Meetups'),('taller','Talleres'),('workshop','Talleres'),('charla','Charlas'),('talk','Charlas')]:
         if token in name.lower():kind=label;break
+    if re.search(r'\bctfs?\b|capture the flag|captura (?:a bandeira|la bandera)',name,re.I):kind='CTF'
+    elif re.search('olimpiada|competici[oó]n',name,re.I):kind='Competiciones'
     record=dict(name=name,type=kind,start=str(a) if a else None,end=str(b) if b else None,city=city,coords=coords(city,place),url=target,origin=host(target).removeprefix('www.'))
     if a is None:record['expected']='Fecha por confirmar'
     record.update(fields(item,url))
@@ -397,7 +402,7 @@ def brave():
     key=os.environ.get('BRAVE_SEARCH_API_KEY')
     if not key:return []
     results=[]
-    for topic in ['hackathon universidad','meetup programación','conferencia software','taller inteligencia artificial']:
+    for topic in ['hackathon asociación estudiantes','CTF comunidad ciberseguridad','encuentro comunidad makers','meetup programación','conferencia software','taller inteligencia artificial']:
         q=f'{topic} España {today().year} OR {today().year+1} -site:dev.events'
         req=Request('https://api.search.brave.com/res/v1/web/search?country=ES&search_lang=es&count=6&q='+quote(q),headers={'X-Subscription-Token':key})
         with urlopen(req,timeout=12) as res:

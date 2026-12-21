@@ -70,3 +70,18 @@ body.search-compact main{height:calc(100dvh - var(--mast))}
  body.calendar-mode.show-event #calendar{left:360px}
  body #ticket:not([hidden]){display:block}
 }
+
+[data-type=CTF]{--tone:#43c7f7}
+[data-type=Competiciones]{--tone:#ff765a}
+body #filters{flex-wrap:nowrap}
+body #filters button{min-width:0;flex:1;padding-inline:0}
+#newsModes,.news-mode #filterRow{display:none}
+body.news-mode:not(.search-compact):not(.show-event) #newsModes{
+  display:flex;align-items:center;gap:20px;height:50px;padding:0 12px;background:white;border-radius:10px
+}
+#newsModes button{border:0;background:none;font-weight:700;color:#666;font-size:14px;padding:9px 0;border-bottom:2px solid transparent}
+#newsModes button[aria-pressed=true]{color:#111;border-color:currentColor}
+#list .press-item{display:block;color:#111;background:white;padding:17px 18px;border-bottom:1px solid #ddd;text-decoration:none}
+#list .press-item small{display:block;font:11px/1.5 monospace;text-transform:uppercase;color:#555;margin-bottom:6px}
+#list .press-item strong{display:block;font-size:16px;line-height:1.35;letter-spacing:-.03em;overflow-wrap:anywhere}
+#list .press-item:is(:hover,:focus-visible) strong{text-decoration:underline;text-underline-offset:3px}

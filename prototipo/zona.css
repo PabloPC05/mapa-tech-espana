@@ -242,3 +242,5 @@ h2{font-size:clamp(28px,2.7vw,54px);letter-spacing:-.055em}
  .branches time{font-size:11px}
  .branches p{font-size:15px;line-height:1.55}
 }
+
+#features>.spot:only-child{grid-column:1/-1}

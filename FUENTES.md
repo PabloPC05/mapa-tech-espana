@@ -1,5 +1,11 @@
 # Fuentes del prototipo
 
+## Fuentes activas del catálogo estudiantil
+
+El registro vigente es `prototipo/fuentes/student.json`. IEEE España, asociaciones de Industriales UPM, RITSI y GDG on Campus alimentan el directorio junto con colectivos documentados en sus webs. Se consultan los canales públicos compatibles y las páginas de las convocatorias acreditadas. Instagram y GitHub se conservan como enlaces. Las noticias de programas y premios generan candidatos para revisión. La pertenencia de fundadores se acredita por separado.
+
+## Histórico del prototipo anterior
+
 El [seguimiento local](SEGUIMIENTO.md) combina registros editoriales, índices de eventos y anuncios de organizadores. El archivo `prototipo/fuentes/informe.json` muestra por separado las coincidencias en bruto y el catálogo publicado tras deduplicar y revisar.
 
 ## Descubrimiento
@@ -28,3 +34,13 @@ Los [21 calendarios institucionales](prototipo/fuentes/instituciones.md) se leen
 El 21 de diciembre de 2026 se comprobaron [Impacthon USC](https://impacthon.osix.tech/) y [Vixía](https://vixia.osix.tech/). La [preinscripción de Impacthon](https://impacthon.osix.tech/preinscripcion) tiene enlace propio. La [ubicación de la ETSE](https://mapagalicia.es/es/lugar/escola-tecnica-superior-de-enxenaria) se guarda como sede. El papel de Lovable en 2027 es una indicación editorial de Pablo. La portada pública del hackathon aún no enumera los partners de esa edición.
 
 El rastreador sigue las páginas de los eventos y comprueba los enlaces a subdominios de OSIX desde la web de la organización. Para las fechas previstas conserva la cita y la URL. Un mes sin día se muestra sobre el calendario y un intervalo tentativo se marca con un borde discontinuo. Ambos permanecen pendientes en SQLite. El marcado Event solo usa fechas confirmadas. Vixía permanece sin coordenadas mientras se anuncie únicamente Galicia.
+
+## Agenda comunitaria nacional
+
+La publicación exige una comunidad acreditada en `comunidad.py`. Se admiten grupos locales, colectivos estudiantiles, asociaciones técnicas y proyectos de software libre. El nombre del aula, el campus o un patrocinador no acredita al organizador. Se excluyen las convocatorias institucionales y las fichas sin evidencia. Las candidatas permanecen en SQLite. El control de caída del 30 % compara el mismo ámbito durante la migración.
+
+Los calendarios de universidades y parques de `instituciones.json` quedan fuera de la ingesta periódica. El [directorio de Community Builders](https://directory.communitybuilders.dev/) aporta grupos de Meetup activos con un único municipio identificable. Se contrasta la ubicación con el índice municipal y se alternan 28 grupos por ciclo, priorizando municipios distintos. El directorio solo sirve para descubrir calendarios. Las fichas proceden de cada convocatoria pública.
+
+`actualizar.py --comunidades` procesa una tanda. `--panorama` revisa Luma, [RadarTech](https://www.radartech.es/eventos) y los RSS de Exponential News, Microsoft User Groups Spain y RootedCON. Ambas tareas se incluyen en la pasada completa. Los titulares enlazan a su origen y caducan en 45 días, con un máximo de seis por canal. Su fecha de publicación nunca se utiliza como fecha de celebración.
+
+[Captura a Bandeira](https://capturaabandeira.es/) se incorporó editorialmente. La convocatoria estudiantil anuncia el jueves 4 de febrero en Emprendia. El año 2027 se dedujo del calendario de la próxima edición. [Exponential en Santiago](https://luma.com/8guec93e) se obtuvo del calendario de Expresso. Si la sede es privada se indica solo el municipio.

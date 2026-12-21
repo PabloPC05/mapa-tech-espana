@@ -1,0 +1,18 @@
+[Unit]
+Description=Revisar el catálogo estudiantil de OSIX Action
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=osix
+WorkingDirectory=/srv/osix-action
+EnvironmentFile=/etc/osix-action.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/osix-action/.venv/bin/python prototipo/fuentes/actualizar.py --tick
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/osix-action/datos /srv/osix-action/prototipo
+TimeoutStartSec=25min

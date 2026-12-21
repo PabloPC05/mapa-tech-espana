@@ -1,0 +1,17 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Confirmar proyecto · OSIX Action</title><link rel="stylesheet" href="agenda.css">
+<header><a href="./">OSIX Action</a></header><main><h1>¿Sigue activo tu proyecto?</h1>
+<button>Confirmar actividad</button><p role="status"></p></main>
+<script>
+const token=location.hash.slice(1)
+history.replaceState(null,'',location.pathname)
+const button=document.querySelector('button')
+button.onclick=async()=>{
+  button.disabled=true
+  try{
+    const response=await fetch('/api/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
+    if(!response.ok&&response.status!==410)throw Error()
+    document.querySelector('p').textContent=response.ok?'Actividad confirmada. Gracias.':'El enlace ha caducado o ya se ha utilizado.'
+  }catch{button.disabled=false;document.querySelector('p').textContent='No hemos podido confirmarlo. Inténtalo de nuevo.'}
+}
+</script></html>

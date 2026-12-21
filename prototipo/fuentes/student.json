@@ -1,0 +1,238 @@
+{
+  "directories": [
+    {
+      "adapter": "ritsi",
+      "url": "https://ritsi.org/socios/",
+      "id": "ritsi",
+      "kind": "Representación estudiantil",
+      "name": "RITSI",
+      "quote": "estructuras de representación estudiantil",
+      "links": [
+        "https://github.com/RITSI",
+        "https://www.instagram.com/asociacion.ritsi/"
+      ]
+    },
+    {
+      "adapter": "ieee",
+      "url": "https://ieeespain.org/grupos/ramas-estudiantes/"
+    },
+    {
+      "adapter": "upm",
+      "url": "https://www.industriales.upm.es/estudiantes/participacion-de-estudiantes/asociaciones-de-estudiantes/"
+    },
+    {
+      "adapter": "gdg",
+      "url": "https://gdg.community.dev/chapters/"
+    },
+    {
+      "adapter": "hackudc2027acoruna",
+      "url": "https://hackudc.com/",
+      "id": "gpul",
+      "kind": "Asociación estudiantil",
+      "name": "GPUL",
+      "university": "Universidade da Coruña",
+      "city": "A Coruña",
+      "quote": "GPUL, una asociación de estudiantes sin ánimo de lucro",
+      "links": [
+        "https://hackudc.com/",
+        "https://github.com/gpul-org",
+        "https://www.instagram.com/gpul_"
+      ]
+    },
+    {
+      "adapter": "hackupc",
+      "url": "https://hackupc.com/",
+      "id": "hackers-upc",
+      "kind": "Asociación estudiantil",
+      "name": "Hackers@UPC",
+      "university": "Universitat Politècnica de Catalunya",
+      "city": "Barcelona",
+      "quote": "Hackers@UPC is a non-profit student organization at Universitat Politècnica de Catalunya",
+      "links": [
+        "https://hackersatupc.org/",
+        "https://hackupc.com/",
+        "https://www.instagram.com/hackupc/"
+      ]
+    },
+    {
+      "adapter": "astro",
+      "url": "https://hackasturias.com/manifiesto",
+      "id": "hackasturias",
+      "kind": "Equipo estudiantil",
+      "name": "HackAsturIAs",
+      "university": "Universidad de Oviedo",
+      "city": "Oviedo",
+      "quote": "HackAsturIAs lo organizamos Pablo Martín , estudiante de Ingeniería de Organización Industrial",
+      "links": [
+        "https://hackasturias.com/",
+        "https://instagram.com/hackasturias"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "hackudc2027acoruna",
+      "name": "HackUDC",
+      "city": "A Coruña",
+      "quote": "Pueden participar estudiantes y personas recién graduadas",
+      "dates": "26 al 28 de febrero de 2027",
+      "organization": "gpul",
+      "adapter": "event",
+      "url": "https://hackudc.com/",
+      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)"
+    },
+    {
+      "id": "hackasturias2027oviedo",
+      "name": "HackAsturIAs",
+      "city": "Oviedo",
+      "quote": "HackAsturIAs",
+      "dates": "30 de enero de 2027",
+      "organization": "hackasturias",
+      "adapter": "event",
+      "url": "https://hackasturias.com/",
+      "signup": "/signup"
+    },
+    {
+      "id": "beyondcode2027fuenlabrada",
+      "name": "Beyond Code Hackathon",
+      "city": "Fuenlabrada",
+      "quote": "brings together students who are passionate about technology",
+      "dates": "February 8–12, 2027",
+      "organization": null,
+      "adapter": "event",
+      "url": "https://luma.com/6hfklip9",
+      "venue": "King Juan Carlos University Fuenlabrada Campus",
+      "signup": "https://luma.com/6hfklip9"
+    },
+    {
+      "id": "fpup2027valladolid",
+      "name": "Hackathon FP UP IV edición",
+      "city": "Valladolid",
+      "quote": "estudiantes de FP ideen",
+      "dates": "19 de enero de 2027",
+      "organization": null,
+      "adapter": "event",
+      "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+      "venue": "Madison Arena Valladolid"
+    },
+    {
+      "id": "hpecds2027madrid",
+      "name": "HPE CDS Tech Challenge",
+      "city": "Las Rozas de Madrid",
+      "quote": "Tech Challenge está dirigido a estudiantes",
+      "dates": "17 y 18 de abril de 2027",
+      "organization": null,
+      "adapter": "event",
+      "url": "https://cdstechchallenge.com/",
+      "locality": "Las Rozas, Madrid"
+    },
+    {
+      "id": "capturaabandeirav2",
+      "name": "Captura a Bandeira",
+      "city": "Santiago de Compostela",
+      "quote": "Para participar es obligatorio ser estudiante",
+      "dates": null,
+      "organization": null,
+      "adapter": "event",
+      "url": "https://capturaabandeira.es/locales/es/translation.json",
+      "venue": "Edificio Emprendia",
+      "type": "CTF",
+      "public": "https://capturaabandeira.es/",
+      "expected": "4 de febrero",
+      "extra": "Año por confirmar"
+    },
+    {
+      "id": "impacthon2027",
+      "name": "Impacthon USC 2027",
+      "city": "Santiago de Compostela",
+      "quote": "¿Y si no soy estudiante universitario? > El ambiente será mayoritariamente universitario",
+      "dates": null,
+      "organization": null,
+      "adapter": "event",
+      "url": "https://impacthon.osix.tech/",
+      "expected": "abril de 2027",
+      "venue": "ETSE",
+      "signup": "/preinscripcion"
+    },
+    {
+      "id": "urjchackathon2027marzo",
+      "name": "Hackathon: resolviendo problemas reales de empresas",
+      "city": "Móstoles",
+      "quote": "principalmente de bachillerato y ciclos formativos",
+      "dates": "4 de marzo de 2027",
+      "organization": null,
+      "adapter": "event",
+      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    },
+    {
+      "id": "urjchackathon2027abril",
+      "name": "Hackathon: resolviendo problemas reales de empresas",
+      "city": "Móstoles",
+      "quote": "principalmente de bachillerato y ciclos formativos",
+      "dates": "22 de abril de 2027",
+      "organization": null,
+      "adapter": "event",
+      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    }
+  ],
+  "startups": [
+    {
+      "adapter": "program",
+      "name": "Kreios Space",
+      "university": "Universitat Politècnica de Catalunya",
+      "program": "Emprèn UPC",
+      "url": "https://www.upc.edu/es/sala-de-prensa/noticias/la-start-up-kreios-space-creada-por-estudiantes-de-la-eseiaat-de-la-upc-recibe-una-financiacion-de-20-000-euros-del-proyecto-europeo-galactica",
+      "quote": "fundada por siete estudiantes",
+      "stage": "constituida",
+      "legal": "https://www.kreiosspace.com/privacy",
+      "website": "https://www.kreiosspace.com/",
+      "legalQuote": "Kreios Space Ltd"
+    },
+    {
+      "adapter": "program",
+      "name": "Myko",
+      "university": "Universitat Politècnica de València",
+      "program": "imaginPlanet Challenge",
+      "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html",
+      "quote": "estudiantes del Máster Universitario",
+      "stage": "proyecto",
+      "stageQuote": "Myko, el proyecto de construcción sostenible"
+    },
+    {
+      "adapter": "program",
+      "name": "Bisounds",
+      "university": "Universidad Politécnica de Madrid",
+      "program": "actúaUPM",
+      "url": "https://www.etsit.upm.es/otros-elementos/noticias/emprendedores-valientes-y-un-poco-locos.html",
+      "quote": "estudiantes de la ETSI de Telecomunicación UPM. Ambos han fundado Bisounds",
+      "stage": "proyecto",
+      "stageQuote": "Con este proyecto empresarial"
+    }
+  ],
+  "watch": [
+    {
+      "adapter": "program",
+      "url": "https://www.ucm.es/rss/rss.php?weid=1598"
+    },
+    {
+      "adapter": "program",
+      "url": "https://www.upc.edu/es/sala-de-prensa/noticias"
+    },
+    {
+      "adapter": "program",
+      "url": "https://www.upm.es/UPM/SalaPrensa/Noticias?fmt=detail&id=728cf16ef0605810VgnVCM10000009c7648a____&prefmt=articulo"
+    },
+    {
+      "adapter": "program",
+      "url": "https://www.upv.es/entidades/ideas/informacion-challenge-campus-gandia/"
+    },
+    {
+      "adapter": "program",
+      "url": "https://www.mlh.com/seasons/2027/events"
+    },
+    {
+      "adapter": "program",
+      "url": "https://gpul.org/"
+    }
+  ]
+}

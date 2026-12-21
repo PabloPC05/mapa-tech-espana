@@ -51,6 +51,32 @@
     "type": "Hackathons",
     "url": "https://luma.com/6hfklip9"
   },
+  "capturaabandeirav2": {
+    "city": "Santiago de Compostela",
+    "coords": [
+      -8.54569,
+      42.88052
+    ],
+    "end": "2027-02-04",
+    "id": "capturaabandeirav2",
+    "name": "Captura a Bandeira v2 · CTF estudiantil",
+    "organizer": "Captura a Bandeira",
+    "origin": "capturaabandeira.es",
+    "place": {
+      "source": "https://capturaabandeira.es/",
+      "venue": "Edificio Emprendia · Campus Sur, USC"
+    },
+    "references": [
+      "https://es.linkedin.com/posts/mart%C3%ADn-gonz%C3%A1lez-dios_captura-a-bandeira-v2-evento-ctf-activity-7538538889855045632-dtzE"
+    ],
+    "registration": {
+      "source": "https://capturaabandeira.es/",
+      "url": "https://capturaabandeira.es/"
+    },
+    "start": "2027-02-04",
+    "type": "CTF",
+    "url": "https://capturaabandeira.es/"
+  },
   "ciberidia2027zaragoza": {
     "city": "Zaragoza",
     "coords": [

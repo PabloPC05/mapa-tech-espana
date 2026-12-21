@@ -103,6 +103,13 @@ def preflight(feed,root):
 def update(c,mode):
     report={'fecha':tracker.today(),'alertas':[]}
     try:
+        if c.execute("SELECT 1 FROM jobs WHERE name='student_enabled'").fetchone() or (
+                tracker.FEED.exists() and tracker.read_feed().get('schemaVersion')==2):
+            import worker,student
+            report['estudiantil']=worker.cycle(c,mode,tracker.ROOT)
+            report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored')]
+            report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion'] if r['failures']>=3)
+            return
         if not c.execute('SELECT 1 FROM events').fetchone():
             tracker.seed(c)
             c.execute("""UPDATE events SET status='quarantine',status_reason='student_review'
@@ -162,7 +169,7 @@ def update(c,mode):
         report['alertas'].append(error_text(exc))
         raise
     finally:
-        if 'exploradas' not in report and REPORT.exists():
+        if 'estudiantil' not in report and 'exploradas' not in report and REPORT.exists():
             previous=read_report()
             for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','panorama','directorio'):
                 if key in previous:report.setdefault(key,previous[key])

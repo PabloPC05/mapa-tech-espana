@@ -22,7 +22,7 @@ def link(path, label):
 def details(e, data):
     place = e.get('place') or {}
     city = e.get('city')
-    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending') else escape(city or e.get('region') or 'Pendiente')
+    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending','active') else escape(city or e.get('region') or 'Pendiente')
     address = place.get('address') or ''
     postal = str(place.get('postalCode') or '')
     venue = ' · '.join(v for v in (place.get('venue'), address, postal if postal not in address else '') if v)
@@ -34,15 +34,24 @@ def details(e, data):
     if start:
         date = f'<time datetime="{escape(start)}">{date}</time>'
     sources = '<br>'.join(link(url, label+' ↗') for label, url in referencias(e))
+    if e.get('communitySource') and e['communitySource']!=e.get('url'):
+        sources+='<br>'+link(e['communitySource'],'Convocatoria de la comunidad ↗')
+    if e.get('source_id')=='radartech':
+        sources+='<br>Datos adaptados de '+ ' · '.join(link(u,t) for u,t in (
+            ('https://www.radartech.es/eventos','RadarTech'),('https://eventos.wiki/','eventos.wiki'),
+            ('https://agenda-tech.h1756.es/','Agenda Tech'),('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0'),
+            ('https://github.com/tech-conferences/conference-data/blob/main/LICENSE','confs.tech (MIT)')))
     fields = [('Celebración',date), ('Ciudad' if city else 'Comunidad',town), ('Sede',escape(venue or 'Por confirmar')),
               ('Organiza',escape(e.get('organizer') or 'Por confirmar')),
               ('Inscripción',escape(registration(e))), ('Fuentes',sources),
               ('Última comprobación',escape(checked or 'Pendiente'))]
+    if e.get('organizationId'):
+        fields.insert(4,('Comunidad',link('../../../organizaciones/'+e['organizationId']+'/','Ver organización ↗')))
     if e.get('specialPartners'):
         fields.insert(4,('Partner especial',escape(', '.join(e['specialPartners']))))
     rows = ''.join(f'<dt>{k}</dt><dd>{v}</dd>' for k,v in fields)
     actions = ''
-    if e['status'] in ('confirmed','pending'):
+    if e['status'] in ('confirmed','pending','active'):
         actions = link('../../../campus.html?evento='+e['id']+'#'+e['id'], 'Ver en el mapa')
         signup = e.get('registration') or {}
         if (signup.get('url') or '').startswith('https://') and signup.get('status') != 'closed':
@@ -84,7 +93,7 @@ def generate(feed, root):
 <body class="static-agenda"><header><a id="back" href="{back}">← Volver</a></header>
 <main><small>{escape(caption)}</small><h1>{escape(title)}</h1>
 {body}</main>
-<footer><a href="{prefix}agenda.json">Descargar agenda en JSON ↓</a></footer></body></html>
+<footer><a href="{prefix}agenda.json">Descargar agenda en JSON ↓</a> · <a href="{prefix}organizaciones/">Organizaciones</a> · <a href="{prefix}startups/">Startups</a></footer></body></html>
 """
         pages.add(path)
         atomic(root/path/'index.html', html.encode())

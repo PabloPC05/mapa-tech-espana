@@ -66,10 +66,11 @@ output{top:12px;border:1px solid}
     <a href="./" class="site-id"><img src="propios/action.svg" alt="OSIX Action"></a>
     <button class="menu-key" aria-controls="site-links" aria-expanded="false" hidden>Menú ☰</button>
     <div role="navigation" aria-label="Principal" id="site-links">
-      <a href="./#propios">Nuestros hackathons</a>
-      <a href="./#eventos">Explorar eventos</a>
-      <a href="agenda/">Fichas</a>
-      <a href="historia.html">Nuestra historia</a>
+      <a href="./#propios">Hackathons</a>
+      <a href="./#eventos">Eventos</a>
+      <a href="organizaciones/">Organizaciones</a>
+      <a href="startups/">Startups</a>
+      <a href="historia.html">Historia</a>
       <a href="./#contacto">Contacto</a>
       <a class="subscribe" href="./?newsletter=1#eventos">Newsletter ↗</a>
     </div>
@@ -93,7 +94,8 @@ output{top:12px;border:1px solid}
 <div><button id="allSpain">Toda España</button><button id="done">Aplicar</button></div>
 </div>
 </div>
-<div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Busca un evento, tema o lugar" aria-label="Buscar eventos"><button id="collapse" type="button" aria-expanded="true" aria-controls="modes filterRow directory" aria-label="Contraer búsqueda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Busca un evento, tema o lugar" aria-label="Buscar eventos"><button id="collapse" type="button" aria-expanded="true" aria-controls="modes filterRow newsModes directory" aria-label="Contraer búsqueda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div id="newsModes" role="group" aria-label="Tipo de novedad"><button data-stream="press">Noticias</button><button data-stream="changes">Cambios de agenda</button></div>
 <div class="filter-row" id="filterRow"><div id="filters" role="group" aria-label="Tipo de evento"></div><button id="reset" type="button" hidden>Limpiar</button></div>
 </div>
 <aside id="directory">
