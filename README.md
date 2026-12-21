@@ -4,7 +4,15 @@ Mapa web interactivo del ecosistema tecnológico español para **OSIX Action** (
 
 ## Prototipo local
 
-Ejecuta `python3 prototipo/fuentes/servidor.py --no-open` y abre la URL que imprime la terminal. En macOS también puedes abrir `prototipo/Abrir-en-Safari.command`. Necesitas Python 3.10 o posterior, curl y conexión para cargar las teselas, MapLibre y las fuentes de eventos.
+Con Python 3.10 o posterior, curl 7.84 o posterior y Cairo disponible, ejecuta desde la raíz del proyecto
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python prototipo/fuentes/servidor.py --no-open
+```
+
+Abre la URL que imprime la terminal. En macOS también puedes abrir `prototipo/Abrir-en-Safari.command`. El mapa y las fuentes de eventos necesitan conexión. Los filtros se combinan con «o» y actúan sobre la vista actual. «Todos» restablece las categorías y «Limpiar» borra también la consulta.
 
 La primera ejecución crea `datos/agenda.sqlite3` a partir de la agenda incluida. El historial posterior queda en tu equipo. El servidor escucha en la interfaz local y ejecuta el rastreador hasta que lo cierres. El prototipo no envía correos.
 
@@ -12,7 +20,7 @@ La primera ejecución crea `datos/agenda.sqlite3` a partir de la agenda incluida
 - [Cobertura y atribuciones](FUENTES.md)
 - [Especificación inicial](SPEC.md)
 
-Ejecuta `python3 -m unittest discover -s prototipo/fuentes` para probar la extracción y la persistencia sin red.
+Ejecuta `.venv/bin/python -m unittest discover -s prototipo/fuentes` para probar la extracción y la persistencia sin red.
 
 ## Alcance previsto en la especificación
 

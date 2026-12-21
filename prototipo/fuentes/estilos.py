@@ -6,14 +6,17 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
+from publicacion import atomic, manifest
 import colorsys, hashlib, ipaddress, json, re, socket, subprocess, threading, time, unicodedata
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = 'OSIXAgendaPreview'
 locks = defaultdict(threading.Lock)
 policies = {}
+policy_locks = defaultdict(threading.Lock)
 last = defaultdict(float)
 cache = {}
+etags = {}
 
 def host(url):
     u = urlsplit(url)
@@ -31,23 +34,46 @@ def request(url,binary=False):
     last[domain]=time.monotonic()
     raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT,
-        '-w','\n%{http_code}\n%{redirect_url}','--',url],timeout=12)
-    text,status,redirect=raw.rsplit(b'\n',2)
+        '-w','\n%{http_code}\n%{redirect_url}\n%header{etag}','--',url],timeout=12)
+    text,status,redirect,etag=raw.rsplit(b'\n',3)
+    if etag and status==b'200':etags[url]=etag.decode('utf-8','replace')[:256]
     if not binary:text=text.decode('utf-8','replace')
     redirect=redirect.decode('utf-8','replace')
     return text,int(status),redirect
 
+def policy(domain):
+    # No mantener el candado de red de un host al seguir un salto a otro.
+    with policy_locks[domain]:
+        expires, rules = policies.get(domain, (0, None))
+        if expires > time.monotonic():
+            if rules is None:
+                raise ValueError('robots sin confirmar')
+            return rules
+        target = 'https://'+domain+'/robots.txt'
+        try:
+            for _ in range(6):
+                destination = host(target)
+                with locks[destination]:
+                    text, code, redirect = request(target)
+                if code in (301,302,303,307,308) and redirect:
+                    target = urljoin(target, redirect)
+                    continue
+                if code not in (200,404,410):
+                    raise ValueError('robots sin confirmar')
+                rules = RobotFileParser()
+                rules.parse(text.splitlines() if code == 200 else [])
+                policies[domain] = (time.monotonic()+3600, rules)
+                return rules
+            raise ValueError('Demasiadas redirecciones en robots')
+        except Exception:
+            policies[domain] = (time.monotonic()+900, None)
+            raise
+
 def fetch(url,binary=False):
     for _ in range(5):
         domain=host(url)
+        rules=policy(domain)
         with locks[domain]:
-            if domain not in policies:
-                robots=RobotFileParser()
-                text,code,_=request('https://'+domain+'/robots.txt')
-                if code not in (200,404,410):raise ValueError('robots sin confirmar')
-                robots.parse(text.splitlines() if code==200 else [])
-                policies[domain]=robots
-            rules=policies[domain]
             if not rules.can_fetch(AGENT,url):raise ValueError('robots')
             if (url,binary) in cache:return cache[url,binary]
             pause=rules.crawl_delay(AGENT) or 0
@@ -145,10 +171,10 @@ def theme(event):
         print('Neutro:',event['name'],type(exc).__name__,str(exc)[:55] if isinstance(exc,ValueError) else '',flush=True)
         return None
 
-def update():
-    events=json.loads((ROOT/'agenda.js').read_text().split('=',1)[1].strip().rstrip(';'))['events']
-    output=ROOT/'paletas.js'
-    old=json.loads(output.read_text().split('=',1)[1].strip().rstrip(';')) if output.exists() else {}
+def update(events=None,*,write=True):
+    if events is None:events=json.loads((ROOT/'agenda.json').read_text())['events']
+    output=ROOT/'paletas.json'
+    old=json.loads(output.read_text()) if output.exists() else {}
     result={}
     pending=[]
     for event in events:
@@ -159,9 +185,12 @@ def update():
     with ThreadPoolExecutor(max_workers=4) as pool:
         for event,item in zip(pending,pool.map(theme,pending)):
             if item:result[event['id']]=item
-    tmp=output.with_suffix('.tmp')
-    tmp.write_text('const palettes='+json.dumps(result,indent=2,ensure_ascii=False)+';\n')
-    tmp.replace(output)
+            elif event['id'] in old:
+                result[event['id']]=old[event['id']]
+    if write:atomic(output,json.dumps(result,ensure_ascii=False).encode())
     print(len(result),'paletas de',len(events),'eventos')
+    return result
 
-if __name__=='__main__':update()
+if __name__=='__main__':
+    update()
+    manifest()

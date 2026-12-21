@@ -1,21 +1,21 @@
 // Posición visual de Canarias. Las coordenadas de las fuentes y enlaces siguen siendo WGS84.
-// En Mercator, se desplazan nueve teselas a z9 y 9 × 2^(z-9) teselas a niveles más altos.
+// El desplazamiento en Mercator se expresa en teselas de nivel 9 hacia el este y el norte.
 // Al trasladar las teselas completas se conservan calles, rótulos y geometrías locales.
 const GeoES = (() => {
   const RAD = Math.PI / 180
-  const SHIFT = 9, LEVEL = 9
-  const STEP = SHIFT * 360 / 2**LEVEL
+  const EAST = 9, NORTH = 11, LEVEL = 9
+  const STEP = 360 / 2**LEVEL
   const real = [-18.35, 27.5, -13.27, 29.48]
   const contains = ([x, y], [w, s, e, n]) => x >= w && x <= e && y >= s && y <= n
-  function move([lng, lat], offset) {
+  function move([lng, lat], direction = 1) {
     const y = Math.asinh(Math.tan(lat * RAD))
-    return [lng + offset, Math.atan(Math.sinh(y + offset * RAD)) / RAD]
+    return [lng + direction * EAST * STEP, Math.atan(Math.sinh(y + direction * NORTH * STEP * RAD)) / RAD]
   }
-  const display = [...move(real.slice(0, 2), STEP), ...move(real.slice(2), STEP)]
+  const display = [...move(real.slice(0, 2)), ...move(real.slice(2))]
   const inset = [display[0] - .26, display[1] - .25, display[2] + .24, display[3] + .48]
   const bounds = [[inset[0], inset[1]], [4.5, 44]]
-  const project = point => contains(point, real) ? move(point, STEP) : point
-  const unproject = point => contains(point, display) ? move(point, -STEP) : point
+  const project = point => contains(point, real) ? move(point) : point
+  const unproject = point => contains(point, display) ? move(point, -1) : point
 
   // Solo se sustituyen teselas que intersectan el recuadro de las islas.
   const tileX = lng => (lng+180)/360
@@ -26,10 +26,10 @@ const GeoES = (() => {
     const tile = /^(https:\/\/tiles\.openfreemap\.org\/planet\/(?:[^/]+\/)?)(\d+)\/(\d+)\/(\d+)(\.pbf(?:\?.*)?)$/
     return {url: url.replace(tile, (original, root, z, tx, ty, suffix) => {
       if (+z < LEVEL) return original
-      const step = SHIFT * 2 ** (z - LEVEL), size = 2 ** z
+      const scale = 2 ** (z - LEVEL), size = 2 ** z
       const x = Number(tx), y = Number(ty)
       if (x+1 <= tiles[0]*size || x >= tiles[2]*size || y+1 <= tiles[1]*size || y >= tiles[3]*size) return original
-      return root + z + '/' + (x-step) + '/' + (y+step) + suffix
+      return root + z + '/' + (x-EAST*scale) + '/' + (y+NORTH*scale) + suffix
     })}
   }
 

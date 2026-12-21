@@ -72,3 +72,45 @@ class RegistrationTests(unittest.TestCase):
         self.assertNotIn('point',after['place'])
         self.assertNotIn('place',descubrir.fields({'location':{'name':'Madrid, Spain','address':{
             'addressCountry':'ES','addressLocality':'Madrid'}}},'https://example.org/'))
+
+class ResilienceTests(unittest.TestCase):
+    def test_external_aggregator_and_malformed_bevy(self):
+        import json
+        from unittest.mock import patch
+        item=dict(name='Hackathon de prueba',startDate='2099-02-01',endDate='TBD',
+                  description=None,location={'address':'Madrid, Spain'},
+                  url='https://organizador.example/hack')
+        item['@type']='Event'
+        source='https://gdg.community.dev/events/details/test/'
+        html='<script id="__NEXT_DATA__">{invalid}</script><script type="application/ld+json">'+json.dumps(item)+'</script>'
+        with patch.object(descubrir,'fetch',return_value=(html,source)):
+            records,links=descubrir.scan(source)
+        self.assertIn(item['url'],links)
+        self.assertEqual(records[0]['start'],records[0]['end'])
+        self.assertEqual(parse(item,'https://mlh.io/seasons/2099/events')['listingUrl'],'https://mlh.io/seasons/2099/events')
+        self.assertIsNone(parse({**item,'url':'http://example.org/'},'https://mlh.io/'))
+
+    def test_new_gdg_chapter_bad_tickets(self):
+        import json
+        url='https://gdg.community.dev/events/details/galicia/'
+        event=dict(id=14,chapter_slug='gdg-vigo',chapter_title='GDG Vigo',url=url,
+                   title='Encuentro',venue_city='Vigo',status='Published',
+                   start_date_iso='2099-01-20',end_date_iso='2099-01-20')
+        html='<script id="__NEXT_DATA__">'+json.dumps({'props':{'pageProps':{'eventData':event}}})+'</script>'
+        self.assertEqual(descubrir.gdg_event(html+'Globals.eventInfo.tickets = invalid',url)['city'],'Vigo')
+
+    def test_report_on_total_failure(self):
+        import json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp,patch.object(descubrir,'ROOT',Path(tmp)),patch.object(
+                descubrir,'scan',side_effect=TimeoutError),patch.object(descubrir,'brave',return_value=[]):
+            with self.assertRaises(RuntimeError):descubrir.run()
+            report=json.loads((Path(tmp)/'fuentes/informe.json').read_text())
+            self.assertEqual(len(report['errores']),report['exploradas'])
+
+    def test_ai_alone_is_not_technical(self):
+        self.assertFalse(descubrir.relevant('AI и психотерапия: как жаловаться чату GPT правильно.',None))
+        self.assertFalse(descubrir.relevant('IA para cocinar en casa', 'Recetas y consejos.'))
+        self.assertTrue(descubrir.relevant('AI-Native SDLC',None))
+        self.assertTrue(descubrir.relevant('Taller de IA','Implementación de modelos con PyTorch'))

@@ -1,12 +1,12 @@
 # Seguimiento local de hackathones
 
-Abre `prototipo/Abrir-en-Safari.command` para ejecutar la web y el rastreador en el Mac. Usa el puerto 8753 de la interfaz local si está disponible. Si ya hay otro servidor, el lanzador imprime la URL alternativa. El rastreador del lanzador usa un bloqueo de archivo para evitar ciclos simultáneos. Al cerrar el proceso deja de rastrear. No se han creado tareas del sistema ni desplegado servidores externos.
+Abre `prototipo/Abrir-en-Safari.command` para ejecutar la web y el rastreador en el Mac. Usa el puerto 8753 de la interfaz local si está disponible. Si ya hay otro servidor, el lanzador imprime la URL alternativa. El actualizador, tanto manual como lanzado por el servidor, usa un bloqueo de archivo para evitar ciclos simultáneos. Al cerrar el proceso deja de rastrear. No se han creado tareas del sistema ni desplegado servidores externos.
 
 ## Archivos
 
 - `datos/agenda.sqlite3` queda fuera de la carpeta servida. La tabla `events` guarda cada registro, estado, intervalo de fechas, próxima consulta, fecha de comprobación y errores. La tabla `history` conserva revisiones cuando cambia el contenido. `seeds` guarda el último registro editorial aplicado y `jobs` el último rastreo general.
 - `prototipo/fuentes/hackathons.json` contiene fuentes localizadas y revisadas manualmente. El identificador permanece estable cuando se anuncia la fecha de una edición en seguimiento. Si cambia un registro editorial, se vuelve a aplicar en el ciclo siguiente.
-- `prototipo/agenda.js` contiene la vista pública generada de forma atómica. Se excluyen eventos pasados y cancelados. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
+- `prototipo/agenda.json` contiene la vista pública generada de forma atómica. Se excluyen eventos pasados y cancelados. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
 - `prototipo/fuentes/informe.json` registra páginas sin coincidencias y errores del último recorrido de descubrimiento. El rastreo permite únicamente consultas públicas y no garantiza cobertura completa.
 
 ## Frecuencias y limitaciones
@@ -19,7 +19,7 @@ El extractor utiliza el campo `sponsor` del evento en JSON-LD y las categorías 
 
 ## Comprobaciones
 
-Ejecuta `python3 -m unittest discover -s prototipo/fuentes` para las pruebas sin red. Para aplicar cambios editoriales usa `python3 prototipo/fuentes/actualizar.py --seed`. Para ejecutar solo las tareas vencidas usa `--tick`. Para solicitar una exploración general ejecuta el mismo programa sin argumentos. Evita la ejecución manual simultánea con el ciclo del lanzador.
+Ejecuta `.venv/bin/python -m unittest discover -s prototipo/fuentes` para las pruebas sin red. Para aplicar cambios editoriales usa `.venv/bin/python prototipo/fuentes/actualizar.py --seed`. Para ejecutar solo las tareas vencidas usa `--tick`. Para solicitar una exploración general ejecuta el mismo programa sin argumentos. El bloqueo de archivo serializa las ejecuciones manuales y programadas.
 
 ## Consultar eventos
 
@@ -36,3 +36,15 @@ ORDER BY start IS NULL, start;
 El historial alimenta Novedades. La fecha corresponde al momento en que el rastreador detectó una incorporación o un cambio en fechas, inscripción, lugar o patrocinio. Las consultas idénticas no generan noticias. El primer arranque en otro equipo conserva la última novedad publicada en la instantánea. El historial anterior completo permanece en la base original.
 
 Las páginas de GDG se leen como datos públicos de la página sin ejecutar JavaScript. El horario del evento y las fechas de venta se extraen por separado. Los plazos de entradas pueden coincidir con la publicación y el fin del encuentro si el organizador utiliza los valores por defecto. La referencia de Celonis SL se contrastó con [CartoCiudad](https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Plaza%20de%20Manuel%20G%C3%B3mez%20Moreno%202%20Madrid). La ficha de HackUPC conserva la [guía histórica](https://guides.hackupc.com/guide/hacker/) y el patrocinio de 2026 en un bloque propio.
+
+## Integridad y seguimiento
+
+Cada fuente guarda en `sources` la cuenta observada, última ejecución correcta, ETag si se recibió y fallos consecutivos. `source_events` conserva la relación con los eventos y su primera ausencia. El catálogo paginado requiere una nueva lectura completa tras tres días de ausencia antes de ocultar una sesión. Los índices parciales y rotativos nunca dan de baja por ausencia. Los errores y las caídas de más de cinco registros a cero se anotan en el informe. Los errores de una fuente no impiden importar las demás.
+
+La instantánea incluye la versión editorial de referencia. Se compara recursivamente con los archivos locales al importar la base, manteniendo el enriquecimiento ya observado en los campos no editados. `manifest.json` se actualiza al final. El navegador comprueba cada minuto las huellas SHA-256 de agenda, paletas y marcas, y conserva la última versión coherente si una descarga falla.
+
+Para ejecutar el prototipo en un entorno de pruebas persistente, el comando programable es `.venv/bin/python prototipo/fuentes/actualizar.py --tick`. Requiere un único directorio persistente para `datos/` y la carpeta de la web. El ciclo decide cuándo corresponde el recorrido completo y `--full` permite solicitarlo explícitamente. No hay automatización remota activada.
+
+### Extracción opcional de fechas
+
+Si se configura `OSIX_OLLAMA_MODEL`, el rastreador puede pedir a una instancia local en el puerto 11434 una cita de una página pública sin fecha estructurada. Solo admite fechas completas ISO o día/mes/año presentes literalmente en la cita, con el nombre del evento. Guarda el hash del texto visible para no repetir consultas idénticas. Sin modelo configurado se usan los extractores deterministas.

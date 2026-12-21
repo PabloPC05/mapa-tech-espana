@@ -144,3 +144,18 @@ main,.show-event main{height:calc(100dvh - 99px)}
   header nav button,header nav button[aria-pressed=true]{padding:7px 4px;gap:4px;font-size:12px}
 }
 @media(max-width:365px){header nav button svg{display:none}}
+/* Selección múltiple. Los iconos invierten el color al paso del fondo. */
+.filter-row{display:grid;grid-template-columns:minmax(0,1fr) 0;gap:0;transition:grid-template-columns 240ms cubic-bezier(.22,.75,.22,1)}
+.filter-row:has(#reset:not([hidden])){grid-template-columns:minmax(0,1fr) 74px}
+.filter-row #reset{margin-left:6px;min-width:0;padding:0;overflow:hidden;animation:reveal-clear 220ms ease-out}
+@keyframes reveal-clear{from{opacity:0}to{opacity:1}}
+.filter-row #filters{isolation:isolate;gap:0;padding:5px 4px;position:relative}
+.filter-row #filters button,.filter-row #filters button[aria-pressed=true]{border:0;background:transparent;color:#fff;overflow:visible}
+#filters .selection{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:1}
+#filters .selection:before{content:"";position:absolute;inset:0 1px;border-radius:6px;background:#050505}
+#filters button[aria-pressed=true] .selection{opacity:1}
+#filters button svg.icon{position:relative;z-index:2;mix-blend-mode:difference;pointer-events:none}
+#filters button:after{z-index:3}
+#filters button:focus-visible{outline:2px solid #777;outline-offset:1px}
+@media(hover:hover){.filter-row #filters button[aria-pressed=false]:hover{background:#e8e8e6}}
+@media(prefers-reduced-motion:reduce){.filter-row{transition:none}.filter-row #reset{animation:none}}

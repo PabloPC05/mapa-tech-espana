@@ -7,12 +7,12 @@ from urllib.request import Request, urlopen
 from urllib.parse import urljoin, quote, urldefrag
 from estilos import ROOT, Page, norm, host, fetch, ThreadPoolExecutor
 
-TODAY=dt.date.today()
-CITIES=json.loads((ROOT/'fuentes/ciudades.json').read_text())
+from zoneinfo import ZoneInfo
+from geografia import CITIES, CITY_KEYS, event_place, coords
+from publicacion import atomic
+
+TODAY=dt.datetime.now(ZoneInfo('Europe/Madrid')).date()
 COMMUNITY_INDEXES = (
-    'https://gdg.community.dev/gdg-madrid/', 'https://gdg.community.dev/gdg-barcelona/',
-    'https://gdg.community.dev/gdg-valencia/', 'https://gdg.community.dev/gdg-zaragoza/',
-    'https://gdg.community.dev/gdg-malaga/',
     'https://fablabbcn.org/calendar', 'https://espacioopen.com/actividades-fab-lab-bilbao/',
     'https://galicia.makerfaire.com/', 'https://ajuntament.barcelona.cat/ateneusdefabricacio/en',
     'https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic',
@@ -39,8 +39,9 @@ def public_url(value, source):
 
 def dated(data):
     if data.get('startDate'):
-        return tuple(dt.date.fromisoformat(iso_day(value) or '') for value in
-                     (data['startDate'], data.get('endDate') or data['startDate']))
+        first=dt.date.fromisoformat(iso_day(data['startDate']) or '')
+        end=iso_day(data.get('endDate'))
+        return first, dt.date.fromisoformat(end) if end else first
     description = re.sub(r'<[^>]+>', ' ', unescape(data.get('description') or '')).lower()
     description = re.sub(r'(?:inscripci[oó]n|inscripciones|registro|preinscripciones)[^.\n]{0,80}?del \d{1,2} al \d{1,2} de [a-z]+ de 20\d\d', '',description)
     match = re.search(r'\bdel (\d{1,2}) al (\d{1,2}) de ([a-z]+) de (20\d\d)', description)
@@ -101,26 +102,6 @@ def sponsor_data(item, source):
             logos[name] = url
     return list(dict.fromkeys(names))[:80], logos
 
-CITY_KEYS = {norm(city): city for city in CITIES}
-
-def event_place(item):
-    places = item.get('location')
-    for place in places if isinstance(places, list) else [places]:
-        if not isinstance(place, dict):
-            continue
-        address = place.get('address')
-        if not isinstance(address, dict):
-            continue
-        country = address.get('addressCountry') or address.get('addressRegion')
-        if isinstance(country, dict):
-            country = country.get('identifier') or country.get('name')
-        if norm(str(country or '')) not in ('es', 'esp', 'spain', 'espana'):
-            continue
-        city = CITY_KEYS.get(norm(str(address.get('addressLocality') or '')))
-        if city:
-            return city, place
-    return None, {}
-
 def events(data):
     if isinstance(data,list):
         for x in data:yield from events(x)
@@ -170,7 +151,8 @@ def fields(item,source):
     if names:data.update(sponsors=names,sponsorLogos=logos,sponsorSource=source)
     city,location=event_place(item)
     if city:
-        address=location['address']
+        address=location.get('address') or {}
+        if not isinstance(address,dict):address={'streetAddress':str(address)}
         place={}
         for key,value in [('venue',location.get('name')),('address',address.get('streetAddress')),
                           ('postalCode',address.get('postalCode'))]:
@@ -179,7 +161,8 @@ def fields(item,source):
         try:
             geo=location['geo']
             x,y=float(geo['longitude']),float(geo['latitude'])
-            if abs(x-CITIES[city][0])<.3 and abs(y-CITIES[city][1])<.3:place['point']=[x,y]
+            point=coords(city,location)
+            if point and abs(x-point[0])<.3 and abs(y-point[1])<.3:place['point']=[x,y]
         except (ValueError,TypeError,KeyError):pass
         if place:data['place']=dict(place,source=source)
     for key in ('organizer','performer'):
@@ -218,11 +201,27 @@ def combine(old,new):
         result[key]=part
     return result
 
+def directory(url):
+    domain=host(url).removeprefix('www.')
+    return domain in {'mlh.io','hackathons.es','hackathon.com','hackathonhub.eu','globalgamejam.org',
+                      'eventbrite.es','eventbrite.com','dev.events','uvigo.gal','upc.edu','usc.gal',
+                      'ajuntament.barcelona.cat','gdg.community.dev','lu.ma','luma.com'} or domain.endswith('.edu')
+
+# En directorios generalistas una sigla de IA no acredita contenido técnico.
+TECH_CONTEXT=re.compile(r'\b(?:sdlc|mlops|llm[s]?|rag|apis?|agents?|agentes?|ingenier[ií]a|engineering|coding|c[oó]digo|modelos?|models?|datos|data|automatizaci[oó]n|rob[oó]tica|hackathon|desarrollo|infraestructura|tensorflow|pytorch|redes neuronales|sistemas?|computing|cloud|algoritmos?)\b',re.I)
+AI_SHORT=re.compile(r'\b(?:ai|ia)\b',re.I)
+
+def relevant(name,description):
+    text=name+' '+str(description or '')[:320]
+    if not TOPIC.search(text):return False
+    if not AI_SHORT.search(text):return True
+    return bool(TOPIC.search(AI_SHORT.sub('',text)) or TECH_CONTEXT.search(text))
+
 def parse(item,url):
     name = item['name'].strip()
     if host(url).removeprefix('www.') == 'barcelonahackathon.com' and norm(name) == 'barcelonahackathon':
         name = 'Barcelona Hackathon'
-    if not name or len(name)>160 or not TOPIC.search(name+' '+item.get('description','')[:160]):return
+    if not name or len(name)>160 or not relevant(name,item.get('description')):return
     if 'OnlineEventAttendanceMode' in str(item.get('eventAttendanceMode', '')) or str(
             item.get('eventStatus') or 'EventScheduled').rsplit('/', 1)[-1] not in ('EventScheduled', 'EventRescheduled'):
         return
@@ -234,16 +233,18 @@ def parse(item,url):
         if not a<=b or b<TODAY or (b-a).days>30:return
     except ValueError:
         if item.get('startDate') or not re.search(r'hackat[hóo]|hackathon',name,re.I):return
-        if not re.search(r'por (confirmar|anunciar)|pr[oó]ximamente|coming soon|to be announced|\bTBA\b',item.get('description',''),re.I):return
+        if not re.search(r'por (confirmar|anunciar)|pr[oó]ximamente|coming soon|to be announced|\bTBA\b',str(item.get('description') or ''),re.I):return
         a=b=None
-    target=urljoin(url,item.get('url') or url)
-    if host(target).removeprefix('www.')!=host(url).removeprefix('www.'):return
+    target=public_url(item.get('url') or url,url)
+    if not target:return
+    if host(target).removeprefix('www.')!=host(url).removeprefix('www.') and not directory(url):return
     kind='Meetups' if host(target) == 'gdg.community.dev' and 'devfest' not in name.lower() else 'Conferencias'
     for token,label in [('game jam','Hackathons'),('gamejam','Hackathons'),('hack','Hackathons'),('meetup','Meetups'),('taller','Talleres'),('workshop','Talleres'),('charla','Charlas'),('talk','Charlas')]:
         if token in name.lower():kind=label;break
-    record=dict(name=name,type=kind,start=str(a) if a else None,end=str(b) if b else None,city=city,coords=CITIES[city],url=target,origin=host(target).removeprefix('www.'))
+    record=dict(name=name,type=kind,start=str(a) if a else None,end=str(b) if b else None,city=city,coords=coords(city,place),url=target,origin=host(target).removeprefix('www.'))
     if a is None:record['expected']='Fecha por confirmar'
     record.update(fields(item,url))
+    record['listingUrl']=url
     return record
 
 class Links(HTMLParser):
@@ -264,6 +265,10 @@ class Links(HTMLParser):
             self.anchor = None
 
 def gdg_event(html, source):
+    try:return _bevy(html,source)
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError):return None
+
+def _bevy(html, source):
     """Los capítulos publican el evento y sus entradas en dos bloques JSON independientes."""
     if host(source)!='gdg.community.dev' or '/events/details/' not in source:return
     match=re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',html,re.S)
@@ -274,7 +279,9 @@ def gdg_event(html, source):
     if not url or url.rstrip('/')!=source.rstrip('/'):return
     if event.get('is_hidden') or event.get('is_virtual_event') or event.get('status')!='Published':return
     city=CITY_KEYS.get(norm(event.get('venue_city') or ''))
-    if not city or 'https://gdg.community.dev/'+event.get('chapter_slug','')+'/' not in COMMUNITY_INDEXES:return
+    if not city:return
+    country=event.get('venue_country_code') or event.get('venue_country')
+    if country and norm(str(country)) not in ('es','esp','spain','espana'):return
     start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
     if not start or not end or end<start:return
     venue={}
@@ -291,10 +298,12 @@ def gdg_event(html, source):
     if venue:record['place']=dict(venue,source=url)
     tickets=re.search(r'Globals\.eventInfo\.tickets\s*=\s*',html)
     if tickets:
-        rows=json.JSONDecoder().raw_decode(html[tickets.end():])[0] or []
+        try:rows=json.JSONDecoder().raw_decode(html[tickets.end():])[0]
+        except ValueError:rows=[]
+        if not isinstance(rows,list):rows=[]
         offers=[]
         for t in rows:
-            if not t.get('visible') or t.get('event')!=event['id']:continue
+            if not isinstance(t,dict) or not t.get('visible') or t.get('event')!=event['id']:continue
             offer={'url':url,'validFrom':t.get('sale_start_date'),'validThrough':t.get('sale_end_date')}
             if t.get('is_for_sale') and t.get('available',0)>0:offer['availability']='InStock'
             offers.append(offer)
@@ -333,7 +342,7 @@ def scan(url):
                 continue
             if result:
                 found.append(result)
-    links = {}
+    links = {item['url']:True for item in found if host(item['url'])!=host(source)}
     for path, text in Links(html).links:
         if not path or path.startswith('#') or re.search(
             r'signin|login|signup|logout|register|account|unsubscribe|/share|/privacy|/terms', path, re.I):
@@ -355,11 +364,6 @@ def scan(url):
             links[link] = gdg_link or maker_event or bool(re.search(r'hack(?:at[hóo]|athon|udc|vigo)', terms, re.I))
     return found, sorted(links, key=lambda link: not links[link])[:8]
 
-def search(url):
-    payload=json.loads(fetch(url)[0])
-    if isinstance(payload,list):return [p['url'] for p in payload[:4]]
-    return [p['url'] for p in payload.get('hits',[]) if p.get('url')][:3]
-
 def brave():
     key=os.environ.get('BRAVE_SEARCH_API_KEY')
     if not key:return []
@@ -371,45 +375,47 @@ def brave():
             results.extend(i['url'] for i in json.load(res).get('web',{}).get('results',[]))
     return results
 
-def run():
-    report={'fecha':str(TODAY),'pendientes':[],'errores':[],'publicables':[]}
-    seeds=['https://hackudc.com/','https://www.barcelonahackathon.com/es/','https://www.devbcn.com/','https://www.uvigo.gal/','https://www.microsiervos.com/','https://www.agenciasinc.es/',
-           'https://hackasturias.com/', 'https://hackupc.com/', 'https://hackvigo.com/',
-           'https://etsiidia.asociacioniacus.es/programa/', 'https://alicantetechvibes.com/',
-           'https://talentarena.tech/', 'https://hackathonhub.eu/']
-    seeds[:0]=COMMUNITY_INDEXES
-    seeds.extend(['https://www.acadevi.es/global-game-jam/','https://mlh.io/seasons/2027/events',
-                  'https://www.caixabankdualiza.es/','https://hackathons.es/','https://www.hackathon.com/country/spain'])
-    seeds.extend('https://www.eventbrite.es/d/spain--'+city+'/science-and-tech--events/' for city in ['madrid','barcelona','valencia','bilbao','malaga','sevilla','alicante','vigo','zaragoza','granada','las-palmas-de-gran-canaria'])
-    queries=['https://www.noticiasvigo.es/wp-json/wp/v2/search?search='+t for t in ['hackathon','programacion','ciberseguridad']]
-    queries+=['https://hn.algolia.com/api/v1/search_by_date?tags=story&query='+quote(t) for t in ['hackathon Spain','conference Barcelona','meetup Madrid']]
-    def attempt(fn,url,default):
-        try:return fn(url)
+def run(report=None):
+    if report is None:report={}
+    report.update(fecha=str(TODAY),pendientes=[],errores=[],publicables=[],exploradas=0,
+                  brave=bool(os.environ.get('BRAVE_SEARCH_API_KEY')))
+    seeds=list(COMMUNITY_INDEXES)+[
+        'https://www.acadevi.es/global-game-jam/','https://hackathons.es/',
+        'https://www.hackathon.com/country/spain','https://hackathonhub.eu/',
+        'https://talentarena.tech/','https://alicantetechvibes.com/']
+    seeds.extend(f'https://mlh.io/seasons/{year}/events' for year in (TODAY.year,TODAY.year+1))
+    seeds.extend('https://www.eventbrite.es/d/spain--'+city+'/science-and-tech--events/' for city in
+                 ['bilbao','malaga','sevilla','alicante','vigo','zaragoza','granada','las-palmas-de-gran-canaria',
+                  'valladolid','murcia','santander','oviedo','a-coruna','madrid','barcelona','valencia'])
+    path=ROOT/'fuentes/informe.json'
+    visited=set()
+    def attempt(url):
+        try:return scan(url)
         except Exception as exc:
             report['errores'].append([url,type(exc).__name__])
-            return default
-    seeds+=attempt(lambda _:brave(),'Brave Search',[])
-    report['brave']=bool(os.environ.get('BRAVE_SEARCH_API_KEY'))
-    visited=set()
-    with ThreadPoolExecutor(5) as pool:
-        for urls in pool.map(lambda u:attempt(search,u,[]),queries):seeds.extend(urls)
-        for limit in [68,50,24]:
-            urls=list(dict.fromkeys(u for u in seeds if u not in visited and u.startswith('https://')))[:limit]
-            visited.update(urls)
-            seeds=[]
-            groups=[]
-            for u,(matches,links) in zip(urls,pool.map(lambda u:attempt(scan,u,([],[])),urls)):
-                if not matches:report['pendientes'].append(u)
-                report['publicables'].extend(matches)
-                groups.append(links)
-            # Turnos por dominio para que un directorio con muchos enlaces no agote la ronda.
-            seeds=[group[i] for i in range(8) for group in groups if i<len(group)]
-    report['exploradas']=len(visited)
-    if visited and len(report['errores'])>=len(visited) and not report['publicables']:raise RuntimeError('No se pudo completar el rastreo')
-    report['consultas']=queries
-    path=ROOT/'fuentes/informe.json'
-    path.write_text(json.dumps(report,indent=2,ensure_ascii=False))
-    print(len(visited),'páginas candidatas,',len(report['publicables']),'registros antes de deduplicar')
-    return report['publicables']
+            return None,[]
+    try:
+        try:seeds.extend(brave())
+        except Exception as exc:report['errores'].append(['Brave Search',type(exc).__name__])
+        if (ROOT/'fuentes/organizadores.json').exists():
+            seeds[:0]=json.loads((ROOT/'fuentes/organizadores.json').read_text())
+        ok=0
+        with ThreadPoolExecutor(5) as pool:
+            for limit in [68,50,24]:
+                urls=list(dict.fromkeys(u for u in seeds if u not in visited and u.startswith('https://')))[:limit]
+                visited.update(urls)
+                groups=[]
+                for u,(matches,links) in zip(urls,pool.map(attempt,urls)):
+                    if matches is None:continue
+                    ok+=1
+                    if not matches:report['pendientes'].append(u)
+                    report['publicables'].extend(matches)
+                    groups.append(links)
+                seeds=[g[i] for i in range(8) for g in groups if i<len(g)]
+        if not ok:raise RuntimeError('No se pudo completar el rastreo')
+        return report['publicables']
+    finally:
+        report['exploradas']=len(visited)
+        atomic(path,json.dumps(report,indent=2,ensure_ascii=False).encode())
 
 if __name__=='__main__':run()

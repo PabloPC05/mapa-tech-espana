@@ -1,87 +1,157 @@
-"""Actualización de la instantánea local. Combina fuentes públicas y descubrimiento independiente."""
-import datetime as dt
-import descubrir, estilos
+"""Orquesta las fuentes del prototipo. Todas las rutas de entrada usan el mismo bloqueo."""
+import argparse
+from contextlib import contextmanager,closing
+import fcntl
 import json
 import re
-import seguimiento as tracker
-import sys
-import unicodedata
-from pathlib import Path
 from urllib.parse import urlsplit
 
-base = Path(__file__).resolve().parent
-today = dt.date.today()
-cities = json.loads((base/'ciudades.json').read_text())
-def norm(s):
-    return ''.join(c for c in unicodedata.normalize('NFKD',s.lower()) if c.isalnum())
+import descubrir, estilos, marcas, publicacion
+import seguimiento as tracker
+
+REPORT=tracker.ROOT/'fuentes/informe.json'
+DEV='https://dev.events/EU/ES'
+
+@contextmanager
+def lock():
+    tracker.DATA.mkdir(exist_ok=True)
+    with (tracker.DATA/'agenda.lock').open('a') as handle:
+        fcntl.flock(handle,fcntl.LOCK_EX)
+        yield
+
 def category(name):
     for word,label in [('hackathon','Hackathons'),('workshop','Talleres'),('bootcamp','Talleres'),('talks','Charlas'),('meetup','Meetups')]:
-        if word in name.lower():
-            return label
+        if word in name.lower():return label
     return 'Conferencias'
 
-c=tracker.db()
-tracker.seed(c)
-tracker.publish(c)
-c.commit()
-if '--seed' in sys.argv:sys.exit(0)
-tracker.poll(c)
-tracker.publish(c)
-c.commit()
-if '--tick' in sys.argv and not tracker.due_full(c):sys.exit(0)
-events = {}
-for page in range(1,6):
-    url = 'https://dev.events/EU/ES' + (f'?page={page}' if page>1 else '')
-    try:html=estilos.fetch(url)[0]
+def dev_events():
+    records=[]
+    for page in range(1,21):
+        url=DEV+(f'?page={page}' if page>1 else '')
+        html=estilos.fetch(url)[0]
+        parsed=0
+        for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>',html,re.S|re.I):
+            try:items=list(descubrir.events(json.loads(raw)))
+            except (TypeError,ValueError):continue
+            for data in items:
+                try:
+                    parsed+=1
+                    if str(data.get('eventStatus') or 'EventScheduled').split('/')[-1] not in ('EventScheduled','EventRescheduled'):continue
+                    city,place=descubrir.event_place(data)
+                    start,end=descubrir.dated(data)
+                    name=data['name'].strip()
+                    target=descubrir.public_url(data.get('url'),url)
+                    if not city or not name or end<descubrir.TODAY or end<start or not target or urlsplit(target).hostname!='dev.events':continue
+                    records.append(dict(name=name,type=category(name),city=city,coords=descubrir.coords(city,place),
+                                        url=target,start=str(start),end=str(end),**descubrir.fields(data,target)))
+                except (TypeError,ValueError,KeyError,AttributeError):continue
+        if not parsed:raise ValueError(f'Página {page} sin eventos estructurados')
+        if 'moreButton' not in html:return records
+    raise ValueError('Paginación incompleta')
+
+def error_text(exc):
+    return type(exc).__name__+(': '+str(exc)[:120] if isinstance(exc,(ValueError,RuntimeError)) else '')
+
+def ingest(c,report,source_id,kind,url,items,error=None,complete=False):
+    alerts=report.setdefault('alertas',[])
+    observed=len(items)
+    c.execute('SAVEPOINT batch')
+    try:
+        if items:
+            conflicts=tracker.merge(c,items,source_id,complete=complete and not error)
+            if conflicts:
+                report.setdefault('conflictos',[]).extend(conflicts)
+        if complete and not observed:error=error or 'Sin eventos verificables'
     except Exception as exc:
-        print('No disponible',url,type(exc).__name__)
-        break
-    for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
-        try:
-            items = list(descubrir.events(json.loads(raw)))
-        except (ValueError, TypeError):
-            continue
-        for data in items:
-            try:
-                if str(data.get('eventStatus') or 'EventScheduled').rsplit('/', 1)[-1] not in (
-                    'EventScheduled', 'EventRescheduled'
-                ):
-                    continue
-                city, _ = descubrir.event_place(data)
-                start, end = descubrir.dated(data)
-                name = data['name'].strip()
-                target = descubrir.public_url(data.get('url'), url)
-                if not city or end < today or end < start or not target or urlsplit(target).hostname != 'dev.events':
-                    continue
-                key = norm(re.sub(r'\b20\d\d\b', '', name)) + str(start.year) + norm(city)
-                if key in events:
-                    if events[key]['start'] != str(start):
-                        print('Revisar fechas:', name, start, events[key]['start'])
-                        events[key]['conflict'] = True
-                    continue
-                event = dict(id=key, name=name, type=category(name), city=city, coords=cities[city],
-                             url=target, start=str(start), end=str(end))
-                event.update(descubrir.fields(data,target))
-                events[key] = event
-            except (TypeError, ValueError, KeyError, AttributeError):
-                continue
-    if 'moreButton' not in html:
-        break
-for item in descubrir.run():
-    year=(item['start'] or 'pendiente')[:4]
-    key=norm(re.sub(r'\b20\d\d\b','',item['name']))+year+norm(item['city'])
-    if key in events:
-        if events[key]['start'] != item['start']:
-            print('Revisar fechas:',item['name'])
-            events[key]['conflict']=True
-        continue
-    events[key]=dict(id=key,**item)
-if events:
-    tracker.merge(c,events)
-    tracker.publish(c)
+        c.execute('ROLLBACK TO batch')
+        error=error_text(exc)
+    finally:
+        c.execute('RELEASE batch')
+    alerts.extend(tracker.record_source(c,source_id,kind,url,observed,error,
+                  getattr(estilos,'etags',{}).get(url)))
     c.commit()
-else:
-    print('Sin registros nuevos. Se mantiene la instantánea.')
-estilos.update()
-import marcas
-marcas.update()
+    print(source_id,observed,error or 'OK',flush=True)
+    return error is None
+
+def full(c,report):
+    # Cada catálogo publica incluso si los demás están caídos.
+    try:items=dev_events()
+    except Exception as exc:ok=ingest(c,report,'dev.events','catalog',DEV,[],error_text(exc))
+    else:ok=ingest(c,report,'dev.events','catalog',DEV,items,complete=True)
+    try:items=descubrir.run(report)
+    except Exception as exc:found=ingest(c,report,'discovery','web','',[],error_text(exc))
+    else:found=ingest(c,report,'discovery','web','',items)
+    try:
+        import conectores
+        for sid,kind,url,items,error in conectores.run():
+            ingest(c,report,sid,kind,url,items,error)
+    except Exception as exc:
+        ingest(c,report,'connectors','directory','',[],error_text(exc))
+    if ok and found:
+        c.execute("INSERT OR REPLACE INTO jobs VALUES('full',?)",(tracker.now().isoformat(),))
+    c.execute("INSERT OR REPLACE INTO jobs VALUES('attempt',?)",(tracker.now().isoformat(),))
+    c.commit()
+
+def update(c,mode):
+    report={'fecha':tracker.today(),'alertas':[]}
+    try:
+        tracker.seed(c)
+        c.commit()
+        full_run=mode=='full' or (mode=='tick' and tracker.due_full(c))
+        if mode!='seed':
+            tracker.poll(c)
+            if full_run:full(c,report)
+        feed=tracker.snapshot(c)
+        c.commit()
+        staged={}
+        def visuals(rows):
+            return {r['id']:(r['url'],r['name'],r.get('start'),r.get('art')) for r in rows}
+        refresh=feed and (not tracker.FEED.exists() or visuals(feed['events'])!=visuals(tracker.read_feed()['events']))
+        if full_run or (mode=='tick' and refresh):
+            rows=(feed or tracker.read_feed())['events']
+            try:staged['paletas']=estilos.update(events=rows,write=False)
+            except Exception as exc:report['alertas'].append('paletas '+error_text(exc))
+            try:staged['marcas']=marcas.update(rows=rows,palettes=staged.get('paletas'),write=False)
+            except Exception as exc:report['alertas'].append('marcas '+error_text(exc))
+        if feed:
+            ids={r['id'] for r in feed['events']}
+            for key in ('paletas','marcas'):
+                existing=tracker.ROOT/(key+'.json')
+                if key not in staged and existing.exists():
+                    stored=json.loads(existing.read_text())
+                    if stored.keys()-ids:staged[key]={k:v for k,v in stored.items() if k in ids}
+        # Resolver toda la red antes de iniciar la sustitución de los tres JSON.
+        for name,value in staged.items():
+            publicacion.atomic(tracker.ROOT/(name+'.json'),json.dumps(value,ensure_ascii=False).encode())
+        if feed:tracker.publish(c,feed)
+        publicacion.manifest()
+    except Exception as exc:
+        report['alertas'].append(error_text(exc))
+        raise
+    finally:
+        if 'exploradas' not in report and REPORT.exists():
+            try:previous=json.loads(REPORT.read_text())
+            except ValueError:previous={}
+            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave'):
+                if key in previous:report[key]=previous[key]
+        report['revisiones']=tracker.REVIEWS
+        report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
+            WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
+            ELSE COALESCE(json_extract(payload,'$.source_id'),
+              CASE WHEN json_extract(payload,'$.url') LIKE 'https://dev.events/%' THEN 'dev.events' ELSE 'discovery' END)
+            END,COUNT(*) FROM events WHERE state IN ('confirmed','pending') GROUP BY 1''')}
+        report['fuentes']=[dict(r) for r in c.execute('SELECT * FROM sources ORDER BY source_id')]
+        report['ultimaEjecucion']=tracker.now().isoformat()
+        report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
+        report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
+        publicacion.atomic(REPORT,json.dumps(report,indent=2,ensure_ascii=False).encode())
+
+def main():
+    parser=argparse.ArgumentParser()
+    modes=parser.add_mutually_exclusive_group()
+    for mode in ('full','tick','seed'):
+        modes.add_argument('--'+mode,dest='mode',action='store_const',const=mode)
+    options=parser.parse_args()
+    with lock(),closing(tracker.db()) as c:update(c,options.mode or 'full')
+
+if __name__=='__main__':main()

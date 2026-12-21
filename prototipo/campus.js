@@ -15,13 +15,16 @@ const ticket=$('#ticket')
 const params=new URLSearchParams(location.search)
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
-let agenda=[],tab='events',kind='',active,venue,vigo=false,origin,previousView,visible=[]
+const kinds=new Set()
+let agenda=[],tab='events',active,venue,vigo=false,origin,previousView,visible=[]
 let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
-function install(data){
+let palettes={},brands={}
+function install({data,colors,logos,revision}){
+  const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
   const rows=data.events.filter(a=>!['past','cancelled'].includes(a.status)&&(!a.end||a.end>=today))
   agenda=rows.map(a=>{
-    const location=a.place||brands[a.id]
+    const location=a.place||logos[a.id]
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
     const coords=location?.point||a.coords
     const site=[a.city||a.region||'Sede por anunciar','','',...(coords||[])]
@@ -29,24 +32,53 @@ function install(data){
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
     return {...a,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
   }).sort((a,b)=>Number(b.type==='Hackathons')-Number(a.type==='Hackathons')||(a.start||'9999').localeCompare(b.start||'9999'))
-  stamp=data.updatedAt||data.asOf
+  palettes=colors
+  brands=logos
+  stamp=revision
+  render()
+  if($('#newsletter').open)preview()
+  if(first){
+    const initial=agenda.find(a=>a.id===(params.get('evento')||location.hash.slice(1)))
+    if(initial)openEvent(null,initial)
+  }
 }
-install(feed)
-const initial=agenda.find(a=>a.id===(params.get('evento')||location.hash.slice(1)))
+const snapshotKey='osix-agenda-v1'
+async function resource(name){
+  const response=await fetch(name,{cache:'no-store'})
+  if(!response.ok)throw new Error(name+' HTTP '+response.status)
+  return response
+}
 async function updateFeed(){
-  if(loading||document.hidden||showing||location.protocol==='file:')return
+  if(loading||document.hidden||showing)return
   loading=true
   try{
-    const response=await fetch('agenda.js',{cache:'no-store'})
-    if(!response.ok)return
-    const data=JSON.parse((await response.text()).replace(/^\s*const feed\s*=\s*/,'').replace(/;\s*$/,''))
-    if(!showing&&stamp!==(data.updatedAt||data.asOf)){
-      install(data)
-      render()
+    const names=['agenda.json','paletas.json','marcas.json']
+    const {files}=await (await resource('manifest.json')).json()
+    const revision=names.map(name=>files[name].sha256).join('-')
+    if(stamp===revision)return
+    const [data,colors,logos]=await Promise.all(names.map(async name=>{
+      const bytes=await (await resource(name)).arrayBuffer()
+      const digest=await crypto.subtle.digest('SHA-256',bytes)
+      const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+      if(hash!==files[name].sha256)throw new Error('Publicación en curso')
+      return JSON.parse(new TextDecoder().decode(bytes))
+    }))
+    if(showing)return
+    const snapshot={data,colors,logos,revision}
+    install(snapshot)
+    try{localStorage.setItem(snapshotKey,JSON.stringify(snapshot))}catch{}
+  }catch(error){
+    console.warn('Se mantiene la última agenda disponible',error)
+    if(!stamp){
+      try{
+        const cached=JSON.parse(localStorage.getItem(snapshotKey))
+        if(cached)install(cached)
+      }catch{}
+      if(!stamp)$('#list').textContent=location.protocol==='file:'?'Abre la agenda con Abrir-en-Safari.command.':'Agenda no disponible. Reintentando…'
     }
-  }catch(error){console.warn('Se mantiene la última agenda disponible',error)}
-  finally{loading=false}
+  }finally{loading=false}
 }
+window.addEventListener('online',updateFeed)
 setInterval(updateFeed,60000)
 document.addEventListener('visibilitychange',updateFeed)
 const glyphs={
@@ -87,12 +119,12 @@ function render(){
   const query=normalize($('#query').value.trim())
   $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab))
-  document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind===kind))
+  document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind?kinds.has(b.dataset.kind):!kinds.size))
   visible=agenda.filter(a=>
-    (tab!=='saved'||saved.has(a.id))&&(!kind||a.type===kind)&&
+    (tab!=='saved'||saved.has(a.id))&&(!kinds.size||kinds.has(a.type))&&
     normalize([a.name,a.type,a.city,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
   if(tab==='news')visible.sort((a,b)=>(b.news?.at||'').localeCompare(a.news?.at||''))
-  $('#reset').hidden=!(query||kind)
+  $('#reset').hidden=!(query||kinds.size)
   updateList()
   declutter()
 }
@@ -103,7 +135,7 @@ function updateList(){
   const rows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
   const list=$('#list')
   const key=JSON.stringify([stamp,tab,rows.map(a=>[a.id,saved.has(a.id)])])
-  $('#count').textContent=rows.length+(rows.length===1?' evento':' eventos')+(kind?' · '+kind:' en vista')
+  $('#count').textContent=rows.length+(rows.length===1?' evento':' eventos')+(kinds.size===1?' · '+[...kinds][0]:kinds.size?' · '+kinds.size+' categorías':' en vista')
   if(key===previousRows)return
   previousRows=key
   list.replaceChildren()
@@ -189,7 +221,7 @@ function declutter(){
     }
     const btn=document.createElement('button')
     btn.dataset.group=key
-    const label=multi&&!same?'':showing&&a.id==='hackudc2027acoruna'?'FIC · Elviña':a.city
+    const label=multi&&!same?'':showing&&isHackUDC(a)&&a.location?.venue?.includes('Elviña')?'FIC · Elviña':a.city
     btn.className='pin agenda-pin'+(multi?' grouped':'')
     const mark=multi?'<span class="cluster">'+items.length+'</span>':symbol(a.type)
     btn.innerHTML=mark+(label?'<b>'+escapeText(label)+'</b>':'')
@@ -238,10 +270,41 @@ function refresh(){
   render()
   $('#list').scrollTop=0
 }
-function clearFilters(){
-  kind=''
-  $('#query').value=''
+function selectKind(type){
+  if(showing)closeEvent(false)
+  const buttons=[...document.querySelectorAll('#filters button')]
+  const index=value=>buttons.findIndex(b=>b.dataset.kind===value)
+  const previous=[...kinds].at(-1)||''
+  const before=new Set(kinds)
+  const removing=kinds.has(type)
+  if(!type)kinds.clear()
+  else if(removing)kinds.delete(type)
+  else kinds.add(type)
+  const from=index(removing?type:previous)
+  const to=index([...kinds].at(-1)||'')
+  for(const button of buttons)button.firstElementChild.getAnimations().forEach(a=>a.cancel())
   refresh()
+  if(!motionAllowed()||from===to)return
+  // El desplazamiento es relativo al ancho de cada botón, incluso mientras aparece Limpiar.
+  const source=buttons[from].firstElementChild
+  const destination=buttons[to].firstElementChild
+  const distance=(from-to)*100
+  const transform=x=>'translateX('+x+'%)'
+  const options={duration:280,easing:'cubic-bezier(.22,.75,.22,1)'}
+  const moving=removing&&to!==0?source:destination
+  moving.animate([
+    {transform:transform(moving===source?0:distance),opacity:1},
+    {transform:transform(moving===source?-distance*.48:distance*.52)+' scaleX(1.13)',opacity:1,offset:.46},
+    {transform:transform(moving===source?-distance:0),opacity:1}
+  ],options)
+  if(!type)buttons.slice(1).forEach((b,i)=>{
+    if(i+1!==from&&before.has(b.dataset.kind))b.firstElementChild.animate(
+      [{opacity:1},{opacity:0}],{duration:140})
+  })
+}
+function clearFilters(){
+  $('#query').value=''
+  selectKind('')
 }
 for(const button of document.querySelectorAll('[data-tab]')){
   button.insertAdjacentHTML('afterbegin',symbol(button.textContent.trim().split(' ')[0]))
@@ -254,10 +317,10 @@ for(const button of document.querySelectorAll('[data-tab]')){
 for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups']){
   const button=document.createElement('button')
   button.dataset.kind=type
-  button.innerHTML=symbol(type||'Todos')
+  button.innerHTML='<span class="selection" aria-hidden="true"></span>'+symbol(type||'Todos')
   button.setAttribute('aria-label',type||'Todos')
   button.dataset.label=type||'Todos'
-  button.onclick=()=>{if(showing)closeEvent(false);kind=type;refresh()}
+  button.onclick=()=>selectKind(type)
   $('#filters').append(button)
 }
 $('#reset').onclick=clearFilters
@@ -267,7 +330,6 @@ $('#minus').onclick=()=>map?.zoomOut({duration})
 $('#query').oninput=()=>{if(showing)closeEvent(false);refresh()}
 window.addEventListener('resize',()=>{if(map)declutter()})
 function offline(){
-  ++version
   clearTimeout(timer)
   $('#credit').innerHTML=localCredit
   markers.forEach(m=>m.remove())
@@ -668,6 +730,7 @@ function closeEvent(restore=true){
   stopFlight()
   if(restore)returnTicket()
   showing=false
+  updateFeed()
   if(location.protocol.startsWith('http'))history.replaceState(null,'',location.pathname)
   ticket.hidden=true
   document.body.classList.remove('show-event')
@@ -686,4 +749,4 @@ function closeEvent(restore=true){
   declutter()
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&showing&&!$('#newsletter').open)closeEvent()})
-if(initial)openEvent(null,initial)
+updateFeed()

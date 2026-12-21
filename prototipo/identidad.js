@@ -1,3 +1,6 @@
+function isHackUDC(a){
+  return /^https:\/\/(?:www\.)?hackudc\.com(?:\/|$)/i.test(a.url)
+}
 // Cada pieza se dibuja con geometría local. Solo se aceptan colores hexadecimales.
 function applyBrand(el,id){
   el.classList.remove('branded','grid','orbit','waves')
@@ -16,15 +19,18 @@ function applyBrand(el,id){
 function logoFor(id,art){
   if(id==='hackasturias2027oviedo'&&!art){
     const img=new Image()
-    img.src='asturias.png'
+    img.loading='lazy'
+    img.src='marcas/asturias-8d97da44d08ec77e.webp'
     img.alt='HackAsturIAs'
     img.className='brand-art'
     return img
   }
   const asset=brands[id]
   const source=asset?.logo||art
-  if(!source||!(/^(https:\/\/|data:image\/|marcas-eventos\/)/.test(source)))return
+  if(!source||!(/^(https:\/\/|marcas\/|marcas-eventos\/)/.test(source)))return
   const img=document.createElement('img')
+  img.loading='lazy'
+  img.decoding='async'
   img.referrerPolicy='no-referrer'
   img.src=source
   img.alt=''
@@ -71,7 +77,7 @@ function designTicket(el,a){
   }
   if(place?.address && !place.venue?.includes(place.address)){
     const line=document.createElement('p')
-    line.textContent=[place.address,place.postalCode].filter(Boolean).join(' · ')
+    line.textContent=[place.address,place.postalCode&&!place.address.includes(place.postalCode)?place.postalCode:''].filter(Boolean).join(' · ')
     details.before(line)
   }
   function fallback(){
@@ -88,12 +94,12 @@ function designTicket(el,a){
     return
   }
   if(!img)return fallback()
-  if(a.id==='hackudc2027acoruna'){
+  if(isHackUDC(a)){
     el.className='conference udc'
     title.textContent=''
     title.setAttribute('aria-label',a.name)
     title.append(img)
-    $('#poster small').textContent='GPUL   /   A CORUÑA   /   2027'
+    $('#poster small').textContent=['GPUL',a.city.toUpperCase(),a.start?.slice(0,4)].filter(Boolean).join('   /   ')
     title.insertAdjacentHTML('afterend',`<div class="udc-sea" aria-hidden="true"><svg viewBox="0 0 360 112">
       <g fill="none" stroke="#396783" stroke-width=".8" opacity=".58">
       ${[20,30,39,44,55,72].map(r=>'<circle cx="266" cy="61" r="'+r+'"/>').join('')}

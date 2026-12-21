@@ -1,0 +1,4 @@
+icalendar>=6,<8
+Pillow>=11,<14
+CairoSVG>=2.8,<3
+defusedxml>=0.7,<1

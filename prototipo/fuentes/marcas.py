@@ -1,5 +1,6 @@
 """Extrae recursos de marca como imágenes aisladas, nunca como HTML ejecutable."""
-import base64, json, re, math
+import hashlib, io, json, re, math, shutil, subprocess
+from publicacion import atomic, manifest
 from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import urljoin, unquote
@@ -32,24 +33,56 @@ class Logos(HTMLParser):
         if tag=='link' and 'icon' in (a.get('rel') or '').split():
             self.favicon = a.get('href')
 
-def image(raw):
-    if b'<svg' in raw[:1500]:mime='svg+xml'
-    elif raw.startswith(b'\x89PNG'):mime='png'
-    elif raw.startswith(b'\xff\xd8'):mime='jpeg'
-    elif raw[8:12]==b'WEBP':mime='webp'
-    else:raise ValueError('Formato')
-    return 'data:image/'+mime+';base64,'+base64.b64encode(raw).decode()
+def image(raw, event_id):
+    """Descarta metadatos y contenido activo. Nunca sirve un SVG remoto en bruto."""
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+',event_id):
+        raise ValueError('Id de evento')
+    if b'<svg' in raw[:1500]:
+        if shutil.which('rsvg-convert'):
+            # Desde stdin, sin URI base ni acceso a recursos externos.
+            raw=subprocess.run(['rsvg-convert','-a','-w','512','-h','512'],
+                               input=raw,capture_output=True,check=True,timeout=8).stdout
+        else:
+            from cairosvg import svg2png
+            raw=svg2png(bytestring=raw,output_width=512,output_height=512,unsafe=False)
+    if not (raw.startswith((b'\x89PNG',b'\xff\xd8')) or raw[8:12]==b'WEBP'):
+        raise ValueError('Formato')
+    try:
+        from PIL import Image
+    except ImportError:
+        # Alternativa local si no hay Pillow.
+        data=subprocess.run(['cwebp','-quiet','-size','35000','-o','-','--','-'],
+                            input=raw,capture_output=True,check=True,timeout=8).stdout
+    else:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.width*im.height>20000000:
+                raise ValueError('Imagen demasiado grande')
+            im=im.convert('RGBA')
+            for size in (512,384,256,160,96):
+                im.thumbnail((size,size),Image.Resampling.LANCZOS)
+                out=io.BytesIO()
+                im.save(out,format='WEBP',quality=88)
+                data=out.getvalue()
+                if len(data)<=48000:break
+    if len(data)>48000 or data[8:12]!=b'WEBP':
+        raise ValueError('Imagen sin optimizar')
+    digest=hashlib.sha256(data).hexdigest()[:16]
+    path=f'marcas/{event_id}-{digest}.webp'
+    atomic(ROOT/path,data)
+    return path
 
 def choose(event,html,url):
     name=norm(event['name'])
     if not own_brand(url,event):return {}
+    edition = str(event.get('start') or date.today())[:4]
     parser=Logos(html)
     candidates=[]
     for i,(src,alt) in enumerate(parser.images[:50]):
         filename=unquote(src.split('/')[-1]).lower()
         token=norm(filename+' '+alt)
         if UNRELATED.search(filename):continue
-        if not filename or re.search('photo|speaker|portrait|sponsor|linkedin|facebook|2026|partner|twitter|instagram|logo-aitechconf|x_logo',filename):continue
+        if any(year != edition for year in re.findall(r'(?<!\d)20\d{2}(?!\d)',filename)):continue
+        if not filename or re.search(r'photo|speaker|portrait|sponsor|linkedin|facebook|partner|twitter|instagram|logo-aitechconf|x_logo',filename):continue
         matched=name[:8] in token or (name.startswith('cloudnativeai') and 'cloudnativeai' in token)
         if 'linuxfoundation.org' in url and 'kccnc' in filename and not name.startswith(('kubecon','maintainer')):continue
         if 'linuxfoundation.org' in url and not matched and not (name.startswith('kubecon') and 'kccnc' in token):continue
@@ -71,7 +104,7 @@ def choose(event,html,url):
         try:
             raw,ref=fetch(src,True)
             if len(raw)>500000:continue
-            return dict(logo=image(raw),asset=ref,dark=bool(re.search('white|light',ref.lower())))
+            return dict(logo=image(raw,event['id']),asset=ref,dark=bool(re.search('white|light',ref.lower())))
         except Exception:continue
     return {}
 
@@ -101,10 +134,10 @@ def locate(event,html):
                 return dict(venue=title)
     return {}
 
-def update(local=None):
-    def read(name):return json.loads((ROOT/name).read_text().split('=',1)[1].strip().rstrip(';'))
-    palettes=read('paletas.js')
-    old=read('marcas.js') if (ROOT/'marcas.js').exists() else {}
+def update(local=None,*,rows=None,palettes=None,write=True):
+    def read(name):return json.loads((ROOT/name).read_text())
+    if palettes is None:palettes=read('paletas.json')
+    old=read('marcas.json') if (ROOT/'marcas.json').exists() else {}
     def process(e):
         id=e['id']
         p=palettes.get(id)
@@ -115,17 +148,16 @@ def update(local=None):
             if not own_brand(url,e):return existing
         if not p and e['type'] != 'Hackathons':
             return existing
-        check = p['checked'] if p else date.today().isoformat()
+        check = date.today().isoformat()
         if host(url) in IDENTITY_ICONS:
             icon=urljoin(url,'/favicon.svg')
             if existing.get('asset')==icon and existing.get('checked')==check:return existing
             try:
                 raw,target=fetch(icon,True)
                 if host(target)==host(url) and len(raw)<100000 and b'<svg' in raw[:1500]:
-                    return dict(existing, source=url, checked=check, attempted=True, logo=image(raw),asset=target,dark=False)
+                    return dict(existing, source=url, checked=check, attempted=True, logo=image(raw,id),asset=target,dark=False)
             except Exception as exc:
                 print(id,'icono no disponible',type(exc).__name__)
-        if e.get('art') and existing:return existing
         if existing.get('checked') == check and existing.get('source') == url and (existing.get('logo') or existing.get('attempted')):
             return existing
         try:
@@ -134,11 +166,13 @@ def update(local=None):
         except Exception as exc:
             print(id,type(exc).__name__)
             return existing
-    rows=read('agenda.js')['events']
+    if rows is None:rows=read('agenda.json')['events']
     with ThreadPoolExecutor(5) as pool:
         result={e['id']:item for e,item in zip(rows,pool.map(process,rows)) if item}
-    tmp=ROOT/'marcas.tmp'
-    tmp.write_text('const brands='+json.dumps(result,ensure_ascii=False)+';\n')
-    tmp.replace(ROOT/'marcas.js')
+    if write:atomic(ROOT/'marcas.json',json.dumps(result,ensure_ascii=False).encode())
     print(sum('logo' in m for m in result.values()),'logos y',sum('point' in m for m in result.values()),'sedes ubicadas')
-if __name__=='__main__':update()
+    return result
+
+if __name__=='__main__':
+    update()
+    manifest()

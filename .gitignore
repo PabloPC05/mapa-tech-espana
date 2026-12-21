@@ -17,3 +17,5 @@ prototipo/*.png
 !prototipo/asturias.png
 !prototipo/osix.png
 !prototipo/favicon.png
+
+.venv/

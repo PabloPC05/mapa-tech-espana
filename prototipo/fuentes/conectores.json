@@ -1,0 +1,10 @@
+[
+  {"id":"gdg-es","kind":"bevy","url":"https://gdg.community.dev/chapters/","months":3,"limit":14},
+  {"id":"cncf-es","kind":"ocgroups","url":"https://ocgroups.dev/explore/events-results-section?community=cncf&limit=100"},
+  {"id":"upm-industriales","kind":"tribe","url":"https://www.industriales.upm.es/wp-json/tribe/events/v1/events","city":"Madrid"},
+  {"id":"cluster-tic-galicia","kind":"tribe","url":"https://clustertic.net/wp-json/tribe/events/v1/events"},
+  {"id":"fablab-bcn","kind":"tribe","url":"https://fablabbcn.org/wp-json/tribe/events/v1/events","city":"Barcelona"},
+  {"id":"python-madrid","kind":"ical","url":"https://www.meetup.com/python-madrid/events/ical/","city":"Madrid"},
+  {"id":"python-barcelona","kind":"ical","url":"https://www.meetup.com/python-barcelona/events/ical/","city":"Barcelona"},
+  {"id":"cloud-native-madrid","kind":"ical","url":"https://www.meetup.com/cloud-native-madrid/events/ical/","city":"Madrid"}
+]
