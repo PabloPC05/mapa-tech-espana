@@ -395,6 +395,10 @@
     }
   ],
   "watch": [
+    {"adapter": "aula_emprende", "url": "https://centroempleo.ua.es/es/emprendimiento/aula-emprende/"},
+    {"adapter": "first", "url": "https://firstlegoleague.soy/"},
+    {"adapter": "cansat", "url": "https://esero.es/desafios/cansat/"},
+    {"adapter": "stem4girls", "url": "https://www.uc3m.es/secundaria/divulgacion-ciencia/viernes-tecnologicos"},
     {
       "adapter": "rss",
       "url": "https://www.ucm.es/rss/rss.php?weid=1598",

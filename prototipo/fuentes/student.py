@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
-import actualidad,campus_sources as campus
+import actualidad,campus_sources as campus,rastreo
 import estilos, geografia, db, descubrir
 
 ROOT=Path(__file__).parent
@@ -30,6 +30,7 @@ def document(url):
     return final,plain(soup),soup
 
 def setup(c):
+    rastreo.setup(c)
     for sql in [
         'CREATE TABLE IF NOT EXISTS venue_points(event_id TEXT PRIMARY KEY REFERENCES events,signature TEXT,place TEXT)',
         'CREATE TABLE IF NOT EXISTS community_links(url TEXT PRIMARY KEY,title TEXT,publisher TEXT,city TEXT,start TEXT,end TEXT,feed TEXT)',
@@ -305,7 +306,7 @@ def startup(c,src,doc):
     proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
     verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
 
-def save_event(c,ident,item,org,doc,fields,eligibility_doc=None):
+def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=False):
     import seguimiento
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
     if old and old['status']=='archived':return
@@ -313,16 +314,19 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None):
         c.execute("UPDATE organizations SET status='active',activity_state='active',status_reason=NULL WHERE id=? AND status_reason='no_activity'",(org,))
     if org and not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(org,)).fetchone():
         raise ValueError('Organización pendiente')
-    if old and old['status']=='active' and ((old['start'] and (old['start']!=item.get('start') or old['end']!=item.get('end'))) or
-            old['source_url']!=item['url'] or json.loads(old['payload']).get('city')!=item['city']):
-        db.quarantine(c,ident,item,'changed_session')
-        return
+    if old and old['status']=='active':
+        before=json.loads(old['payload'])
+        changed_date=old['start'] and (old['start'],old['end'])!=(item.get('start'),item.get('end'))
+        same_session=(reschedule and item.get('start') and estilos.norm(old['name'])==estilos.norm(item['name']))
+        if (changed_date and not same_session or old['source_url']!=item['url']
+                or before.get('city')!=item['city'] or reschedule and not same_session):
+            db.quarantine(c,ident,item,'changed_session')
+            return
     item.update(id=ident,coords=geografia.coords(item['city'],{}),origin=estilos.host(item['url']))
     if not item['coords']:raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if old and old['status']=='active':
-        before=json.loads(old['payload'])
-        if any(before.get(k)!=v for k,v in item.items()):
+        if any(before.get(k)!=v for k,v in item.items()) or set(before)-set(item)-{'sponsors'}:
             c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
     c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=? WHERE id=?',
@@ -335,6 +339,7 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None):
     verify(c,'event',ident,doc,fields,extra)
     if org and item.get('start'):
         c.execute('INSERT OR REPLACE INTO activity VALUES(?,?,?)',(org,ident,item['start']))
+    return True
 
 def confirmed_interval(soup,label,city):
     if not soup:return
@@ -363,6 +368,7 @@ def event(c,src,doc):
     org=src.get('organization')
     fields=dict(eligibility=('organizer' if org else 'audience',src['quote']),name=(label,label),city=(city,locality))
     item=dict(name=label,url=src.get('public',url),type=src.get('type','Hackathons'),city=city,start=None,end=None)
+    registration,ignored=rastreo.registration_dates(text)
     interval=confirmed_interval(soup,src.get('structuredName',label),city)
     if interval:
         item.update(start=interval[0],end=interval[1])
@@ -372,6 +378,7 @@ def event(c,src,doc):
             found={}
             for pattern in evidencia.DATES:
                 for match in pattern.finditer(text):
+                    if any(left<=match.start()<right for left,right in ignored):continue
                     if bool(match.groupdict().get('last'))!=(src['dateMode']=='range'):continue
                     try:found[evidencia.interval(match.group())]=match.group()
                     except ValueError:continue
@@ -408,10 +415,18 @@ def event(c,src,doc):
         target=urljoin(url,src['signup'])
         if target==url or any(urljoin(url,a['href'])==target for a in soup.select('a[href]')):
             item['registration']=dict(url=target,source=url)
+    signup=rastreo.registration(soup,url)
+    if signup and not item.get('registration'):
+        item['registration']=dict(url=signup[0],source=url)
+    if item.get('start') and all(v[0]<=item['end'] for v in registration.values()):
+        for field,(stamp,quote) in registration.items():
+            item.setdefault('registration',dict(source=url))[field]=stamp
+            fields['registration.'+field]=(stamp,quote)
     if ident=='impacthon2027':
         item.update(osixAction=True,organizer='OSIX Tech')
         fields['organizer']=('OSIX Tech','Organizado por OSIX Tech')
-    save_event(c,ident,item,org,doc,fields)
+    if not save_event(c,ident,item,org,doc,fields):return
+    rastreo.signup(c,ident,url,item,signup)
     if interval:
         if item.get('place') and 'place.venue' not in fields:
             proof(c,'event',ident,(url,interval[2],'Event.location'),'place',item['place'],interval[2])
@@ -437,39 +452,47 @@ def structured(c,src,doc):
                 hold(c,'event',url,'chapter_mismatch',row)
                 return
             save_event(c,key(org,row['sourceId']),row,org,(url,raw,'__NEXT_DATA__.props.pageProps.eventData'),
-                       {'eligibility':('organizer',raw),'session':(row,raw)})
+                       {'eligibility':('organizer',raw),'session':(row,raw)},reschedule=True)
             return
+    records=[]
     for node in soup.select('script[type="application/ld+json"]'):
         raw=node.string or ''
         try:items=list(descubrir.events(json.loads(raw)))
         except ValueError:continue
-        for row in items:
-            found=True
-            target=descubrir.public_url(row.get('url') or url,url)
-            if not target:continue
-            state=str(row.get('eventStatus','')).split('/')[-1]
-            if state in ('EventCancelled','EventPostponed'):
-                change(c,org,target,row,state,(url,str(raw),'JSON-LD Event.eventStatus'))
-                continue
-            if estilos.host(url)=='gpul.org' and isinstance(row.get('location'),dict):
-                venue=row['location']
-                if not venue.get('address') and 'Facultade de Informática' in str(venue.get('name')) and 'Campus de Elviña' in text and 'A Coruña' in text:
-                    row=dict(row,location=dict(venue,address=dict(addressLocality='A Coruña',addressCountry='ES')))
-            item=panorama.session(row,target,dict(kind=src['kind'],url=url))
-            if not item:continue
-            owners=row.get('organizer') or []
-            if isinstance(owners,dict):owners=[owners]
-            links=[str(o.get('url') or '').rstrip('/') for o in owners if isinstance(o,dict)]
-            if not organizer_matches(c,dict(src,owners=links),item):
-                hold(c,'event',target,'organizer_mismatch',item)
-                continue
-            previous=c.execute("SELECT id FROM events WHERE source_url=? AND start=? AND status='active'",(target,item['start'])).fetchone()
-            if previous and previous[0]!=key(org,target,item['start']):continue
-            ident=key(org,target,item['start'])
-            body=str(raw)
-            save_event(c,ident,item,org,(url,body,'JSON-LD Event '+item['name']),{k:(v,body) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()})
-            if src.get('anchor'):
-                proof(c,'event',ident,(src['direct'][0],src['anchor'],'a[href]'),'channelLink',target,src['anchor'])
+        records.extend((row,str(raw)) for row in items)
+    for row,raw in records:
+        found=True
+        target=descubrir.public_url(row.get('url') or url,url)
+        if not target:continue
+        state=str(row.get('eventStatus','')).split('/')[-1]
+        if state=='EventRescheduled':
+            row=dict(row,eventStatus='EventScheduled')
+        if state in ('EventCancelled','EventPostponed'):
+            change(c,org,target,row,state,(url,str(raw),'JSON-LD Event.eventStatus'))
+            continue
+        if estilos.host(url)=='gpul.org' and isinstance(row.get('location'),dict):
+            venue=row['location']
+            if not venue.get('address') and 'Facultade de Informática' in str(venue.get('name')) and 'Campus de Elviña' in text and 'A Coruña' in text:
+                row=dict(row,location=dict(venue,address=dict(addressLocality='A Coruña',addressCountry='ES')))
+        item=panorama.session(row,target,dict(kind=src['kind'],url=url))
+        if not item:continue
+        owners=row.get('organizer') or []
+        if isinstance(owners,dict):owners=[owners]
+        links=[str(o.get('url') or '').rstrip('/') for o in owners if isinstance(o,dict)]
+        if not organizer_matches(c,dict(src,owners=links),item):
+            hold(c,'event',target,'organizer_mismatch',item)
+            continue
+        previous=descubrir.iso_day(row.get('previousStartDate'))
+        signup=rastreo.registration(soup,url) if len(records)==1 and url==target else None
+        if signup and not item.get('registration'):
+            item['registration']=dict(url=signup[0],source=url)
+        fields={k:(v,raw) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()}
+        ident=rastreo.session(c,org,item,(url,raw,'JSON-LD Event '+item['name']),fields,
+            single=len(records)==1 and (target==url or urlsplit(target).path not in ('','/')),
+            previous=previous,uid=row.get('@id') if row.get('@id') and len(records)==1 else None)
+        if ident:rastreo.signup(c,ident,url,item,signup)
+        if ident and src.get('anchor'):
+            proof(c,'event',ident,(src['direct'][0],src['anchor'],'a[href]'),'channelLink',target,src['anchor'])
     if not found and campus.plain_session(c,src,doc):return
     if not found and re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I):
         result=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
@@ -478,7 +501,10 @@ def structured(c,src,doc):
 def change(c,org,target,row,state,doc):
     rows=c.execute("""SELECT * FROM events WHERE organization_id=? AND source_url=? AND status='active'
         AND start=?""",(org,target,str(descubrir.iso_day(row.get('startDate'))))).fetchall()
-    if len(rows)!=1 or estilos.norm(rows[0]['name'])!=estilos.norm(row.get('name') or ''):
+    rows=[r for r in rows if estilos.norm(r['name'])==estilos.norm(row.get('name') or '')]
+    if len(rows)>1 and row.get('startDate'):
+        rows=[r for r in rows if json.loads(r['payload']).get('startAt')==row['startDate']]
+    if len(rows)!=1:
         hold(c,'event',target,'change_without_match',row)
         return
     ident=rows[0]['id']
@@ -499,10 +525,9 @@ def channels(c,config):
        ORDER BY ch.next_check_at,ch.id""") if r['url'] not in known]
     details={}
     year=descubrir.today().year
-    past={r[0] for r in c.execute("SELECT source_url FROM events WHERE end<?",(str(descubrir.today()),))}
     def queue(src,target,anchor=None):
         org=src['organization_id']
-        if target in known or target in past:return
+        if target in known:return
         years=[int(v) for v in re.findall(r'(?<!\d)20\d{2}(?!\d)',target)]
         if years and max(years)<year:return
         link=dict(src,url=target,adapter='detail')
@@ -525,12 +550,15 @@ def channels(c,config):
                     hold(c,'event',item['url'],'calendar_organizer',item)
                     continue
                 raw=src['_raw']
-                save_event(c,key(src['organization_id'],item['url'],item['start']),item,src['organization_id'],
-                    (src.get('_source',src['url']),raw,src['adapter']+' '+item['name']),{'eligibility':('organizer',raw),'session':(item,raw)})
+                uid=item.pop('_uid',None)
+                rastreo.session(c,src['organization_id'],item,
+                    (src.get('_source',src['url']),raw,src['adapter']+' '+item['name']),{'eligibility':('organizer',raw),'session':(item,raw)},uid=uid)
+            for uid in src.get('_cancelled',()):
+                rastreo.cancel_uid(c,src['organization_id'],src['url'],uid,src['_raw'])
         else:
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
-            for a in doc[2].select('a[href]'):
+            for a in doc[2].select('a[href],link[type="text/calendar"][href]'):
                 when=a.select_one('time[datetime]')
                 if when:
                     day=descubrir.iso_day(when['datetime'])
@@ -539,17 +567,28 @@ def channels(c,config):
                 if not target or target in known or target==doc[0]:continue
                 host=estilos.host(target).removeprefix('www.')
                 if host!=estilos.host(doc[0]).removeprefix('www.') and host not in campus.PLATFORMS:continue
+                if (same_landing(src['url'],doc[0]) and host==estilos.host(src['url']).removeprefix('www.')
+                        and host not in campus.PLATFORMS and urlsplit(target).path.endswith('.ics')
+                        and not urlsplit(target).query and not urlsplit(target).fragment
+                        and urlsplit(target).path.startswith(urlsplit(src['url']).path.rstrip('/')+'/')):
+                    if not c.execute('SELECT 1 FROM organization_channels WHERE organization_id=? AND url=?',
+                                     (src['organization_id'],target)).fetchone():
+                        channel(c,src['organization_id'],target,doc[0])
+                        proof(c,'organization',src['organization_id'],(doc[0],str(a),'[href]'),'calendar',target,str(a))
+                    continue
                 if host not in campus.PLATFORMS and not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
                 if urlsplit(target).path in ('','/'):continue
                 queue(src,target,a if same_landing(src['url'],doc[0]) else None)
         c.execute("UPDATE organization_channels SET last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     each(c,sources,parse)
-    batch=[link for group in details.values() for _,link in sorted(group.values(),key=lambda x:x[0])[:6]]
+    batch=rastreo.batch(c,details)
     each(c,batch,structured)
 
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
+    import programas
+    if src['adapter'] in programas.SOURCES:return programas.SOURCES[src['adapter']](c,src,doc)
     if src['adapter']=='association_calendar':
         if src['quote'] not in text or url!=src['url']:raise ValueError('Agenda sin acreditación')
         channel(c,src['organization'],url,url)
@@ -579,10 +618,7 @@ def missing_profiles(c):
     ''')]
 
 def refresh(c):
-    config=json.loads(CONFIG.read_text())
-    for source in config['watch']:
-        if 'mlh.com/seasons/' in source['url']:
-            source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
+    config=configuration()
     for name,handler in [('directories',directories),('events',event),('startups',startup),('watch',watch)]:
         each(c,config[name],handler)
         c.commit()
@@ -590,10 +626,17 @@ def refresh(c):
     channels(c,config)
     prepare_candidates(c)
     c.commit()
-    for group in ('directories','events','startups'):
-        if not any(c.execute('SELECT 1 FROM monitored WHERE url=? AND failures=0',(src['url'],)).fetchone()
-                   for src in config[group]):
+    for group in ('directories','events','startups','watch'):
+        if config[group] and not any(c.execute('SELECT 1 FROM monitored WHERE url=? AND failures=0',(src['url'],)).fetchone()
+                                     for src in config[group]):
             raise RuntimeError('No se pudo actualizar '+group)
+
+def configuration():
+    config=json.loads(CONFIG.read_text())
+    for source in config['watch']:
+        if 'mlh.com/seasons/' in source['url']:
+            source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
+    return config
 
 def prepare_candidates(c,limit=4):
     """Pasar pistas con señal a la misma cola de revisión que las altas externas."""

@@ -20,7 +20,7 @@ _NAMES = {
 }
 _ALIASES = {
     'Madrid, Spain': 'Madrid', 'La Coruña': 'A Coruña', 'Coruña': 'A Coruña', 'Seville': 'Sevilla',
-    'Palma de Mallorca': 'Palma', 'Gasteiz': 'Vitoria', 'Bilbo': 'Bilbao',
+    'Palma de Mallorca': 'Palma', 'Gasteiz': 'Vitoria', 'Bilbo': 'Bilbao', 'Mondragón': 'Arrasate',
     'Donostia-San Sebastián': 'San Sebastián', 'San Sebastián-Donostia': 'San Sebastián',
     'La Laguna': 'San Cristóbal de La Laguna', 'Iruña': 'Pamplona', 'Iruñea': 'Pamplona',
     'Elche': 'Elx', 'Ibiza': 'Eivissa', 'Gerona': 'Girona', 'Lérida': 'Lleida',

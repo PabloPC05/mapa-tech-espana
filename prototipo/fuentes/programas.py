@@ -1,0 +1,316 @@
+"""Calendarios de programas estudiantiles. Las fechas proceden de cada convocatoria."""
+from datetime import date
+import re
+from urllib.parse import urljoin,urlsplit,parse_qs
+
+import descubrir,estilos,evidencia,geografia
+
+DATE=r'(\d{1,2}) (?:de )?([a-záéíóú]+) (?:de )?(20\d\d)'
+STOP=re.compile(r'\b(?:cancelad[ao]|aplazad[ao]|suspendid[ao]|anulad[ao]|pospuest[ao])\b',re.I)
+
+
+def day(stamp):
+    match=re.fullmatch(DATE,stamp,re.I)
+    if not match:return
+    try:return date(int(match[3]),evidencia.MONTHS[match[2].lower()],int(match[1]))
+    except (ValueError,KeyError):return
+
+
+def require(pattern,text):
+    match=re.search(pattern,text,re.I)
+    if not match:raise ValueError('Ha cambiado el formato del programa estudiantil')
+    return match
+
+
+def audience_event(c,doc,program,edition,title,city,locality,start,end,when,eligibility,
+                   *,category='Competiciones',place=None,owner=None,registration=None,slot=None,site=None):
+    from student import save_event,key,proof,town
+    url,body,_=doc
+    if not start or not end or end<start or end<descubrir.today() or not town(c,city):return
+    if not (0<=(end-start).days<=30 and (start-descubrir.today()).days<=550):return
+    ident=key('program',program,edition)
+    item=dict(name=title,url=url,city=city,type=category,start=str(start),end=str(end))
+    fields=dict(name=(title,slot or title),city=(city,locality),start=(str(start),when),end=(str(end),when))
+    if place:
+        item['place']=dict(place,source=url)
+        for k,v in place.items():fields['place.'+k]=(v,v)
+    if site:
+        source,extra,marker=site
+        item['place'].update(extra,source=source[0])
+    if owner:
+        item['organizer']=owner
+        fields['organizer']=(owner,owner)
+    if registration:
+        anchor,status=registration
+        target=descubrir.public_url(anchor['href'],url)
+        if target:
+            item['registration']=dict(url=target,source=url)
+            if status:item['registration']['status']=status
+    if not save_event(c,ident,item,None,doc,fields,eligibility,reschedule=True):return
+    if site:
+        for k in ('address','postalCode'):
+            proof(c,'event',ident,source,'place.'+k,extra[k],extra[k])
+        proof(c,'event',ident,source,'city',city,city)
+        if marker:
+            proof(c,'event',ident,(source[0],marker,'iframe[src] marker'),'place.point',extra['point'],marker)
+    if item.get('registration'):
+        proof(c,'event',ident,(url,str(anchor),'a[href]'),'registration',item['registration'],str(anchor))
+
+
+def first(c,src,doc):
+    """Sigue el enlace de la temporada en curso, sin reutilizar las tablas del archivo."""
+    from student import document,plain
+    url,text,soup=doc
+    quote=require(r'estudiantes participan ya en FIRST.{0,12}LEGO.{0,12}League en España',text)[0]
+    link=next((a['href'] for a in soup.select('a[href]') if plain(a)=='Eventos Locales'),None)
+    target=descubrir.public_url(link or '',url)
+    if not target or estilos.host(target)!=estilos.host(url):raise ValueError('Falta el calendario oficial')
+    page=document(target)
+    if estilos.host(page[0])!=estilos.host(url):raise ValueError('Calendario no verificado')
+    first_calendar(c,page,(url,text,quote))
+
+
+def location(label,address):
+    # La cabecera suele nombrar una provincia. Tienen prioridad el CP y el municipio de la sede.
+    if re.search(r'\b(?:andorra|portugal|online|on-line|gibraltar)\b',label+' '+address,re.I):return
+    postal=re.search(r'\b\d{5}\b',address)
+    if postal:
+        city,_=geografia.event_place({'location':dict(addressCountry='ES',postalCode=postal[0])})
+        if city:return city,address
+    for part in reversed(re.split(r',|[–—]',address)):
+        name=re.sub(r'\s*\([^()]+\)$','',part.strip())
+        city=geografia.canonical_city(name)
+        if city:return city,address
+    for part in reversed(re.split(r'\s*[–—-]\s*',label)):
+        city=geografia.canonical_city(re.sub(r' (?:I{1,3}|Deusto|Challenge|EX y FUTURE EDITION|CH)$','',part,flags=re.I))
+        if city:return city,label
+    if 'Universidad de la Laguna' in address and 'Aulario César Manrique' in address:
+        return geografia.canonical_city('La Laguna'),address
+
+
+def venue_reference(address,city):
+    """El punto ha de ser un marcador oficial de la sede, nunca el centro de un mapa."""
+    from student import document
+    import math
+    if 'Aulario César Manrique' not in address or city!='San Cristóbal de La Laguna':return
+    page='https://www.ull.es/servicios/aulario-general-cesar-manrique/informacion/'
+    source=document(page)
+    if source[0]!=page or 'Aulario General César Manrique' not in source[1]:return
+    contact=require(r'(José Luis Moreno Becerra s/n)\..{0,80}Código postal (\d{5})\. San Cristóbal de La Laguna',source[1])
+    extra=dict(address=contact[1],postalCode=contact[2])
+    frames=source[2].select('iframe[src^="https://www.openstreetmap.org/export/embed.html?"]')
+    if len(frames)==1:
+        marker=parse_qs(urlsplit(frames[0]['src']).query).get('marker',[])
+        if len(marker)==1 and re.fullmatch(r'-?\d+\.\d+,-?\d+\.\d+',marker[0]):
+            lat,lon=map(float,marker[0].split(','))
+            if math.dist((lon,lat),geografia.coords(city,{}))<.15:
+                extra.update(point=[lon,lat],geo=page)
+                return source,extra,str(frames[0])
+    return source,extra,None
+
+
+def venue(address):
+    if not address or re.search(r'pendiente|por confirmar',address,re.I):return {}
+    cp=re.search(r'\b\d{5}\b',address)
+    split=re.search(r'\b(?:Carrer|Calle|Ctra\.|Avinguda|Av\.|C/|c/|C\.|Carretera|Avda\.|Kalea|Plaça|La Riera|Avda)\s',address)
+    if not split and not cp:return dict(venue=address)
+    place={}
+    if cp:place['postalCode']=cp[0]
+    if split and split.start():place['venue']=address[:split.start()].rstrip(' ,')
+    street=address[split.start() if split else 0:cp.start() if cp else None].strip(' ,')
+    if street:place['address']=street
+    return place
+
+
+def first_calendar(c,doc,audience):
+    from student import plain,hold
+    url,text,soup=doc
+    season=require(r'20\d\d[/-]\d\d(?=\s*#?[A-Z])',text)[0]
+    seen=set()
+    cards=0
+    for block in soup.select('.elementor-accordion-item'):
+        heading=block.select_one('.elementor-tab-title')
+        if not heading or not plain(heading).startswith('FLL '):continue
+        cards+=1
+        raw=plain(block)
+        title=plain(heading)
+        label=re.split(r'\s*[–—-]\s*(?=\d|PENDIENTE)',title[4:],flags=re.I)[0].strip()
+        match=re.search(r'DIRECCI[OÓ]N DE CELEBRACI[OÓ]N\s*:\s*(.*?)(?:\s*CONTACTO|$)',raw,re.I)
+        address=match[1].strip() if match else ''
+        loc=location(label,address)
+        if not loc:
+            if not re.search('Andorra|Online',title,re.I):
+                hold(c,'event',url,'program_city',dict(title=title))
+            continue
+        city,locality=loc
+        dates={plain(row.select('td')[-1]) for row in block.select('tr') if len(row.select('td'))==2 and 'FIRST LEGO League' in plain(row)}
+        days={day(re.sub(r' \((?:Mañana|Tarde)\)$','',d,re.I)) for d in dates}
+        if len(days)!=1 or None in days or STOP.search(raw):
+            hold(c,'event',url,'program_date',dict(title=title,dates=sorted(dates)))
+            continue
+        stamp=days.pop()
+        if stamp<descubrir.today():continue
+        if stamp.year!=2000+int(season[-2:]):
+            hold(c,'event',url,'program_season',dict(title=title,season=season))
+            continue
+        fingerprint=(city,estilos.norm(address) or label,stamp)
+        if fingerprint in seen:continue
+        seen.add(fingerprint)
+        name='FIRST LEGO League · '+re.sub(r' I{1,3}$','',label)
+        try:site=venue_reference(address,city)
+        except Exception as exc:
+            site=None
+            hold(c,'event',url,'venue_lookup',dict(title=title,error=type(exc).__name__))
+        audience_event(c,doc,'first',(season,label),name,city,locality,stamp,stamp,sorted(dates)[0],audience,
+                       place=venue(address),slot=raw,site=site)
+    if not cards:raise ValueError('Faltan las sedes de FIRST LEGO League')
+
+
+def cansat(c,src,doc):
+    url,text,_=doc
+    audience=require(r'desafía a estudiantes.{0,90}satélite',text)[0]
+    match=require(r'(Final Nacional CanSat (20\d{2})) tendrá lugar en (.+?) los días (\d{1,2}) y '+DATE,text)
+    city=geografia.canonical_city(match[3])
+    start=day(f'{match[4]} {match[6]} {match[7]}')
+    end=day(f'{match[5]} {match[6]} {match[7]}')
+    if city and match[2]==match[7] and not STOP.search(text):
+        audience_event(c,doc,'cansat',match[2],match[1],city,match[3],start,end,match[0],(url,text,audience))
+
+
+def uc3m(c,src,doc):
+    """Se admite un taller si su propia ficha acredita la fecha común y el tema tecnológico."""
+    from student import plain
+    url,text,soup=doc
+    link=next((a['href'] for a in soup.select('a[href]') if 'stem4girls' in estilos.norm(plain(a))),None)
+    if not link:raise ValueError('Sin programación de STEM4Girls')
+    from student import document
+    page=urljoin(url,link)
+    if estilos.host(page)!=estilos.host(url):raise ValueError('Enlace externo')
+    url,text,soup=document(page)
+    if estilos.host(url)!=estilos.host(page):raise ValueError('Programa sin verificar')
+    audience=require(r'talleres científicos y tecnológicos a niñas y jóvenes.{0,65}ESO',text)[0]
+    common=require(r'Todos los talleres se impartirán en el (campus de ([\wÁ-ú]+)) el \w+ ('+DATE+r')',text)
+    stamp=day(common[3])
+    city=geografia.canonical_city(common[2])
+    for h in soup.select('h2'):
+        heading=plain(h)
+        title=heading.split(' (AFORO')[0]
+        if not re.search('robótica|tecnológic|programación|telecomunicaciones|informática|CryptoQuest|electrónica|inteligencia artificial',title,re.I):continue
+        block=h.find_parent(lambda n:n.name=='div' and re.search('Fechas?:',plain(n)))
+        if not block:continue
+        body=plain(block)
+        if re.findall(r'Fechas?: (.+?)(?:\.|$)',body)!=[common[3]] or STOP.search(body):continue
+        anchor=next((a for a in block.select('a[href]') if plain(a)=='Inscripción'),None)
+        registration=(anchor,'soldout' if 'AFORO COMPLETO' in heading else None) if anchor else None
+        audience_event(c,(url,text,soup),'stem4girls',(common[6],title),title,city,common[2],stamp,stamp,
+                       common[0],(url,text,audience),category='Talleres',place={'venue':common[1]},
+                       owner='Universidad Carlos III de Madrid',registration=registration,slot=body)
+
+
+def regional_sites(c,src,doc):
+    """Solo una página de localización oficial puede resolver una sede sin municipio."""
+    from student import document,plain,key,save_event,proof,town
+    url,text,soup=doc
+    domain=estilos.host(url).removeprefix('www.')
+    if domain not in {'olimpiadainformatica.uib.es','oig.gal'}:return False
+    if src['name'] not in text or STOP.search(text):return False
+    places=[]
+    if domain=='olimpiadainformatica.uib.es':
+        dates=require(r'se celebrará el día ('+DATE+r')',text)
+        if 'en el campus de Mallorca y las sedes de Eivissa-Formentera y Menorca' not in text:return False
+        path=soup.find('a',href=re.compile('/localizacion/$'))
+        if not path:return False
+        target=urljoin(url,path['href'])
+        if estilos.host(target)!=estilos.host(url):return False
+        address_doc=document(target)
+        if estilos.host(address_doc[0])!=estilos.host(url):return False
+        pattern=r'(?:Campus de Mallorca|Seu d’Eivissa i Formentera|Seu de Menorca): (.+?) – (.+?)\. (\d{5}) (\w+)\.'
+        for place in re.finditer(pattern,address_doc[1]):
+            venue,street,cp,city=place.groups()
+            resolved=geografia.canonical_city(city)
+            if cp.startswith('07') and str(town(c,city)).startswith('07'):
+                places.append((resolved,city,dict(venue=venue,address=street,postalCode=cp)))
+    else:
+        dates=require(r'Se desarrollará de manera presencial el \w+ ('+DATE+
+                      r') por la tarde en la (Escuela Superior de Ingeniería Informática de la Universidad de Vigo)',text)
+        address_doc=document('https://esei.uvigo.es/')
+        if estilos.host(address_doc[0])!='esei.uvigo.es' or 'Escola Superior de Enxeñaría Informática' not in address_doc[1]:return False
+        place=require(r'ESEI Campus de (\w+) - Edif\. Politécnico (\d{5}) - \1',address_doc[1])
+        places.append((place[1],place[1],dict(venue=dates[5],postalCode=place[2])))
+    stamp=day(dates[1])
+    if not stamp or stamp<descubrir.today() or not places:return False
+    signup=next((a for a in soup.select('a[href]') if re.fullmatch(r'Inscripción|Pre-inscríbete aquí',plain(a),re.I)),None)
+    for city,locality,place in places:
+        title=src['name']
+        ident=key('regional',title,city,stamp.year)
+        row=dict(name=title,url=url,type='Competiciones',start=str(stamp),end=str(stamp),city=city,
+                 place=dict(place,source=address_doc[0]),listingUrl=src['index'])
+        target=descubrir.public_url(signup['href'],url) if signup else None
+        if target:row['registration']=dict(source=url,url=target)
+        fields=dict(name=(title,title),start=(str(stamp),dates[0]),end=(str(stamp),dates[0]))
+        if not save_event(c,ident,row,None,doc,fields,eligibility_doc=src['audience'],reschedule=True):continue
+        proof(c,'event',ident,address_doc,'city',city,locality)
+        for k,v in place.items():
+            proof(c,'event',ident,address_doc if v in address_doc[1] else doc,'place.'+k,v,v)
+        if target:proof(c,'event',ident,(url,str(signup),'a[href]'),'registration',target,str(signup))
+    return True
+
+
+def aula_emprende(c,src,doc):
+    """Cruza cada palmarés con las bases del mismo curso. No se publican datos personales."""
+    from student import document,hold
+    base,text,soup=doc
+    year=descubrir.today().year
+    paths=set()
+    for a in soup.select('a[href]'):
+        url=descubrir.public_url(a['href'],base)
+        if not url or estilos.host(url)!=estilos.host(base):continue
+        match=re.search(r'/curso-(20\d\d)-(20\d\d)/premios-ideas-aula-emprende-.*presentaciones-y-entrega-de-premios\.html$',url)
+        if match and year-2<=int(match[2])<=year and int(match[2])==int(match[1])+1:paths.add(url)
+    if not paths:raise ValueError('Faltan resultados recientes de Aula Emprende')
+    for target in sorted(paths,reverse=True)[:3]:
+        page=document(target)
+        if page[0]!=target:raise ValueError('Cambio de edición de Aula Emprende')
+        prefix=target.rsplit('/',1)[0]+'/'
+        links={urljoin(target,a['href']) for a in page[2].select('a[href]')}
+        rules=[link for link in links if link.startswith(prefix+'programa-ideas-aula-emprende-') and link.endswith('-estudiantes.html')]
+        if len(rules)!=1:
+            hold(c,'startup',target,'missing_rules',dict(program='Ideas Aula Emprende'))
+            continue
+        terms=document(rules[0])
+        if terms[0]!=rules[0]:raise ValueError('Cambio de bases de Aula Emprende')
+        award_projects(c,page,terms)
+
+
+def award_projects(c,page,terms):
+    from student import key,proof,verify,university,hold
+    url,text,_=page
+    eligibility=require(r'desarrollar una idea.{0,80}equipo, que estará formado por [\d, o]+ estudiantes matriculados en cualquier grado o estudio propio de la UA',terms[1])[0]
+    published=require(r'Alicante\. \w+, ('+DATE+r')',text)[1]
+    stamp=day(published)
+    if not stamp or stamp>descubrir.today() or stamp.year!=int(url.split('/curso-')[1][5:9]):
+        raise ValueError('Fecha de premios dudosa')
+    if c.execute("SELECT date(?)<date(?,'-24 months')",(str(stamp),str(descubrir.today()))).fetchone()[0]:return
+    program=require(r'Ideas Aula Emprende 20\d\d-20\d\d',text)[0]
+    if program.split()[-1]!=url.split('/curso-')[1].split('/')[0]:raise ValueError('Curso distinto')
+    quote=require(r'PROYECTOS GANADORES (.{1,420}?) NOTA DE PRENSA',text)[0]
+    prizes=re.findall(r'\b(\d)º Premio (.+?)(?= \dº Premio| NOTA DE PRENSA)',quote)
+    if not prizes or len(prizes)!=quote.count('º Premio'):raise ValueError('Listado incompleto de proyectos')
+    for _,name in prizes:
+        if len(name)>85 or not name.isupper():raise ValueError('Revisar el nombre del proyecto')
+        ident=key('startup',estilos.norm(name),url)
+        c.execute("""INSERT OR IGNORE INTO startups
+            (id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,reconfirm_due_at)
+            VALUES(?,?,?,?,'student','proyecto',?,datetime('now','+6 months'))""",
+            (ident,name,university(c,'Universidad de Alicante'),program,url))
+        row=c.execute('SELECT name,status FROM startups WHERE id=?',(ident,)).fetchone()
+        if row['status'] in ('archived','quarantine'):continue
+        if row['name']!=name:
+            hold(c,'startup',url,'name_change',dict(id=ident,name=name))
+            continue
+        basis=proof(c,'startup',ident,terms,'eligibility','student',eligibility)
+        verify(c,'startup',ident,page,dict(name=(name,name),stage=('proyecto',quote),
+               program=(program,program),datePublished=(str(stamp),published)),[basis])
+
+
+SOURCES={'first':first,'cansat':cansat,'stem4girls':uc3m,'aula_emprende':aula_emprende}

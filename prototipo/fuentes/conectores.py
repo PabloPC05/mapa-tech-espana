@@ -282,6 +282,9 @@ def calendar(source, fallback=None):
     raw = fetch(source['url'])[0]
     if source.get('_capture'):source['_raw']=raw
     data = Calendar.from_ical(raw)
+    if source.get('_capture'):
+        source['_cancelled']=[calendar_uid(e) for e in data.walk('VEVENT')
+                              if str(e.get('STATUS')).upper()=='CANCELLED' or str(data.get('METHOD')).upper()=='CANCEL']
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return
@@ -329,8 +332,19 @@ def calendar(source, fallback=None):
         if isinstance(start, dt.datetime) and start.tzinfo:
             zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
-        yield normalize(source, title, description, event.get('URL') or fallback,
+        result=normalize(source, title, description, event.get('URL') or fallback,
                         start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
+        if result and source.get('_capture') and event.get('UID'):
+            result['_uid']=calendar_uid(event)
+        yield result
+
+
+def calendar_uid(event):
+    uid=str(event.get('UID') or '')
+    if not uid:return None
+    if 'RECURRENCE-ID' in event:return uid+'#'+event.decoded('RECURRENCE-ID').isoformat()
+    if 'RRULE' in event or 'RDATE' in event:return uid+'#'+event.decoded('DTSTART').isoformat()
+    return uid
 
 
 def ocgroups(source):

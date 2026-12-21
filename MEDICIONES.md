@@ -1,5 +1,41 @@
 # Medición de la agenda
 
+## Rastreo estudiantil del 22 de diciembre de 2026
+
+Se comparó `caab021` con un arranque con SQLite vacío y otro con el historial anterior. Ambos recuperaron los mismos conjuntos de identificadores de eventos, colectivos y proyectos. La lista editorial de 13 eventos se mantiene intacta. Las fichas con varias sedes cuentan una vez por municipio y convocatoria. Los talleres con título propio cuentan por separado.
+
+| Medida | Antes | Después |
+|---|---:|---:|
+| Fichas de eventos | 19 | 58 |
+| Descubiertas automáticamente | 6 | 45 |
+| Municipios con ficha | 15 | 41 |
+| Comunidades autónomas | 8 | 15 |
+| Con fecha de celebración | 17 | 56 |
+| Con enlace de inscripción | 5 | 24 |
+| Con coordenadas de la sede | 2 | 8 |
+| Organizaciones | 100 | 100 |
+| Proyectos acreditados | 1 | 4 |
+
+### De dónde vienen las 45 fichas automáticas
+
+| Procedencia | Fichas | Criterio |
+|---|---:|---|
+| [FIRST LEGO League](https://firstlegoleague.soy/eventos-locales-2026-27-bioglow/) | 28 | Una cita por sede y día. Se agruparon modalidades y los turnos de Barcelona. Quedaron fuera Andorra, el encuentro en línea y Madrid sin fecha. La [ULL](https://www.ull.es/servicios/aulario-general-cesar-manrique/informacion/) aporta el marcador de su aulario. |
+| [Olimpiada Informática Española](https://olimpiada-informatica.org/participa/) | 9 | Seis fases regionales. Incluyen tres sedes de [Baleares](https://olimpiadainformatica.uib.es/localizacion/), dos de Extremadura y [Galicia](https://oig.gal/) en el [campus de Ourense](https://esei.uvigo.es/). |
+| [STEM4Girls de la UC3M](https://www.uc3m.es/secundaria/divulgacion-ciencia/viernes-tecnologicos) | 6 | Talleres de tecnología con fecha comprobada en cada ficha. Se conserva el aviso de aforo completo de dos talleres. |
+| [CanSat](https://esero.es/desafios/cansat/) | 1 | Final nacional de Granada. Las fases con solo el mes anunciado no se han fechado. |
+| [Calendario de la FIB](https://www.fib.upc.edu/ca/agenda/ical) | 1 | FIB Visiona, por el dominio acreditado de la asociación. |
+
+Los 45 registros proceden de diez dominios. FIRST aporta el 62 % del descubrimiento. Las competiciones suman 39 de las 58 fichas. Ninguna de las diez fichas clasificadas como hackathon proviene de un descubrimiento automático nuevo. Faltan Castilla-La Mancha, La Rioja, Ceuta y Melilla. Una ausencia de resultados solo describe la cobertura del rastreo. Captura a Bandeira e Impacthon siguen sin fecha completa verificada.
+
+Para los tres proyectos de [Aula Emprende](https://centroempleo.ua.es/es/emprendimiento/aula-emprende/) se contrastaron el [palmarés](https://centroempleo.ua.es/es/emprendimiento/aula-emprende/curso-2025-2026/premios-ideas-aula-emprende-25-26-presentaciones-y-entrega-de-premios.html) y las [bases del curso](https://centroempleo.ua.es/es/emprendimiento/aula-emprende/curso-2025-2026/programa-ideas-aula-emprende-25-26-estudiantes.html). Se publican como proyectos estudiantiles. Su constitución y continuidad comercial quedan sin acreditar.
+
+### Control y recuperación
+
+El arranque limpio registró 16 errores en 165 URL monitorizadas. El historial de la rama conservaba 16 errores en 209 URL, incluidas direcciones de ciclos anteriores. El recuento incluye bloqueos, fallos de red y páginas sin respuesta. El informe local separa los errores de consulta, las fichas que llevan más de 72 horas sin verificar y los cambios sujetos a revisión. La métrica de descubrimiento excluye los identificadores editoriales.
+
+La revisión con Python 3.12 pasó 217 pruebas. Se restauró una copia de SQLite en un directorio temporal, se verificaron las claves foráneas, se publicaron dos veces los mismos datos y se comprobaron los cinco hashes del manifiesto. En la copia, una caída simulada de las fuentes de seguimiento conservó las 58 fichas y la retirada simulada de FIRST bloqueó la publicación por superar el 30 %. La auditoría HTML leyó 58 de 58 fichas en 41 municipios y reconoció 18 marcados Event. La prueba local con WebKit comprobó las vistas de 390 y 1440 píxeles, la búsqueda por Sevilla, la alternancia de calendario y mapa y la apertura de Impacthon.
+
 ## Revisión de canales · 21 de diciembre de 2026
 
 El ensayo aislado de directorios y calendarios recuperó las seis fichas automáticas. Fallaron las consultas a Telecos UPC y a la fase de Murcia. El filtro temático incorporó la [asociación de programación competitiva de la UCM](https://informatica.ucm.es/delegacion-y-asociaciones). El directorio pasa de 99 a 100 organizaciones. De los 23 perfiles de Formula Student, solo uno carecía de web oficial y seguía en la cola. Las nuevas reglas lingüísticas se comprobaron con casos de prueba. No se contabilizan nuevas fases sin fecha y localidad verificadas.

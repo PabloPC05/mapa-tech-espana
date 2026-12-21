@@ -175,7 +175,14 @@ def update(c,mode):
                 if key in previous:report.setdefault(key,previous[key])
         report['ultimaEjecucion']=tracker.now().isoformat()
         if report.get('scope')=='student':
-            report.update(student.discovery_counts(c))
+            import rastreo
+            try:
+                report.update(student.discovery_counts(c))
+                report['calidad']=rastreo.metrics(c,student.configuration())
+                stale=report['calidad']['sin_verificar_72h']
+                if stale:report['alertas'].append(f'Fichas sin verificar en 72 horas · {len(stale)}')
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                report['alertas'].append('Medición incompleta · '+error_text(exc))
             report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored')]
             report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion'] if r['failures']>=3)
             report['catalogo']={t:dict(c.execute(f'SELECT status,count(*) FROM {t} GROUP BY status')) for t in student.TABLE.values()}

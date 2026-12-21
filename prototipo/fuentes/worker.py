@@ -17,8 +17,19 @@ def backup(c,directory,when):
 
 
 def enrich(c,events):
-    palettes=estilos.update(events,write=False)
-    logos=marcas.update(rows=events,palettes=palettes,write=False)
+    # Una página de programa puede reunir decenas de sedes. Compartir solo su identidad visual.
+    by_url={}
+    for event in events:
+        by_url.setdefault(event['url'],event)
+    representatives=list(by_url.values())
+    palettes=estilos.update(representatives,write=False)
+    logos=marcas.update(rows=representatives,palettes=palettes,write=False)
+    for event in events:
+        first=by_url[event['url']]['id']
+        if first==event['id']:continue
+        if first in palettes:palettes[event['id']]=palettes[first]
+        if first in logos:
+            logos[event['id']]={k:v for k,v in logos[first].items() if k not in ('point','address','venue','geo')}
     for event in events:
         brand=logos.get(event['id'],{})
         place=event.get('place') or {}
@@ -49,6 +60,15 @@ def cycle(c,mode,root,warnings=None):
     submit.process(c)
     last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
     full=mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12))
+    partial=False
+    if mode=='tick' and not full:
+        import rastreo
+        sources=list(rastreo.due(c,student.configuration(),stamp))
+        for group,handler in [('events',student.event),('watch',student.watch)]:
+            selected=[src for kind,src in sources if kind==group]
+            if selected:
+                student.each(c,selected,handler)
+                partial=True
     if full:
         student.refresh(c)
         c.commit()
@@ -56,7 +76,7 @@ def cycle(c,mode,root,warnings=None):
     hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
     c.commit()
     db.check(c)
-    assets=enrich(c,release.rows(c)['events']) if full else None
+    assets=enrich(c,release.rows(c)['events']) if full or partial else None
     counts=release.publish(c,root,assets_override=assets)
     if full:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))

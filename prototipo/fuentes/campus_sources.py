@@ -128,7 +128,8 @@ def school_calendar(c,src,doc):
     """El calendario de la escuela no acredita por sí solo a un organizador."""
     from icalendar import Calendar
     from bs4 import BeautifulSoup
-    from student import save_event,key,change
+    from student import change
+    import rastreo,conectores
     import panorama
     url,raw,_=doc
     groups={}
@@ -139,6 +140,12 @@ def school_calendar(c,src,doc):
         if domain in PLATFORMS or domain in {'gdg.community.dev','sites.google.com','github.com'}:continue
         groups.setdefault(domain,set()).add(r[0])
     for e in Calendar.from_ical(raw).walk('VEVENT'):
+        if e.get('STATUS')=='CANCELLED' and e.get('UID'):
+            uid=conectores.calendar_uid(e)
+            known=c.execute('SELECT organization FROM session_keys WHERE feed=? AND uid=?',(url,uid)).fetchall()
+            if len(known)==1:
+                rastreo.cancel_uid(c,known[0][0],url,uid,e.to_ical().decode())
+                continue
         if 'DTSTART' not in e or str(e.get('CLASS','PUBLIC'))!='PUBLIC':continue
         start=e.decoded('DTSTART')
         end=e.decoded('DTEND') if 'DTEND' in e else start
@@ -168,12 +175,8 @@ def school_calendar(c,src,doc):
             record=dict(name=title,city=src['city'],type=panorama.category(title),url=target,listingUrl=url,
                         place=dict(venue=venue,source=url),start=str(start.date()),end=str(end.date()),
                         startAt=start.isoformat(),endAt=end.isoformat())
-            ident=key(org,target,str(start.date()))
-            old=c.execute('SELECT name FROM events WHERE id=?',(ident,)).fetchone()
-            if old and old[0]!=title:
-                ident=key(org,target,str(start.date()),str(e.get('UID') or title))
-            save_event(c,ident,record,org,evidence,
-                       {'eligibility':('organizer',data),'session':(record,data)})
+            rastreo.session(c,org,record,evidence,{'eligibility':('organizer',data),'session':(record,data)},
+                             uid=conectores.calendar_uid(e))
 
 def regional_index(c,src,doc):
     """Descubrir las fases clasificatorias desde el listado oficial de la OIE."""
@@ -270,9 +273,14 @@ def regional(c,src,doc):
             url,text,soup=sub
             sessions=found
             break
+    if not sessions:
+        import programas
+        if programas.regional_sites(c,src,(url,text,soup)):return
     if not sessions or src['name'] not in text:
         hold(c,'event',url,'regional_unconfirmed',dict(name=src['name'],index=src['index']))
         return
+    import rastreo
+    signup=rastreo.registration(soup,url)
     for city,venue,a,b,dates,locality in sessions:
         title=src['name']
         record=dict(name=title,url=url,type='Competiciones',start=str(a),end=str(b),city=city,listingUrl=src['index'])
@@ -282,7 +290,9 @@ def regional(c,src,doc):
             fields['place.venue']=(venue,venue)
         ident=key('regional',title,city,a.year)
         # La acreditación de alumnado procede de la OIE, la fecha y sede de la fase local.
-        save_event(c,ident,record,None,(url,text,None),fields,eligibility_doc=src['audience'])
+        if signup:record['registration']=dict(url=signup[0],source=url)
+        save_event(c,ident,record,None,(url,text,None),fields,eligibility_doc=src['audience'],reschedule=True)
+        rastreo.signup(c,ident,url,record,signup)
 
 def plain_session(c,src,doc):
     """Fichas sin Schema.org con etiquetas explícitas. Nunca usar la ciudad del club como sede."""
@@ -319,6 +329,7 @@ def plain_session(c,src,doc):
     item=dict(name=title,url=url,city=city,organizer=owner,type=panorama.category(title),start=str(a),end=str(b))
     if not organizer_matches(c,src,item):return
     org=src['organization_id']
-    save_event(c,key(org,url,str(a)),item,org,doc,dict(name=(title,title),eligibility=('organizer',owner),
-               start=(str(a),stamp),end=(str(b),stamp),city=(city,locality)))
+    import rastreo
+    rastreo.session(c,org,item,doc,dict(name=(title,title),eligibility=('organizer',owner),
+               start=(str(a),stamp),end=(str(b),stamp),city=(city,locality)),single=True)
     return True

@@ -1,0 +1,194 @@
+"""Planificación e identidad de las sesiones de los canales estudiantiles."""
+import json
+import estilos
+
+
+def setup(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS detail_visits(
+        channel TEXT, url TEXT, turn INTEGER NOT NULL, visited TEXT NOT NULL,
+        PRIMARY KEY(channel,url))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS session_keys(
+        organization TEXT, feed TEXT, uid TEXT, event_id TEXT REFERENCES events,
+        PRIMARY KEY(organization,feed,uid))""")
+
+
+def batch(c,details,limit=6):
+    """Solo enlaces aún presentes en un canal acreditado. Rotación persistente por club."""
+    from student import now
+    c.execute("DELETE FROM detail_visits WHERE datetime(visited)<datetime('now','-90 days')")
+    previous={(r[0],r[1]):r[2] for r in c.execute('SELECT channel,url,turn FROM detail_visits')}
+    turn=max(previous.values(),default=0)+1
+    chosen=[]
+    for group in details.values():
+        def order(pair):
+            priority,link=pair
+            return previous.get((link['id'],link['url']),0),priority
+        chosen.extend(link for _,link in sorted(group.values(),key=order)[:limit])
+    c.executemany("INSERT OR REPLACE INTO detail_visits VALUES(?,?,?,?)",
+                  [(link['id'],link['url'],turn,now()) for link in chosen])
+    return chosen
+
+
+def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None):
+    """Un UID o una ficha individual identifica una convocatoria aunque cambie la fecha.
+    En listados compartidos la fecha sigue distinguiendo sesiones y sedes.
+    """
+    from student import key,save_event,hold
+    target,start=item['url'],item['start']
+    feed=doc[0]
+    name=estilos.norm(item['name'])
+    mapping=(org,feed,str(uid))
+    old=c.execute('SELECT event_id FROM session_keys WHERE organization=? AND feed=? AND uid=?',mapping).fetchone() if uid else None
+    rows=c.execute("""SELECT id,name,start,payload,organization_id FROM events WHERE source_url=?
+                      AND status='active'""",(target,)).fetchall()
+    same=[r for r in rows if r['organization_id']==org and estilos.norm(r['name'])==name]
+    exact=[r for r in same if r['start']==start]
+    ident=old[0] if old else None
+    when=item.get('startAt')
+    if when and not single and not previous:
+        exact=[r for r in exact if json.loads(r['payload']).get('startAt') in (None,when)]
+    if not ident and previous and same and not exact:
+        matches=[r for r in same if r['start']==previous]
+        if len(matches)!=1:
+            hold(c,'event',target,'change_without_match',item)
+            return
+        ident=matches[0]['id']
+    if not ident and len(exact)==1:
+        ident=exact[0]['id']
+    if not ident and single and len(same)==1 and not uid and same[0]['start'] is not None:
+        ident=same[0]['id']
+    if not ident:
+        if any(r['start']==start and estilos.norm(r['name'])==name
+               and (not when or json.loads(r['payload']).get('startAt') in (None,when)) for r in rows):
+            hold(c,'event',target,'ambiguous_session',item)
+            return
+        ident=key(org,target,start)
+        if c.execute('SELECT 1 FROM events WHERE id=?',(ident,)).fetchone():
+            ident=key(org,target,start,uid or (name,when))
+    changed=bool(old or previous or single)
+    if not save_event(c,ident,item,org,doc,fields,reschedule=changed):return
+    if uid:
+        c.execute('INSERT OR IGNORE INTO session_keys VALUES(?,?,?,?)',(*mapping,ident))
+    return ident
+
+
+def registration(soup,url):
+    """Un enlace rotulado acredita el destino, no que todavía queden plazas."""
+    from student import plain
+    import descubrir,re
+    from urllib.parse import urlsplit
+    choices={}
+    for anchor in soup.select('a[href]') if soup else ():
+        text=plain(anchor).strip(' ¡!→↗')
+        if not re.fullmatch(r'(?:formulario de )?(?:pre[- ]?)?(?:inscri(?:pci[oó]n|pciones|birme|birse|pción abierta)|inscr[ií]bete|ap[uú]ntate|registro|register|sign up|apply now|inscripci[oó])(?: aquí)?',text,re.I):continue
+        target=descubrir.public_url(anchor['href'],url)
+        if not target or target==url or len(target)>500:continue
+        parts=urlsplit(target)
+        if parts.fragment and not soup.find(id=parts.fragment):continue
+        if re.search(r'(?:token|auth|password|email|session)=',parts.query,re.I):continue
+        choices[target]=str(anchor)
+    if len(choices)==1:return next(iter(choices.items()))
+
+
+def signup(c,ident,url,item,anchor):
+    from student import proof
+    if anchor and (item.get('registration') or {}).get('url')==anchor[0]:
+        proof(c,'event',ident,(url,anchor[1],'a[href]'),'registration.url',anchor[0],anchor[1])
+
+
+def cancel_uid(c,org,feed,uid,raw):
+    """Una baja solo afecta al UID comprobado previamente en el mismo calendario."""
+    from student import change,hold
+    if not uid:return
+    row=c.execute("""SELECT e.* FROM session_keys k JOIN events e ON e.id=k.event_id
+                     WHERE k.organization=? AND k.feed=? AND k.uid=?""",(org,feed,uid)).fetchone()
+    if not row:
+        hold(c,'event',feed,'unknown_cancelled_uid',dict(uid=uid))
+    elif row['status']=='active':
+        change(c,org,row['source_url'],dict(name=row['name'],startDate=row['start_at'] or row['start']),
+               'EventCancelled',(feed,raw,'VEVENT '+uid+' STATUS:CANCELLED'))
+
+
+def due(c,config,stamp):
+    """Sondeo entre barridos. No volver a visitar todas las escuelas cada media hora."""
+    from datetime import datetime,timedelta
+    for group in ('events','watch'):
+        for src in config[group]:
+            if group=='events':
+                row=c.execute("SELECT due,status FROM events WHERE id=?",(src['id'],)).fetchone()
+                if row and (row[1]!='active' or datetime.fromisoformat(row[0])>stamp):continue
+            elif src['adapter'] not in ('school_calendar','mlh','student_calendar','first','cansat','stem4girls'):continue
+            check=c.execute('SELECT last_attempt,failures FROM monitored WHERE url=?',(src['url'],)).fetchone()
+            if check:
+                wait=min(360,30*2**min(4,check[1]-1)) if check[1] else (180 if group=='watch' else 25)
+                if datetime.fromisoformat(check[0])+timedelta(minutes=wait)>stamp:continue
+            yield group,src
+
+
+def metrics(c,config):
+    from collections import Counter
+    manual={e['id'] for e in config['events']}
+    rows=list(c.execute("""SELECT e.id,e.source_url,e.registration_url,e.municipality_id,m.region,
+         e.verified_at, e.start, json_extract(e.payload,'$.place') site
+         FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id WHERE e.status='active'"""))
+    origins=Counter(estilos.host(row[1]).removeprefix('www.') for row in rows if row[0] not in manual)
+    return dict(automaticos_por_dominio=dict(origins.most_common()),
+                municipios=len({row[3] for row in rows if row[3]}),
+                territorios=sorted({row[4] for row in rows if row[4]}),
+                con_inscripcion=sum(bool(row[2]) for row in rows),
+                con_sede_o_direccion=sum(bool(set(json.loads(row[7] or '{}')) & {'address','venue'}) for row in rows),
+                con_fecha=sum(bool(row[6]) for row in rows),
+                sin_verificar_72h=[r[0] for r in c.execute("""SELECT id FROM events WHERE status='active'
+                    AND datetime(verified_at)<datetime('now','-72 hours') ORDER BY id""")],
+                fuentes_con_error=c.execute('SELECT count(*) FROM monitored WHERE failures>0').fetchone()[0],
+                detalles_intentados=c.execute('SELECT count(*) FROM detail_visits').fetchone()[0])
+
+
+def verify_documents(c):
+    """Verificar el archivo de evidencias activas antes de cambiar la versión pública."""
+    from hashlib import sha256
+    query="""SELECT DISTINCT e.document_sha256 FROM evidence e
+        WHERE EXISTS(SELECT 1 FROM events a WHERE e.event_id=a.id AND a.status='active')
+           OR EXISTS(SELECT 1 FROM organizations o WHERE e.organization_id=o.id AND o.status='active')
+           OR EXISTS(SELECT 1 FROM startups s WHERE e.startup_id=s.id AND s.status='active')"""
+    for digest,body in c.execute('SELECT x.document_sha256,d.body FROM ('+query+
+                                 ') x LEFT JOIN documents d ON d.digest=x.document_sha256'):
+        if not body or sha256(body.encode()).hexdigest()!=digest:
+            raise ValueError('Falta o está dañada una fuente de evidencia')
+    if c.execute("""SELECT 1 FROM evidence e JOIN documents d ON e.document_sha256=d.digest
+            WHERE e.method='literal' AND instr(d.body,e.quote)=0 LIMIT 1""").fetchone():
+        raise ValueError('Cita ausente en la fuente de evidencia')
+
+
+def audit_records(records):
+    """Bloquear duplicados de la misma sesión, sin confundir horarios ni sedes."""
+    seen=set()
+    for row in records['events']:
+        slot=(estilos.norm(row['name']),row['city'],row.get('startAt') or row['start'],
+              estilos.norm((row.get('place') or {}).get('venue','')),row['url'])
+        if slot in seen:
+            raise ValueError('Sesión repetida en la agenda · '+row['name'])
+        seen.add(slot)
+
+
+def registration_dates(text):
+    """Las fechas de alta llevan etiqueta explícita. Si hay dos plazos distintos se revisan."""
+    import descubrir,re
+    date=r'(?:\d{1,2}(?:/\d{1,2}/20\d\d| de [a-z]+ de 20\d\d)|20\d\d-\d\d-\d\d)\b'
+    label=r'\b(?:inscripci[oó]n|inscripciones|registro)\b'
+    patterns=[
+        label+r'\s*:?\s*del \d{1,2} al '+date,
+        label+r'\s*:?\s*(?:del?|desde el) '+date+r' (?:al|hasta el) '+date,
+        r'(?:(?:apertura|inicio|cierre|fin|fecha l[ií]mite) de (?:las? )?'+label+
+        r'|'+label+r' (?:desde|hasta))\s*:?\s*(?:el )?'+date]
+    evidence={}
+    ignored=[]
+    for pattern in patterns:
+        for m in re.finditer(pattern,text,re.I):
+            if any(start<=m.start()<end for start,end in ignored):continue
+            ignored.append(m.span())
+            for key,day in descubrir.registration_text(m[0],'').items():
+                if key in ('opens','closes'):evidence.setdefault(key,{})[day]=m[0]
+    fields={k:next(iter(d.items())) for k,d in evidence.items() if len(d)==1}
+    if 'opens' in fields and 'closes' in fields and fields['opens'][0]>fields['closes'][0]:fields={}
+    return fields,ignored

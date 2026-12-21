@@ -169,7 +169,10 @@ def generate(stage,records,meta,assets,cancelled,news,community):
 
 
 def publish(c,root,*,migrate=False,assets_override=None):
+    import rastreo
+    rastreo.verify_documents(c)
     data=rows(c)
+    rastreo.audit_records(data)
     counts={k:len(v) for k,v in data.items()}
     active={e['id'] for e in data['events']}
     assets={}
