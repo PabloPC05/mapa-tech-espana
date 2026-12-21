@@ -11,13 +11,15 @@ from zoneinfo import ZoneInfo
 from geografia import CITIES, CITY_KEYS, event_place, coords
 from publicacion import atomic
 
-TODAY=dt.datetime.now(ZoneInfo('Europe/Madrid')).date()
+def today():
+    return dt.datetime.now(ZoneInfo('Europe/Madrid')).date()
+
 COMMUNITY_INDEXES = (
     'https://fablabbcn.org/calendar', 'https://espacioopen.com/actividades-fab-lab-bilbao/',
     'https://galicia.makerfaire.com/', 'https://ajuntament.barcelona.cat/ateneusdefabricacio/en',
     'https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic',
 )
-TOPIC=re.compile(r'hack(?:at[hóo]|athon|udc|vigo)|game ?jam|devops|tech\b|\bia\b|\bai\b|open.source|programaci[oó]n|software|developers?|python|cyber|javascript|inteligencia artificial|ciberseguridad|machine learning|kubernetes|automatizaci[oó]n|blockchain|cloud computing|data science|GDG|DevFest|Gemini|maker(?:space| faire)?|fab[ -]?lab|fabrica(?:ción|ció) digital|impressi[oó] 3d|impresi[oó]n 3d',re.I)
+TOPIC=re.compile(r'hack(?:at[hóo]|athon|udc|vigo)|game ?jam|devops|tech\b|\bia\b|\bai\b|open.source|programaci[oó]n|software|developers?|python|cyber|javascript|\.net\b|dotnet|inteligencia artificial|ciberseguridad|machine learning|kubernetes|automatizaci[oó]n|blockchain|cloud computing|data science|GDG|DevFest|Gemini|maker(?:space| faire)?|fab[ -]?lab|fabrica(?:ción|ció) digital|impressi[oó] 3d|impresi[oó]n 3d',re.I)
 MONTHS='enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
 def iso_day(value):
     if not isinstance(value, str):
@@ -217,7 +219,7 @@ def relevant(name,description):
     if not AI_SHORT.search(text):return True
     return bool(TOPIC.search(AI_SHORT.sub('',text)) or TECH_CONTEXT.search(text))
 
-def parse(item,url):
+def parse(item,url,*,allow_external=False):
     name = item['name'].strip()
     if host(url).removeprefix('www.') == 'barcelonahackathon.com' and norm(name) == 'barcelonahackathon':
         name = 'Barcelona Hackathon'
@@ -230,14 +232,14 @@ def parse(item,url):
         return
     try:
         a,b=dated(item)
-        if not a<=b or b<TODAY or (b-a).days>30:return
+        if not a<=b or b<today() or (b-a).days>30:return
     except ValueError:
         if item.get('startDate') or not re.search(r'hackat[hóo]|hackathon',name,re.I):return
         if not re.search(r'por (confirmar|anunciar)|pr[oó]ximamente|coming soon|to be announced|\bTBA\b',str(item.get('description') or ''),re.I):return
         a=b=None
     target=public_url(item.get('url') or url,url)
     if not target:return
-    if host(target).removeprefix('www.')!=host(url).removeprefix('www.') and not directory(url):return
+    if not allow_external and host(target).removeprefix('www.')!=host(url).removeprefix('www.') and not directory(url):return
     kind='Meetups' if host(target) == 'gdg.community.dev' and 'devfest' not in name.lower() else 'Conferencias'
     for token,label in [('game jam','Hackathons'),('gamejam','Hackathons'),('hack','Hackathons'),('meetup','Meetups'),('taller','Talleres'),('workshop','Talleres'),('charla','Charlas'),('talk','Charlas')]:
         if token in name.lower():kind=label;break
@@ -278,10 +280,12 @@ def _bevy(html, source):
     url=public_url(event.get('url'),source)
     if not url or url.rstrip('/')!=source.rstrip('/'):return
     if event.get('is_hidden') or event.get('is_virtual_event') or event.get('status')!='Published':return
-    city=CITY_KEYS.get(norm(event.get('venue_city') or ''))
+    address=dict(addressLocality=event.get('venue_city'),
+                 addressCountry=event.get('venue_country_code') or event.get('venue_country') or 'ES')
+    if not event.get('hide_location'):
+        address.update(streetAddress=event.get('venue_address'),postalCode=event.get('venue_zip_code'))
+    city,location=event_place({'location':{'address':address}})
     if not city:return
-    country=event.get('venue_country_code') or event.get('venue_country')
-    if country and norm(str(country)) not in ('es','esp','spain','espana'):return
     start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
     if not start or not end or end<start:return
     venue={}
@@ -292,7 +296,7 @@ def _bevy(html, source):
     kind='Meetups'
     for word,label in [('hackathon','Hackathons'),('devfest','Conferencias'),('workshop','Talleres'),('taller','Talleres')]:
         if word in title.lower():kind=label;break
-    record=dict(name=event['chapter_title']+' · '+title,organizer=event['chapter_title'],city=city,coords=CITIES[city],
+    record=dict(name=event['chapter_title']+' · '+title,organizer=event['chapter_title'],city=city,coords=coords(city,location),
                 start=start,end=end,startAt=event['start_date_iso'],endAt=event['end_date_iso'],
                 type=kind,origin=host(url),url=url,sourceId='gdg-'+str(event['id']))
     if venue:record['place']=dict(venue,source=url)
@@ -328,7 +332,7 @@ def scan(url):
     html, source = fetch(url)
     found = []
     if event:=gdg_event(html,source):
-        if event["end"]>=str(TODAY):found.append(event)
+        if event["end"]>=str(today()):found.append(event)
         return found,[]
     for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
         try:
@@ -369,7 +373,7 @@ def brave():
     if not key:return []
     results=[]
     for topic in ['hackathon universidad','meetup programación','conferencia software','taller inteligencia artificial']:
-        q=f'{topic} España {TODAY.year} OR {TODAY.year+1} -site:dev.events'
+        q=f'{topic} España {today().year} OR {today().year+1} -site:dev.events'
         req=Request('https://api.search.brave.com/res/v1/web/search?country=ES&search_lang=es&count=6&q='+quote(q),headers={'X-Subscription-Token':key})
         with urlopen(req,timeout=12) as res:
             results.extend(i['url'] for i in json.load(res).get('web',{}).get('results',[]))
@@ -377,13 +381,13 @@ def brave():
 
 def run(report=None):
     if report is None:report={}
-    report.update(fecha=str(TODAY),pendientes=[],errores=[],publicables=[],exploradas=0,
+    report.update(fecha=str(today()),pendientes=[],errores=[],publicables=[],exploradas=0,
                   brave=bool(os.environ.get('BRAVE_SEARCH_API_KEY')))
     seeds=list(COMMUNITY_INDEXES)+[
         'https://www.acadevi.es/global-game-jam/','https://hackathons.es/',
         'https://www.hackathon.com/country/spain','https://hackathonhub.eu/',
         'https://talentarena.tech/','https://alicantetechvibes.com/']
-    seeds.extend(f'https://mlh.io/seasons/{year}/events' for year in (TODAY.year,TODAY.year+1))
+    seeds.extend(f'https://mlh.io/seasons/{year}/events' for year in (today().year,today().year+1))
     seeds.extend('https://www.eventbrite.es/d/spain--'+city+'/science-and-tech--events/' for city in
                  ['bilbao','malaga','sevilla','alicante','vigo','zaragoza','granada','las-palmas-de-gran-canaria',
                   'valladolid','murcia','santander','oviedo','a-coruna','madrid','barcelona','valencia'])

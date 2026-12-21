@@ -6,5 +6,6 @@
   {"id":"fablab-bcn","kind":"tribe","url":"https://fablabbcn.org/wp-json/tribe/events/v1/events","city":"Barcelona"},
   {"id":"python-madrid","kind":"ical","url":"https://www.meetup.com/python-madrid/events/ical/","city":"Madrid"},
   {"id":"python-barcelona","kind":"ical","url":"https://www.meetup.com/python-barcelona/events/ical/","city":"Barcelona"},
-  {"id":"cloud-native-madrid","kind":"ical","url":"https://www.meetup.com/cloud-native-madrid/events/ical/","city":"Madrid"}
+  {"id":"cloud-native-madrid","kind":"ical","url":"https://www.meetup.com/cloud-native-madrid/events/ical/","city":"Madrid"},
+  {"id":"dotnetters-zaragoza","kind":"ical","url":"https://www.meetup.com/dotnetters/events/ical/","city":"Zaragoza"}
 ]

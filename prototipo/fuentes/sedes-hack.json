@@ -1,0 +1,29 @@
+{
+  "fabricacio3dia2027barcelona": {
+    "venue": "Fab Casa del Mig - Punt Multimèdia",
+    "address": "Carrer de Miquel Bleach, 24-30",
+    "postalCode": "08014",
+    "point": [2.142385285771285, 41.375795910633904],
+    "source": "https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic/taller-impressio-3d-amb-ia-99400769969",
+    "venueSource": "https://guia.barcelona.cat/es/detall/fab-casa-del-mig-punt-multimedia_2043113906.html",
+    "start": "2027-01-18"
+  },
+  "ggj2742barcelonafundaciontelefonica": {
+    "venue": "42 Barcelona Fundación Telefónica · Parc Tecnològic",
+    "address": "Carrer d’Albert Einstein, 11",
+    "postalCode": "08042",
+    "point": [2.170144335753153, 41.436529064633554],
+    "source": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica",
+    "venueSource": "https://guia.barcelona.cat/es/detall/parc-tecnologic_99400070622.html",
+    "start": "2027-01-29"
+  },
+  "morethanahack2027barcelona": {
+    "venue": "Talent Arena · Fira Montjuïc Barcelona",
+    "address": "Avinguda de la Reina Maria Cristina – Plaça d’Espanya",
+    "postalCode": "08004",
+    "point": [2.1505137, 41.3739349],
+    "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+    "venueSource": "https://talentarena.tech/es/",
+    "start": "2027-03-02"
+  }
+}

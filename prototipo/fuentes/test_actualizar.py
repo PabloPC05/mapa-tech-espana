@@ -61,3 +61,10 @@ class Updates(unittest.TestCase):
             with a.lock(),(s.DATA/'agenda.lock').open('a') as other:
                 with self.assertRaises(BlockingIOError):
                     fcntl.flock(other,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+    def test_calendar_empty_after_one(self):
+        a.ingest(self.c,{},'series','ical','',[self.e],complete=True)
+        a.ingest(self.c,{},'series','ical','',[],error='Timeout',complete=False)
+        self.assertIsNone(self.c.execute('SELECT missing_since FROM source_events').fetchone()[0])
+        a.ingest(self.c,{},'series','ical','',[],complete=True)
+        self.assertEqual(self.c.execute('SELECT missing_since FROM source_events').fetchone()[0],s.today())

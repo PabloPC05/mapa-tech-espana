@@ -1,5 +1,5 @@
 const $ = s=>document.querySelector(s)
-const MAX_MAP_ZOOM=15
+const MAX_MAP_ZOOM=13
 const dates=new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 const center=[-3.4,39.8]
 const mobile=()=>innerWidth<=800
@@ -58,12 +58,18 @@ async function updateFeed(){
     if(stamp===revision)return
     const [data,colors,logos]=await Promise.all(names.map(async name=>{
       const bytes=await (await resource(name)).arrayBuffer()
-      const digest=await crypto.subtle.digest('SHA-256',bytes)
-      const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
-      if(hash!==files[name].sha256)throw new Error('Publicación en curso')
+      if(globalThis.crypto?.subtle){
+        const digest=await crypto.subtle.digest('SHA-256',bytes)
+        const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
+        if(hash!==files[name].sha256)throw new Error('Publicación en curso')
+      }
       return JSON.parse(new TextDecoder().decode(bytes))
     }))
     if(showing)return
+    if(!globalThis.crypto?.subtle){
+      const after=await (await resource('manifest.json')).json()
+      if(names.some(name=>after.files[name].sha256!==files[name].sha256))throw new Error('Publicación en curso')
+    }
     const snapshot={data,colors,logos,revision}
     install(snapshot)
     try{localStorage.setItem(snapshotKey,JSON.stringify(snapshot))}catch{}
@@ -122,20 +128,24 @@ function render(){
   document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind?kinds.has(b.dataset.kind):!kinds.size))
   visible=agenda.filter(a=>
     (tab!=='saved'||saved.has(a.id))&&(!kinds.size||kinds.has(a.type))&&
-    normalize([a.name,a.type,a.city,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
+    normalize([a.name,a.type,a.city,a.region,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
   if(tab==='news')visible.sort((a,b)=>(b.news?.at||'').localeCompare(a.news?.at||''))
   $('#reset').hidden=!(query||kinds.size)
   updateList()
   declutter()
 }
-let previousRows=''
+let previousRows='',venueGroup
+$('#clearVenue').onclick=()=>{venueGroup=null;updateList()}
 function updateList(){
   if(showing)return
   const area=map?.getBounds()
-  const rows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
+  const areaRows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
+  const rows=venueGroup?areaRows.filter(a=>venueGroup.ids.has(a.id)):areaRows
+  $('#clearVenue').hidden=!venueGroup
   const list=$('#list')
   const key=JSON.stringify([stamp,tab,rows.map(a=>[a.id,saved.has(a.id)])])
   $('#count').textContent=rows.length+(rows.length===1?' evento':' eventos')+(kinds.size===1?' · '+[...kinds][0]:kinds.size?' · '+kinds.size+' categorías':' en vista')
+  if(venueGroup)$('#count').textContent=rows.length+' · '+venueGroup.name
   if(key===previousRows)return
   previousRows=key
   list.replaceChildren()
@@ -213,7 +223,7 @@ function declutter(){
   }
   for(const {point,items} of groups){
     const a=items[0],multi=items.length>1,same=items.every(b=>b.city===a.city)
-    const key=JSON.stringify([stamp,showing,items.map(item=>item.id)])
+    const key=JSON.stringify([stamp,showing,map.getZoom()>=11,items.map(item=>item.id)])
     if(reuse.has(key)){
       next.push(reuse.get(key))
       reuse.delete(key)
@@ -221,7 +231,8 @@ function declutter(){
     }
     const btn=document.createElement('button')
     btn.dataset.group=key
-    const label=multi&&!same?'':showing&&isHackUDC(a)&&a.location?.venue?.includes('Elviña')?'FIC · Elviña':a.city
+    const sharedVenue=multi&&a.location?.point&&items.every(b=>b.location?.point&&b.xy[0]===a.xy[0]&&b.xy[1]===a.xy[1])
+    const label=sharedVenue&&map.getZoom()>=11?a.location.venue:multi&&!same?'':showing&&isHackUDC(a)&&a.location?.venue?.includes('Elviña')?'FIC · Elviña':a.city
     btn.className='pin agenda-pin'+(multi?' grouped':'')
     const mark=multi?'<span class="cluster">'+items.length+'</span>':symbol(a.type)
     btn.innerHTML=mark+(label?'<b>'+escapeText(label)+'</b>':'')
@@ -229,17 +240,18 @@ function declutter(){
     btn.onclick=e=>{
       if(!multi)return openEvent(e,a)
       unfold()
-      if(items.every(b=>b.xy[0]===a.xy[0]&&b.xy[1]===a.xy[1])){
-        frame(items,12)
+      if(map.getZoom()>=MAX_MAP_ZOOM-.01||items.every(b=>b.xy[0]===a.xy[0]&&b.xy[1]===a.xy[1])){
+        venueGroup={ids:new Set(items.map(item=>item.id)),name:sharedVenue?a.location.venue:items.some(b=>b.location?.point)?'En esta zona':'Sede sin precisar · '+a.city}
+        updateList()
         $('#list').scrollTop=0
-      }else frame(items,Math.min(map.getZoom()+3,MAX_MAP_ZOOM))
+      }else {venueGroup=null;frame(items,Math.min(map.getZoom()+3,MAX_MAP_ZOOM))}
     }
     next.push(new maplibregl.Marker({element:btn,subpixelPositioning:true}).setLngLat(map.unproject(point)).addTo(map))
   }
   reuse.forEach(m=>m.remove())
   markers=next
 }
-function frame(items,maxZoom=16){
+function frame(items,maxZoom=MAX_MAP_ZOOM){
   const points=items.filter(a=>a.xy)
   if(!map||!points.length)return
   const bounds=new maplibregl.LngLatBounds()
@@ -269,6 +281,8 @@ function fitScreen(){
   map.setMinZoom(camera.zoom)
 }
 function national(){
+  venueGroup=null
+  updateList()
   if(!map)return
   fitScreen()
   if(home)map.easeTo({center:home.center,zoom:home.zoom,duration})
@@ -306,6 +320,7 @@ function foldResults(close){
 function unfold(){foldResults(false)}
 $('#collapse').onclick=()=>foldResults(!collapsed)
 function refresh(){
+  venueGroup=null
   map?.stop()
   unfold()
   render()
@@ -366,8 +381,41 @@ for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups'
 }
 $('#reset').onclick=clearFilters
 $('#fit').onclick=()=>{if(showing)closeEvent(false);render();national()}
-$('#plus').onclick=()=>map?.zoomIn({duration})
-$('#minus').onclick=()=>map?.zoomOut({duration})
+function explore(){
+  venueGroup=null
+  if(showing)closeEvent(false)
+}
+const limitNote=$('#zoomLimit')
+let limitTimer
+function clearLimit(){
+  clearTimeout(limitTimer)
+  limitNote.textContent=''
+  delete limitNote.dataset.side
+}
+function atLimit(inward){
+  return inward?map.getZoom()>=map.getMaxZoom()-.00001:map.getZoom()<=map.getMinZoom()+.00001
+}
+function indicateLimit(inward){
+  if(!map||!atLimit(inward)){
+    if(limitNote.textContent)clearLimit()
+    return false
+  }
+  const side=inward?'plus':'minus'
+  if(limitNote.dataset.side!==side){
+    limitNote.dataset.side=side
+    limitNote.textContent=inward?'Zoom máximo':'Vista completa de España'
+  }
+  clearTimeout(limitTimer)
+  limitTimer=setTimeout(clearLimit,1350)
+  return true
+}
+function stepZoom(inward){
+  if(!map)return
+  explore()
+  if(!indicateLimit(inward))map.zoomTo(map.getZoom()+(inward?1:-1),{duration})
+}
+$('#plus').onclick=()=>stepZoom(true)
+$('#minus').onclick=()=>stepZoom(false)
 $('#query').oninput=()=>{if(showing)closeEvent(false);refresh()}
 
 function offline(){
@@ -453,15 +501,46 @@ async function start(){
       declutter()
       updateList()
       coordinates()
-      const z=instance.getZoom()
-      const maximum=z>=instance.getMaxZoom(),minimum=z<=instance.getMinZoom()+.00001
-      if(plus.disabled!==maximum)plus.disabled=maximum
-      if(minus.disabled!==minimum)minus.disabled=minimum
+      for(const button of [plus,minus]){
+        const limited=String(atLimit(button===plus))
+        if(button.getAttribute('data-limit')!==limited)button.setAttribute('data-limit',limited)
+      }
+      if(limitNote.textContent&&!atLimit(limitNote.dataset.side==='plus'))clearLimit()
     }
     // Agrupar las ráfagas del trackpad. El último fotograma siempre refleja la cámara final.
     function scheduleSync(){
       if(!frameId)frameId=requestAnimationFrame(syncCamera)
     }
+    // Las transiciones de la propia ficha y los cambios de tamaño no son gestos.
+    instance.on('dragstart',explore)
+    instance.on('zoomstart',e=>{if(e.originalEvent)explore()})
+    instance.on('movestart',e=>{
+      if(e.originalEvent&&e.originalEvent.type!=='resize')explore()
+    })
+    const canvas=instance.getContainer()
+    canvas.addEventListener('wheel',e=>{
+      if(!e.deltaY)return
+      explore()
+      if(indicateLimit(e.deltaY<0)){
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    },{passive:false,capture:true})
+    canvas.addEventListener('keydown',e=>{
+      if(['+','=','-','_'].includes(e.key))indicateLimit(['+','='].includes(e.key))
+    })
+    canvas.addEventListener('dblclick',e=>indicateLimit(!e.shiftKey))
+    let pinch
+    const distance=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY)
+    canvas.addEventListener('touchstart',e=>{pinch=e.touches.length===2?distance(e.touches):null},{passive:true})
+    canvas.addEventListener('touchmove',e=>{
+      if(e.touches.length!==2||!pinch)return
+      const next=distance(e.touches)
+      if(Math.abs(next-pinch)<3)return
+      explore()
+      indicateLimit(next>pinch)
+      pinch=next
+    },{passive:true})
     instance.on('move',()=>{
       if(performance.now()-lastSync>=160)scheduleSync()
     })
@@ -596,10 +675,11 @@ function setupTicket(a){
     $('#actions a').href=a.url
     $('#notice').textContent=''
   }
-  if(a.startAt){
+  const placeholder=value=>a.source_id==='dev.events'&&/T00:00:00(?:\.0+)?(?:Z|\+00:00)$/.test(value)
+  if(a.startAt&&!placeholder(a.startAt)){
     const timeLabel=document.createElement('small')
     const clock=value=>{
-      if(!value)return ''
+      if(!value||placeholder(value))return ''
       if(!/(Z|[+-]\d\d:\d\d)$/.test(value))return value.slice(11,16)
       const zone=a.coords?.[1]<30?'Atlantic/Canary':'Europe/Madrid'
       return new Date(value).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',timeZone:zone})
@@ -618,6 +698,11 @@ function setupTicket(a){
     $('#actions').before(organizer)
   }
   $('#actions').before(registrationSection(a))
+  const detail=document.createElement('a')
+  detail.href='agenda/eventos/'+encodeURIComponent(a.id)+'/'
+  detail.textContent='Ficha completa y fuentes ↗'
+  detail.className='full-detail'
+  $('#actions').before(detail)
   appendPartners($('#stub'),a)
   if(a.previousEdition){
     const archive=document.createElement('div')
@@ -663,9 +748,31 @@ function setupTicket(a){
   $('#close').onclick=()=>closeEvent()
 }
 function focusVenue(){
+  ticket.style.removeProperty('--map-space')
   map?.resize()
-  if(!active.xy)return
-  map?.easeTo({center:active.xy,zoom:active.location?.point?14:11,offset:mobile()?[0,102-map.getContainer().clientHeight/2]:[196,0],duration})
+  if(!map||!active.xy)return
+  map.stop()
+  const box=map.getContainer().getBoundingClientRect()
+  const left=mobile()?20:ticket.offsetLeft+ticket.offsetWidth+24
+  const right=box.width-58
+  const top=mobile()?$('#searchbar').getBoundingClientRect().bottom-box.top+6:24
+  const bottom=mobile()?ticket.offsetTop-8:box.height-54
+  const p=map.project(active.xy)
+  const inside=p.x>left+35&&p.x<right-35&&p.y>top+28&&p.y<bottom-32
+  const zoom=map.getZoom()
+  // En vista de ciudad mantener la escala. Desde España acercar como máximo un nivel.
+  const target=Math.max(zoom,Math.min(zoom+1,map.getMinZoom()+1.5))
+  if(inside&&target===zoom)return
+  const offset=[(left+right-box.width)/2,(top+bottom-box.height)/2]
+  if(mobile()&&home){
+    // Junto al límite sur la cámara no siempre puede elevar el marcador.
+    // Reservar el espacio que ocupará sin saltar al zoom de calle.
+    const south=limitCamera({center:GeoES.bounds[0],zoom:target}).center
+    const mercY=point=>maplibregl.MercatorCoordinate.fromLngLat(point).y
+    const y=box.height/2+(mercY(active.xy)-mercY(south))*512*2**target
+    ticket.style.setProperty('--map-space',Math.max(192,Math.ceil(y)+78)+'px')
+  }
+  map.easeTo({center:active.xy,zoom:target,offset,duration})
 }
 // Capture the trigger before the map resizes and the directory disappears.
 let launchPoint, flight=[]
@@ -786,8 +893,8 @@ function closeEvent(restore=true){
   if(location.protocol.startsWith('http'))history.replaceState(null,'',location.pathname)
   ticket.hidden=true
   document.body.classList.remove('show-event')
-  map?.resize()
   if(restore){
+    map?.resize()
     if(previousView)map?.easeTo({...previousView,duration})
     else national()
     origin?.focus({preventScroll:true})

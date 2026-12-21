@@ -24,6 +24,44 @@ def ask(model,name,text):
     with build_opener(ProxyHandler({}),LocalOnly()).open(req,timeout=25) as response:
         return json.loads(json.loads(response.read(65536))['response'])
 
+
+MONTHS = {label: n for names in (
+    'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre',
+    'january february march april may june july august september october november december',
+    'ene feb mar abr may jun jul ago sep oct nov dic',
+    'jan feb mar apr may jun jul aug sep oct nov dec',
+) for n,label in enumerate(names.split(),1)}
+MONTHS.update(setiembre=9, sept=9)
+MONTH = '(?:' + '|'.join(MONTHS) + r')\b\.?'
+SPAN = r'(?:\s*(?:[-–—]|\bal\b|\ba\b|\bto\b|\bthrough\b)\s*(?P<last>\d{1,2})(?:st|nd|rd|th)?)?'
+DAYS = r'(?P<day>\d{1,2})(?:st|nd|rd|th)?' + SPAN
+YEAR = r'(?P<year>\d{4})'
+PATTERNS = [
+    YEAR + r'-(?P<month>\d{2})-(?P<day>\d{2})',
+    r'(?P<day>\d{1,2})/(?P<month>\d{1,2})/' + YEAR,
+    DAYS + r'\s+(?:de\s+)?(?P<month>' + MONTH + r'),?\s+(?:de\s+)?' + YEAR,
+    r'(?P<month>' + MONTH + r')\s+' + DAYS + r',?\s+' + YEAR,
+]
+DATES = [re.compile(r'(?<!\d)' + pattern + r'(?!\d)', re.I) for pattern in PATTERNS]
+DATE_CLUE = re.compile(r'\b20\d\d\b|\d[/.-]\d|\b' + MONTH, re.I)
+
+
+def supported(quote, start, end):
+    """Exigir los dos extremos literales y rechazar citas con fechas ambiguas."""
+    found = set()
+    for pattern in DATES:
+        for m in pattern.finditer(quote.lower()):
+            parts = m.groupdict()
+            month = parts['month']
+            number = int(month) if month.isdigit() else MONTHS[month.rstrip('.')]
+            try:
+                for day in (parts['day'], parts.get('last') or parts['day']):
+                    found.add(date(int(parts['year']), number, int(day)))
+            except ValueError:
+                return False
+    return found == {start, end}
+
+
 def fallback(event,html,url,today,previous=None):
     model=os.environ.get('OSIX_OLLAMA_MODEL')
     if not model or event.get('start') or event.get('sharedPage') or event['type']!='Hackathons':
@@ -32,18 +70,17 @@ def fallback(event,html,url,today,previous=None):
     key=sha256(text.encode()).hexdigest()
     if not text or previous==key:return event,previous
     answer=ask(model,event['name'],text)
-    if not isinstance(answer,dict) or set(answer)!={'start','end','quote'}:return event,key
-    quote=answer['quote']
-    if not isinstance(quote,str) or not 1<=len(quote)<=350 or quote not in text:return event,key
-    if estilos.norm(event['name'].split(' · ')[0]) not in estilos.norm(quote):return event,key
-    if re.search('inscrip|registro|deadline|registration|tentative|provisional|pendiente|previst|estimad|por confirmar',quote,re.I):
+    if not isinstance(answer,dict) or set(answer)!={'start','end','quote'}:return event,previous
+    if all(value == '' for value in answer.values()) and not DATE_CLUE.search(text):
         return event,key
+    quote=answer['quote']
+    if not isinstance(quote,str) or not 1<=len(quote)<=350 or quote not in text:return event,previous
+    if estilos.norm(event['name'].split(' · ')[0]) not in estilos.norm(quote):return event,previous
+    if re.search('inscrip|registro|deadline|registration|applications?|apply by|sign.up|tentative|provisional|tbc|tbd|to be confirmed|pendiente|previst|estimad|por confirmar',quote,re.I):
+        return event,previous
     try:a,b=(date.fromisoformat(answer[k]) for k in ('start','end'))
-    except (TypeError,ValueError):return event,key
-    if a.isoformat()<today or not 0<=(b-a).days<=30:return event,key
-    # Verificación independiente de las dos fechas. No aceptar una cita literal con fechas inventadas.
-    def present(d):
-        return any(token in quote for token in (d.isoformat(),d.strftime('%d/%m/%Y')))
-    if not present(a) or not present(b):return event,key
+    except (TypeError,ValueError):return event,previous
+    if a.isoformat()<today or not 0<=(b-a).days<=30:return event,previous
+    if not supported(quote,a,b):return event,previous
     return {**event,'start':str(a),'end':str(b),'expected':None,
             'evidence':dict(quote=quote,source=url,sha256=key)},key

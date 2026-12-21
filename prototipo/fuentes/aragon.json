@@ -1,0 +1,150 @@
+[
+  {
+    "id": "semanaia2027huesca",
+    "name": "La Semana de la Inteligencia Artificial",
+    "type": "Talleres",
+    "city": "Huesca",
+    "organizer": "Cámara de Comercio de Huesca",
+    "url": "https://www.camarahuesca.com/curso/la-semana-de-la-inteligencia-artificial/",
+    "start": "2027-01-11",
+    "end": "2027-01-15",
+    "coords": [
+      -0.4299,
+      42.128
+    ],
+    "place": {
+      "venue": "Cámara de Comercio de Huesca",
+      "address": "Calle Santo Ángel de la Guarda, 7",
+      "postalCode": "22005",
+      "source": "https://www.camarahuesca.com/curso/la-semana-de-la-inteligencia-artificial/",
+      "aliases": [
+        "C/ Santo Ángel de la Guarda, 7"
+      ]
+    },
+    "startAt": "2027-01-11T09:00:00+01:00",
+    "endAt": "2027-01-15T14:00:00+01:00",
+    "region": "Aragón",
+    "timeZoneCorrection": "Europe/Madrid"
+  },
+  {
+    "id": "dotnetconf2026zaragoza",
+    "name": ".NET Conf 2026 Zaragoza",
+    "type": "Meetups",
+    "city": "Zaragoza",
+    "organizer": "DotNetters Zaragoza",
+    "url": "https://www.meetup.com/es-es/dotnetters/events/317093794/",
+    "start": "2027-01-22",
+    "end": "2027-01-22",
+    "coords": [
+      -0.87734,
+      41.65606
+    ],
+    "place": {
+      "venue": "Etopia · Aula 1",
+      "address": "Avenida Ciudad de Soria, 8",
+      "postalCode": "50003",
+      "source": "https://www.meetup.com/es-es/dotnetters/events/317093794/",
+      "point": [
+        -0.907325,
+        41.659478
+      ],
+      "geo": "https://www.zaragoza.es/contenidos/etopia/manual-fachada-etopia.pdf",
+      "aliases": [
+        "Av. de la Cdad. de Soria, 8, 50003 Zaragoza, Spain, Zaragoza, AR"
+      ]
+    },
+    "startAt": "2027-01-22T17:30:00+01:00",
+    "endAt": "2027-01-22T19:30:00+01:00",
+    "region": "Aragón"
+  },
+  {
+    "id": "ggj2027teruel",
+    "name": "Global Game Jam Aragón · Teruel",
+    "type": "Hackathons",
+    "city": "Teruel",
+    "organizer": "José J. Luis",
+    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-aragon-sede-de-teruel",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "coords": [
+      -1.1198,
+      40.3564
+    ],
+    "place": {
+      "venue": "Facultad de Ciencias Sociales y Humanas · Edificio de Bellas Artes",
+      "address": "Calle Atarazana, 1A",
+      "postalCode": "44003",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-aragon-sede-de-teruel",
+      "point": [
+        -1.11073696,
+        40.35103273
+      ],
+      "geo": "https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Calle%20Atarazana%201A%20Teruel"
+    },
+    "startAt": "2027-01-29T17:00:00+01:00",
+    "endAt": "2027-01-31T17:00:00+01:00",
+    "officialUrl": "https://aydinteractivo.unizar.es/GGJ27.php",
+    "registration": {
+      "url": "https://aydinteractivo.unizar.es/GGJ27.php",
+      "source": "https://aydinteractivo.unizar.es/GGJ27.php"
+    },
+    "region": "Aragón"
+  },
+  {
+    "id": "ciberidia2027zaragoza",
+    "name": "CiberIDiA 2027",
+    "type": "Conferencias",
+    "city": "Zaragoza",
+    "organizer": "IDiA",
+    "url": "https://idia.es/ciberidia/2027",
+    "start": "2027-02-04",
+    "end": "2027-02-04",
+    "coords": [
+      -0.87734,
+      41.65606
+    ],
+    "place": {
+      "venue": "Sede de Caja Rural de Aragón",
+      "address": "Calle del Coso, 29",
+      "postalCode": "50003",
+      "source": "https://idia.es/ciberidia/2027",
+      "point": [
+        -0.881571,
+        41.652712
+      ],
+      "geo": "https://es.wikipedia.org/wiki/Centro_Mercantil_Industrial_y_Agr%C3%ADcola",
+      "aliases": [
+        "C/ del Coso 29"
+      ]
+    },
+    "startAt": "2027-02-04T09:30:00+01:00",
+    "endAt": "2027-02-04T20:30:00+01:00",
+    "region": "Aragón"
+  },
+  {
+    "id": "congresosteam2027zaragoza",
+    "name": "Congreso Nacional de Educación STEAM",
+    "type": "Conferencias",
+    "city": "Zaragoza",
+    "organizer": "Ayuntamiento de Zaragoza",
+    "url": "https://www.zaragoza.es/sede/servicio/cultura/evento/318223",
+    "start": "2027-02-10",
+    "end": "2027-02-13",
+    "coords": [
+      -0.87734,
+      41.65606
+    ],
+    "place": {
+      "venue": "Etopia",
+      "address": "Avenida Ciudad de Soria, 8",
+      "postalCode": "50003",
+      "source": "https://www.zaragoza.es/sede/servicio/cultura/evento/318223",
+      "point": [
+        -0.907325,
+        41.659478
+      ],
+      "geo": "https://www.zaragoza.es/contenidos/etopia/manual-fachada-etopia.pdf"
+    },
+    "region": "Aragón"
+  }
+]

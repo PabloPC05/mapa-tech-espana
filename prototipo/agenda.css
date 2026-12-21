@@ -1,0 +1,24 @@
+*{box-sizing:border-box}
+body{margin:0;color:#101010;font:16px/1.5 "Plus Jakarta Sans",Arial,sans-serif;overflow-wrap:anywhere}
+header,footer,main{max-width:1120px;width:90%;margin:auto}
+header,header a,nav{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;font-weight:800;border-bottom:2px solid;padding:18px 0}
+img{width:clamp(70px,12vw,120px)}
+a{color:inherit;text-underline-offset:4px}
+header a,nav a,section a{text-decoration:none}
+main{padding:60px 0}
+h1{font-size:clamp(35px,5.5vw,76px);letter-spacing:-.055em;line-height:1.04;max-width:21ch;margin:.4em 0 .65em}
+small,dt,footer{font:13px/1.55 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.04em}
+nav{flex-wrap:wrap;gap:8px}
+main nav a{padding:7px 12px;border:1px solid #ccc;border-radius:20px;font-size:14px}
+section,dl{margin:36px 0;border-top:2px solid}
+section a,dl{display:grid;align-items:baseline;grid-template-columns:26% auto 24%}
+section a{padding:22px 10px;border-bottom:1px solid #ccc;gap:12px}
+section span{text-align:right;font-size:14px}
+strong{font-size:20px;letter-spacing:-.03em}
+dl{grid-template-columns:30% auto}
+dt,dd{margin:0;padding:16px 0;border-bottom:1px solid #ddd;align-self:stretch}
+dd{font-weight:600}
+section a:hover,main nav a:hover,main nav a:focus-visible,dl+nav a:first-child{background:#101010;color:white}
+footer{padding:20px 0;border-top:2px solid}
+@media(max-width:700px){section a,dl{display:block}section span,strong{display:block;text-align:left}dt{border:none;padding-bottom:0}dd{padding-top:4px}header{font-size:14px}main{padding:32px 0}}

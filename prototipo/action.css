@@ -71,7 +71,7 @@ main,.show-event main{height:calc(100dvh - 99px)}
 #regions button{width:36px;height:36px}
 #regions button svg{width:18px;height:18px}
 .show-event #regions{top:62px}
-.show-event #regions div{display:none}
+
 #list .result{padding:11px 0 11px 12px}
 #list .result .thumb{height:45px}
 #list .result .thumb img{height:41px}
@@ -163,4 +163,41 @@ main,.show-event main{height:calc(100dvh - 99px)}
   #collapse svg{transition:transform 280ms cubic-bezier(.4,0,.2,1)}
   #collapse{transition:background-color .18s,transform .15s}
   #collapse:active{transform:scale(.94)}
+}
+#clearVenue{flex:none;padding:6px 10px}
+#count{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.full-detail{display:inline-block;margin:12px 0;font-weight:700;color:inherit}
+header .tools a{display:inline;color:inherit}
+@media(max-width:370px){header .brand span{display:none}}
+@media(min-width:801px) and (max-width:1000px){
+  header{gap:12px;padding:0 12px;flex-wrap:nowrap}
+  header .brand img{width:88px}
+  header .brand span{display:none}
+  header .tools,header nav{gap:6px}
+  header nav button,header nav button[aria-pressed=true]{padding:7px;font-size:12px}
+}
+/* Evita que el rebote de Safari descubra el fondo bajo la cabecera. */
+html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
+#ticket,.show-event #ticket{overflow-x:hidden;overflow-y:auto}
+@media(max-width:800px){
+  .show-event #regions div{display:grid}
+  .show-event #regions #fit{position:fixed;left:10px;top:161px}
+  .show-event #ticket{max-height:max(120px,calc(100% - var(--map-space,192px)))}
+}
+#regions button[data-limit=true]{color:#888;cursor:default}
+#zoomLimit{position:absolute;right:calc(100% + 10px);bottom:5px;pointer-events:none;white-space:nowrap;overflow:hidden}
+#zoomLimit:empty{display:none}
+#zoomLimit:not(:empty){padding:9px 13px;border-radius:8px;color:#fff;background:#121212;border:1px solid #fff4;font:700 12px/16px 'Plus Jakarta Sans',sans-serif;box-shadow:0 4px 16px #0003}
+#zoomLimit[data-side=plus]{bottom:49px}
+#regions:has([data-side=plus]) #plus,#regions:has([data-side=minus]) #minus{background:#121212;color:white}
+@media(max-width:800px){
+  #zoomLimit{bottom:0}
+  #zoomLimit[data-side=plus]{bottom:36px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #regions button{transition:background-color .2s,color .2s}
+  #zoomLimit:not(:empty){animation:zoom-notice 1.35s ease both}
+  #zoomLimit:after{content:"";position:absolute;inset:auto 0 0;height:2px;background:white;transform-origin:right;animation:zoom-line .38s ease-out both}
+  @keyframes zoom-line{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  @keyframes zoom-notice{0%,100%{opacity:0;transform:translateX(7px)}15%,82%{opacity:1;transform:none}}
 }

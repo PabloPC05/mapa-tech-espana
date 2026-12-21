@@ -6,7 +6,7 @@ Abre `prototipo/Abrir-en-Safari.command` para ejecutar la web y el rastreador en
 
 - `datos/agenda.sqlite3` queda fuera de la carpeta servida. La tabla `events` guarda cada registro, estado, intervalo de fechas, próxima consulta, fecha de comprobación y errores. La tabla `history` conserva revisiones cuando cambia el contenido. `seeds` guarda el último registro editorial aplicado y `jobs` el último rastreo general.
 - `prototipo/fuentes/hackathons.json` contiene fuentes localizadas y revisadas manualmente. El identificador permanece estable cuando se anuncia la fecha de una edición en seguimiento. Si cambia un registro editorial, se vuelve a aplicar en el ciclo siguiente.
-- `prototipo/agenda.json` contiene la vista pública generada de forma atómica. Se excluyen eventos pasados y cancelados. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
+- `prototipo/agenda.json` contiene la vista pública generada de forma atómica. La lista activa excluye eventos pasados, aplazados y cancelados. El bloque `cancelled` mantiene las fichas de cancelaciones y aplazamientos con su estado y fecha original. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
 - `prototipo/fuentes/informe.json` registra páginas sin coincidencias y errores del último recorrido de descubrimiento. El rastreo permite únicamente consultas públicas y no garantiza cobertura completa.
 
 ## Frecuencias y limitaciones
@@ -41,10 +41,16 @@ Las páginas de GDG se leen como datos públicos de la página sin ejecutar Java
 
 Cada fuente guarda en `sources` la cuenta observada, última ejecución correcta, ETag si se recibió y fallos consecutivos. `source_events` conserva la relación con los eventos y su primera ausencia. El catálogo paginado requiere una nueva lectura completa tras tres días de ausencia antes de ocultar una sesión. Los índices parciales y rotativos nunca dan de baja por ausencia. Los errores y las caídas de más de cinco registros a cero se anotan en el informe. Los errores de una fuente no impiden importar las demás.
 
-La instantánea incluye la versión editorial de referencia. Se compara recursivamente con los archivos locales al importar la base, manteniendo el enriquecimiento ya observado en los campos no editados. `manifest.json` se actualiza al final. El navegador comprueba cada minuto las huellas SHA-256 de agenda, paletas y marcas, y conserva la última versión coherente si una descarga falla.
+La versión editorial de referencia se guarda por separado en `prototipo/fuentes/editorial-baseline.json`. Se compara recursivamente con los archivos locales al importar la base, manteniendo el enriquecimiento ya observado en los campos no editados. `manifest.json` se actualiza al final. El navegador comprueba cada minuto las huellas SHA-256 de agenda, paletas y marcas, y conserva la última versión coherente si una descarga falla.
 
 Para ejecutar el prototipo en un entorno de pruebas persistente, el comando programable es `.venv/bin/python prototipo/fuentes/actualizar.py --tick`. Requiere un único directorio persistente para `datos/` y la carpeta de la web. El ciclo decide cuándo corresponde el recorrido completo y `--full` permite solicitarlo explícitamente. No hay automatización remota activada.
 
 ### Extracción opcional de fechas
 
-Si se configura `OSIX_OLLAMA_MODEL`, el rastreador puede pedir a una instancia local en el puerto 11434 una cita de una página pública sin fecha estructurada. Solo admite fechas completas ISO o día/mes/año presentes literalmente en la cita, con el nombre del evento. Guarda el hash del texto visible para no repetir consultas idénticas. Sin modelo configurado se usan los extractores deterministas.
+Si se configura `OSIX_OLLAMA_MODEL`, el rastreador puede pedir a una instancia local en el puerto 11434 una cita de una página pública sin fecha estructurada. Exige una cita literal con el nombre del evento y valida días, mes y año en números o intervalos en español e inglés. Guarda el hash del texto visible para no repetir consultas idénticas. Sin modelo configurado se usan los extractores deterministas.
+
+## Agenda y comprobaciones
+
+El actualizador genera las páginas de `agenda/`, sus fichas y ciudades, `robots.txt` y `sitemap.xml` desde el catálogo local. Las URL canónicas usan `http://127.0.0.1:8753/` de forma predeterminada. Se pueden regenerar con `OSIX_PUBLIC_URL` y `--seed`. OAI-SearchBot queda permitido. GPTBot se controla por separado y requiere `OSIX_GPTBOT=allow` para permitirlo. El procedimiento de verificación está en [MEDICIONES.md](MEDICIONES.md).
+
+La caché de validadores HTTP se guarda en `datos/http-cache/`. Si el servidor devuelve 304 se utiliza el cuerpo asociado a esa URL. Se mantiene una pausa de 15 minutos ante un 403 de robots. Las incidencias parciales y el recuento de descartes de los conectores quedan en `informe.json`. La variable opcional `OSIX_ALERT_HOOK` acepta la ruta de un ejecutable local. Cuando aparecen alertas o cambia el conjunto, recibe la lista JSON por entrada estándar. Si falla se reintentará. No hay destinatario configurado.

@@ -61,7 +61,7 @@ output{top:12px;border:1px solid}
 <nav aria-label="Directorio">
 <button data-tab="events">Eventos</button><button data-tab="news">Novedades</button><button data-tab="saved">Guardados <span id="nSaved">0</span></button>
 </nav>
-<div class="tools"><button id="mail">Newsletter</button></div>
+<div class="tools"><a href="agenda/">Agenda</a><button id="mail">Newsletter</button></div>
 </header>
 <main>
 <div id="searchbar">
@@ -69,11 +69,12 @@ output{top:12px;border:1px solid}
 <div class="filter-row"><div id="filters" role="group" aria-label="Tipo de evento"></div><button id="reset" type="button" hidden>Limpiar</button></div>
 </div>
 <aside id="directory">
-<div class="summary"><span id="count" role="status"></span></div>
+<div class="summary"><span id="count" role="status"></span><button id="clearVenue" hidden>Ver zona</button></div>
 <div id="list"></div>
 </aside>
 <aside id="ticket" hidden aria-labelledby="title"></aside>
 <div id="regions" aria-label="Controles del mapa">
+<span id="zoomLimit" role="status" aria-atomic="true"></span>
 <button id="fit" title="Centrar España" aria-label="Centrar España"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
 <div><button id="plus" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
 <button id="minus" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button></div></div>

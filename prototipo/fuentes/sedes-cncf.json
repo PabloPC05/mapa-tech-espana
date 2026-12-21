@@ -1,0 +1,218 @@
+{
+  "kubeconcloudnativeconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "maintainersummitkubeconcloudnativeconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/features-add-ons/maintainer-summit/",
+    "start": "2027-03-14",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "agenticsdaymcpagentseurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/agentics-day-mcp-agents/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "argoconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/argocon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "backstageconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/backstagecon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "buildpackssummiteurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/buildpacks-summit/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "ciliumconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/ciliumcon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "cloudnativeaiinferencedayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/cloud-native-ai-inference-day-europe/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "fluxconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/fluxcon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "keycloakconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/keycloakcon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "kubernetesonedgedayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/kubernetes-on-edge-day/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "neocloudconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/neocloudcon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "observabilitydayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/observability-day/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "openshellconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/openshellcon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "opensovereignaiclouddayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/open-sovereign-ai-cloud-day/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "opensourcesecurityconeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/open-source-securitycon/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "opentofudayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/opentofu-day/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  },
+  "platformengineeringdayeurope2027barcelona": {
+    "venue": "Fira Gran Via · Acceso Norte",
+    "address": "Carrer del Foc, 37",
+    "postalCode": "08038",
+    "point": [
+      2.1374922,
+      41.3547184
+    ],
+    "source": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/co-located-events/platform-engineering-day/",
+    "start": "2027-03-15",
+    "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+  }
+}

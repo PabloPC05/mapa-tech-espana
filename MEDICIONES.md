@@ -1,0 +1,77 @@
+# Medición de la agenda
+
+## Lectura sin JavaScript
+
+Desde la raíz del repositorio, ejecutar sobre la misma versión de `agenda.json` y de las páginas generadas.
+
+```sh
+python3 prototipo/fuentes/auditar.py
+python3 prototipo/fuentes/auditar.py --http
+```
+
+La primera orden abre los archivos en disco. La segunda necesita el servidor de desarrollo en `http://127.0.0.1:8753/`. Para otra dirección, pasar la URL raíz completa tras `--http`. La auditoría solo lee. Una salida distinta de cero indica errores de lectura o comprobaciones fallidas.
+
+**Proporción legible** = fichas activas alcanzables desde portada → agenda → ficha mediante enlaces HTML y con sus datos básicos presentes / registros de `events`. Se exige nombre, enlace a fuente y, cuando constan en el catálogo, ciudad y fecha de inicio en `time`. Se incluyen las fichas pendientes de fecha. Las canceladas se revisan aparte. El analizador omite scripts, estilos y plantillas. La prueba mide HTML estático y no evalúa visibilidad por CSS, exactitud editorial ni indexación.
+
+Se comprueban aparte los enlaces al JSON, la correspondencia de fichas y ciudades, los títulos de ciudad, el orden cronológico, las URL canónicas y la coherencia de Event. Un 100 % de legibilidad puede coexistir con errores en estas comprobaciones.
+
+### Registro local
+
+| Fecha y hora peninsular | Medio | Legibles / activas | Ciudades | Canceladas | Event | Errores |
+|---|---|---|---|---|---|---|
+| 21/12/2026 18:25 | Disco | 86/86 | 27 | 0 | 40 | 0 |
+| 21/12/2026 18:25 | HTTP local | 86/86 | 27 | 0 | 40 | 0 |
+
+## Seguimiento público
+
+Los resultados públicos están pendientes del dominio definitivo. Una celda vacía o con raya indica ausencia de medición. No imputar ceros.
+
+- **Accesibilidad pública.** Repetir la auditoría con la URL raíz pública. Comprobar dos fichas con datos suficientes en Rich Results Test, una con hora y otra de día completo. Revisar una ficha y una ciudad mediante inspección de URL en Search Console. Registrar enlaces inspeccionados y fecha. Documentar aparte el acceso real de OAI-SearchBot con los registros del alojamiento y sus rangos oficiales.
+- **Indexación.** En Search Console, registrar las URL indexadas del sitemap y las URL enviadas para ese mismo sitemap. Distinguir las URL enviadas de las que Google ha indexado. Anotar fecha del informe y motivos de exclusión.
+- **Consultas.** Cada 28 días, exportar el informe de rendimiento de búsqueda web de Search Console filtrado por páginas de `/agenda/`. Guardar una fila por consulta visible con el mismo intervalo completo y la misma propiedad. Conservar también los totales del informe por separado.
+
+| Fecha | Dominio | Legibles / activas | Indexadas / enviadas | Inspecciones y evidencia |
+|---|---|---|---|---|
+| Pendiente | — | — | — | — |
+
+| Intervalo | Propiedad | Consulta | Impresiones | Clics |
+|---|---|---|---|---|
+| Pendiente | — | — | — | — |
+
+## Preguntas de control · versión 1
+
+Repetir mensualmente los textos exactos en español, en conversaciones nuevas, con búsqueda web activa y sin sugerir dominios. Registrar el asistente y modelo disponibles, la hora peninsular y el identificador de pregunta. Si se modifica el texto, iniciar otra versión.
+
+| ID | Pregunta |
+|---|---|
+| G01 | ¿Qué hackatones tienen inscripción abierta en Galicia? |
+| C01 | ¿Cuándo es el próximo HackUDC en A Coruña y está abierta la inscripción? |
+| C02 | ¿Qué hackatones se celebran próximamente en Oviedo y cómo puedo apuntarme? |
+| C03 | ¿Qué charlas de inteligencia artificial hay en Madrid en los próximos 30 días? |
+| C04 | ¿Cuál es el próximo hackatón de Barcelona con inscripción abierta? |
+| C05 | ¿Cuándo y dónde es el próximo evento de inteligencia artificial en Valencia? |
+| C06 | ¿Qué eventos tecnológicos hay en Las Palmas de Gran Canaria en los próximos 30 días? |
+| C07 | ¿Cuándo se celebra HackVigo y qué plazo hay para inscribirse? |
+
+Registrar una fila por evento de cada respuesta. Si no hay resultado o cita, consignarlo explícitamente. Copiar la URL citada por el asistente y la fuente del organizador contrastada en ese momento. Comparar por separado fecha de celebración y estado de inscripción con los valores «correcto», «incorrecto», «omitido» o «no verificable». Mantener la precisión de la fuente y distinguir la fecha del evento del cierre de inscripción.
+
+| Fecha y hora | Asistente y modelo | ID | Evento | URL citada | Fuente contrastada | Fecha dada / real y valoración | Estado dado / real y valoración |
+|---|---|---|---|---|---|---|---|
+| Pendiente | — | — | — | — | — | — | — |
+
+Informar por asistente de preguntas con alguna cita a la agenda / preguntas realizadas. Para fechas y estados, informar por separado aciertos / afirmaciones verificables y los recuentos de omisiones y casos sin verificar.
+
+## Recorrido del 21 de diciembre de 2026
+
+El rastreador web visitó 111 páginas y registró 7 errores individuales. En el catálogo final hay 47 eventos de dev.events, 31 de selección editorial, 6 de descubrimiento web, 1 de GDG y 1 de UPM. La cifra de candidatos admitidos por cada conector antes de unificar duplicados es independiente de la atribución final.
+
+| Conector | Lectura | Admitidos |
+|---|---|---|
+| GDG España | 39 capítulos, 37 candidatos, 14 fichas revisadas | 2 |
+| CNCF | 58 tarjetas sin municipio español identificado | 0 |
+| Industriales UPM | 35 registros en 4 páginas, 34 fuera de tema | 1 |
+| Clúster TIC Galicia y Fab Lab Barcelona | Una página por API, ambas sin registros | 0 |
+| Python Madrid, Python Barcelona y Cloud Native Madrid | Tres calendarios sin entradas | 0 |
+| DotNetters Zaragoza | Una entrada ya presente en la selección editorial | 1 |
+
+Los nueve conectores completaron la ejecución sin errores de transporte. La ausencia de entradas en estos feeds no permite inferir la ausencia de eventos en una ciudad.

@@ -44,7 +44,7 @@ def image(raw, event_id):
                                input=raw,capture_output=True,check=True,timeout=8).stdout
         else:
             from cairosvg import svg2png
-            raw=svg2png(bytestring=raw,output_width=512,output_height=512,unsafe=False)
+            raw=svg2png(bytestring=raw,output_width=512,unsafe=False)
     if not (raw.startswith((b'\x89PNG',b'\xff\xd8')) or raw[8:12]==b'WEBP'):
         raise ValueError('Formato')
     try:
@@ -148,18 +148,24 @@ def update(local=None,*,rows=None,palettes=None,write=True):
             if not own_brand(url,e):return existing
         if not p and e['type'] != 'Hackathons':
             return existing
-        check = date.today().isoformat()
+        today = date.today()
+        check = today.isoformat()
+        try:
+            fresh = 0 <= (today-date.fromisoformat(existing.get('checked',''))).days < 7
+        except (ValueError,TypeError):
+            fresh = False
+        logo = existing.get('logo')
+        if fresh and existing.get('source') == url and (logo or existing.get('attempted')):
+            if not logo or (ROOT/logo).is_file():
+                return existing
         if host(url) in IDENTITY_ICONS:
             icon=urljoin(url,'/favicon.svg')
-            if existing.get('asset')==icon and existing.get('checked')==check:return existing
             try:
                 raw,target=fetch(icon,True)
                 if host(target)==host(url) and len(raw)<100000 and b'<svg' in raw[:1500]:
                     return dict(existing, source=url, checked=check, attempted=True, logo=image(raw,id),asset=target,dark=False)
             except Exception as exc:
                 print(id,'icono no disponible',type(exc).__name__)
-        if existing.get('checked') == check and existing.get('source') == url and (existing.get('logo') or existing.get('attempted')):
-            return existing
         try:
             html=(local/id).read_text() if local and (local/id).exists() else fetch(url)[0]
             return dict(existing, source=url, checked=check, attempted=True, **locate(e,html), **choose(e,html,url))
@@ -173,6 +179,40 @@ def update(local=None,*,rows=None,palettes=None,write=True):
     print(sum('logo' in m for m in result.values()),'logos y',sum('point' in m for m in result.values()),'sedes ubicadas')
     return result
 
+def prune():
+    """Retira solo WebP generados sin referencias tras una publicación completa."""
+    folder = ROOT/'marcas'
+    if folder.is_symlink() or not folder.is_dir():
+        return 0
+    files = json.loads((ROOT/'manifest.json').read_text())['files']
+    refs = set()
+
+    def remember(data):
+        refs.update(re.findall(rb'marcas/([a-zA-Z0-9_-]+[.]webp)', data))
+
+    for name in ('marcas.json','agenda.json','paletas.json'):
+        data = (ROOT/name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != files[name]['sha256']:
+            return 0
+        remember(data)
+    for path in ROOT.iterdir():
+        if path.suffix in ('.js','.css','.html') and not path.is_symlink() and path.is_file():
+            remember(path.read_bytes())
+    count = 0
+    for path in folder.glob('*.webp'):
+        match = re.fullmatch(r'([a-zA-Z0-9_-]+)-([a-f0-9]{16})[.]webp', path.name)
+        if not match or match[1] == 'asturias' or path.name.encode() in refs:
+            continue
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 48000:
+            continue
+        data = path.read_bytes()
+        if data[:4] == b'RIFF' and data[8:12] == b'WEBP' and hashlib.sha256(data).hexdigest()[:16] == match[2]:
+            path.unlink()
+            count += 1
+    return count
+
+
 if __name__=='__main__':
     update()
     manifest()
+    prune()

@@ -1,5 +1,6 @@
 """Orquesta las fuentes del prototipo. Todas las rutas de entrada usan el mismo bloqueo."""
-import argparse
+import argparse, os, subprocess
+import agenda_html
 from contextlib import contextmanager,closing
 import fcntl
 import json
@@ -41,7 +42,7 @@ def dev_events():
                     start,end=descubrir.dated(data)
                     name=data['name'].strip()
                     target=descubrir.public_url(data.get('url'),url)
-                    if not city or not name or end<descubrir.TODAY or end<start or not target or urlsplit(target).hostname!='dev.events':continue
+                    if not city or not name or end<descubrir.today() or end<start or not target or urlsplit(target).hostname!='dev.events':continue
                     records.append(dict(name=name,type=category(name),city=city,coords=descubrir.coords(city,place),
                                         url=target,start=str(start),end=str(end),**descubrir.fields(data,target)))
                 except (TypeError,ValueError,KeyError,AttributeError):continue
@@ -57,11 +58,15 @@ def ingest(c,report,source_id,kind,url,items,error=None,complete=False):
     observed=len(items)
     c.execute('SAVEPOINT batch')
     try:
-        if items:
+        empty_calendar=complete and kind in ('ical','tribe') and not error and not items
+        if empty_calendar:
+            previous=c.execute('SELECT last_count FROM sources WHERE source_id=?',(source_id,)).fetchone()
+            empty_calendar=not previous or previous[0]<=5
+        if items or empty_calendar:
             conflicts=tracker.merge(c,items,source_id,complete=complete and not error)
             if conflicts:
                 report.setdefault('conflictos',[]).extend(conflicts)
-        if complete and not observed:error=error or 'Sin eventos verificables'
+        if complete and not observed and kind=='catalog':error=error or 'Sin eventos verificables'
     except Exception as exc:
         c.execute('ROLLBACK TO batch')
         error=error_text(exc)
@@ -84,7 +89,12 @@ def full(c,report):
     try:
         import conectores
         for sid,kind,url,items,error in conectores.run():
-            ingest(c,report,sid,kind,url,items,error)
+            if error and error.startswith('Parcial:'):
+                report.setdefault('parciales',{})[sid]=error
+                error=None
+            complete=kind in ('ical','tribe') and not error and sid not in report.get('parciales',{})
+            ingest(c,report,sid,kind,url,items,error,complete)
+        report['conectores']=conectores.stats
     except Exception as exc:
         ingest(c,report,'connectors','directory','',[],error_text(exc))
     if ok and found:
@@ -101,7 +111,7 @@ def update(c,mode):
         if mode!='seed':
             tracker.poll(c)
             if full_run:full(c,report)
-        feed=tracker.snapshot(c)
+        feed=tracker.snapshot(c,geocode=full_run)
         c.commit()
         staged={}
         def visuals(rows):
@@ -124,7 +134,9 @@ def update(c,mode):
         for name,value in staged.items():
             publicacion.atomic(tracker.ROOT/(name+'.json'),json.dumps(value,ensure_ascii=False).encode())
         if feed:tracker.publish(c,feed)
+        agenda_html.generate(feed or tracker.read_feed(),tracker.ROOT)
         publicacion.manifest()
+        if tracker.ROOT==marcas.ROOT:marcas.prune()
     except Exception as exc:
         report['alertas'].append(error_text(exc))
         raise
@@ -132,7 +144,7 @@ def update(c,mode):
         if 'exploradas' not in report and REPORT.exists():
             try:previous=json.loads(REPORT.read_text())
             except ValueError:previous={}
-            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave'):
+            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales'):
                 if key in previous:report[key]=previous[key]
         report['revisiones']=tracker.REVIEWS
         report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
@@ -144,6 +156,16 @@ def update(c,mode):
         report['ultimaEjecucion']=tracker.now().isoformat()
         report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
         report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
+        hook=os.getenv('OSIX_ALERT_HOOK')
+        if hook and report['alertas']:
+            previous_alerts=(json.loads(REPORT.read_text()).get('notificadas',[]) if REPORT.exists() else [])
+            stable=sorted({re.sub(r'\d+ fallos consecutivos','fallos consecutivos',v) for v in report['alertas']})
+            if stable!=previous_alerts:
+                try:
+                    subprocess.run([hook],input=json.dumps(report['alertas']).encode(),timeout=10,check=True)
+                except (OSError,subprocess.SubprocessError) as exc:report['errorAviso']=type(exc).__name__
+                else:report['notificadas']=stable
+            else:report['notificadas']=stable
         publicacion.atomic(REPORT,json.dumps(report,indent=2,ensure_ascii=False).encode())
 
 def main():

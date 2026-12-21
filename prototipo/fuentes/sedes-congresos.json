@@ -1,0 +1,31 @@
+{
+  "icebarcelona2027barcelona": {
+    "city": "L'Hospitalet de Llobregat",
+    "venue": "Fira Barcelona Gran Via",
+    "address": "Av. Joan Carles I, 64",
+    "postalCode": "08908",
+    "point": [2.12698, 41.35448],
+    "source": "https://www.icegaming.com/speaker-portal",
+    "venueSource": "https://www.firabarcelona.com/es/gran-via/",
+    "start": "2027-01-18"
+  },
+  "pycampespana2027barcelona": {
+    "city": "Sant Andreu de Llavaneres",
+    "venue": "Masia Can Masriera",
+    "address": "Camí Garingol, 1",
+    "postalCode": "08392",
+    "point": [2.4768714, 41.5791097],
+    "source": "https://pycamp.es/2027/event/",
+    "venueSource": "https://www.canmasriera.cat/index.php/com-arribar",
+    "start": "2027-03-25"
+  },
+  "nextgenpaymentsregtechforum2027barcelona": {
+    "venue": "W Barcelona",
+    "address": "Plaça Rosa dels Vents, 1, Final Passeig de Joan de Borbó",
+    "postalCode": "08039",
+    "point": [2.19005, 41.36872],
+    "source": "https://www.qubevents.com/nextgen-payments-regtech-barcelona",
+    "venueSource": "https://mapcarta.com/30688620",
+    "start": "2027-05-06"
+  }
+}

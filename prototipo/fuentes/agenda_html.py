@@ -1,0 +1,116 @@
+"""Publica la agenda a partir de la misma instantánea que consume el mapa."""
+from datetime import datetime
+from html import escape
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+import json
+import os
+import re
+import unicodedata
+
+from event_schema import when, registration, schema, event_status
+from publicacion import atomic
+from referencias import referencias
+
+MARK = '<!doctype html>\n<!-- agenda_html.py -->'
+
+
+def slug(city):
+    text = unicodedata.normalize('NFKD', city).encode('ascii', 'ignore').decode()
+    return re.sub('[^a-z0-9]+', '-', text.lower()).strip('-')
+
+
+def link(path, label):
+    return f'<a href="{escape(path)}">{escape(label)}</a>'
+
+
+def details(e, data):
+    place = e.get('place') or {}
+    city = e.get('city')
+    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending') else escape(city or 'Pendiente')
+    address = place.get('address') or ''
+    postal = str(place.get('postalCode') or '')
+    venue = ' · '.join(v for v in (place.get('venue'), address, postal if postal not in address else '') if v)
+    checked = e.get('checkedAt')
+    if checked:
+        checked = datetime.fromisoformat(checked).astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y · %H:%M %Z')
+    date = escape(when(e))
+    start = data['startDate'] if data else e.get('start')
+    if start:
+        date = f'<time datetime="{escape(start)}">{date}</time>'
+    sources = '<br>'.join(link(url, label+' ↗') for label, url in referencias(e))
+    fields = [('Celebración',date), ('Ciudad',town), ('Sede',escape(venue or 'Por confirmar')),
+              ('Organiza',escape(e.get('organizer') or 'Por confirmar')),
+              ('Inscripción',escape(registration(e))), ('Fuentes',sources),
+              ('Última comprobación',escape(checked or 'Pendiente'))]
+    rows = ''.join(f'<dt>{k}</dt><dd>{v}</dd>' for k,v in fields)
+    actions = ''
+    if e['status'] in ('confirmed','pending'):
+        actions = link('../../../campus.html?evento='+e['id']+'#'+e['id'], 'Ver en el mapa')
+        signup = e.get('registration') or {}
+        if (signup.get('url') or '').startswith('https://') and signup.get('status') != 'closed':
+            actions += link(signup['url'], 'Consultar inscripción ↗')
+    return f'<p>{escape(event_status(e))}</p><dl>{rows}</dl><nav>{actions}</nav>'
+
+
+def generate(feed, root):
+    base = os.getenv('OSIX_PUBLIC_URL','http://127.0.0.1:8753').rstrip('/')+'/'
+    parts = urlsplit(base)
+    if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.query or parts.fragment:
+        raise ValueError('OSIX_PUBLIC_URL inválida')
+    active = sorted(feed['events'], key=lambda e:(e.get('start') or '9999', e['name']))
+    all_rows = active + feed.get('cancelled',[])
+    cities = sorted({e['city'] for e in active if e.get('city')})
+    if len(set(map(slug,cities))) != len(cities) or any(not slug(c) for c in cities):
+        raise ValueError('Ruta de ciudad ambigua')
+    if any(not re.fullmatch('[a-zA-Z0-9_-]+', e['id']) for e in all_rows):
+        raise ValueError('Identificador no válido')
+    pages = set()
+
+    def page(path, title, caption, body, data=None):
+        prefix = '../'*path.count('/')
+        ld = ''
+        if data:
+            payload = json.dumps(data,ensure_ascii=False).replace('<',r'\u003c')
+            ld = f'<script type="application/ld+json">{payload}</script>'
+        html = f"""{MARK}
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(title)} · OSIX Action</title>
+<link rel="canonical" href="{escape(base+path)}">
+<link rel="icon" href="{prefix}favicon.svg">
+<link rel="stylesheet" href="{prefix}agenda.css">{ld}</head>
+<body><header><a href="{prefix}campus.html"><img src="{prefix}osix.png" alt="OSIX"> Action</a>
+<nav><a href="{prefix}agenda/">Agenda</a><a href="{prefix}campus.html">Mapa ↗</a></nav></header>
+<main><small>{escape(caption)}</small><h1>{escape(title)}</h1>
+{body}</main>
+<footer><a href="{prefix}agenda.json">Descargar agenda en JSON ↓</a></footer></body></html>
+"""
+        pages.add(path)
+        atomic(root/path/'index.html', html.encode())
+
+    def listing(rows, prefix):
+        links = []
+        for e in rows:
+            text = escape(' · '.join(filter(None,[e.get('city'),e['type']])))
+            links.append(f'<a href="{prefix}eventos/{e["id"]}/"><small>{escape(when(e))}</small>'
+                         f'<strong>{escape(e["name"])}</strong><span>{text} ↗</span></a>')
+        return '<section>'+'\n'.join(links)+'</section>'
+
+    for e in all_rows:
+        path = 'agenda/eventos/'+e['id']+'/'
+        data = schema(e,base+path)
+        page(path,e['name'],e['type']+' / '+(e.get('city') or 'España'),details(e,data),data)
+    for city in cities:
+        rows = [e for e in active if e.get('city')==city]
+        page('agenda/ciudades/'+slug(city)+'/', 'Eventos tecnológicos en '+city, 'Agenda / España', listing(rows,'../../'))
+    chips = ''.join(link('ciudades/'+slug(city)+'/',city) for city in cities)
+    page('agenda/','Eventos tecnológicos en España',f'Agenda / {len(active)} eventos',
+         '<nav>'+chips+'</nav>'+listing(active,''))
+    urls = '\n'.join(f'<url><loc>{escape(base+p)}</loc></url>' for p in sorted(pages))
+    atomic(root/'sitemap.xml',f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n'.encode())
+    training = 'Allow' if os.getenv('OSIX_GPTBOT')=='allow' else 'Disallow'
+    atomic(root/'robots.txt',f'User-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: GPTBot\n{training}: /\n\nUser-agent: *\nAllow: /\n\nSitemap: {base}sitemap.xml\n'.encode())
+    for file in (root/'agenda').glob('*/*/index.html'):
+        if file.parent.relative_to(root).as_posix()+'/' not in pages and file.read_bytes().startswith(MARK.encode()):
+            file.unlink()

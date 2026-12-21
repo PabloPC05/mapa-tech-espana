@@ -17,6 +17,8 @@ policy_locks = defaultdict(threading.Lock)
 last = defaultdict(float)
 cache = {}
 etags = {}
+HTTP_CACHE = ROOT.parent / 'datos' / 'http-cache'
+ETAG = re.compile(rb'(?:W/)?"[!#-~]{0,250}"')
 
 def host(url):
     u = urlsplit(url)
@@ -25,18 +27,65 @@ def host(url):
         raise ValueError('URL descartada')
     return domain
 
+def _cached(path):
+    """El validador y los bytes son una unidad, incluso entre procesos."""
+    try:
+        tag, ttl, digest, body = path.read_bytes().split(b'\n', 3)
+        if (ETAG.fullmatch(tag) and ttl.isdigit() and int(ttl) <= 30
+                and digest == hashlib.sha256(body).hexdigest().encode()):
+            return tag, int(ttl), body
+    except (OSError, ValueError):
+        pass
+    return b'', 0, None
+
+
+def _store(path, tag, ttl, body):
+    try:
+        if tag:
+            digest = hashlib.sha256(body).hexdigest().encode()
+            atomic(path, b'\n'.join((tag, str(ttl).encode(), digest, body)))
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # El rastreo sigue si el disco está lleno o es de solo lectura.
+
+
 def request(url,binary=False):
+    # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
     ip = socket.gethostbyname(domain)
     if not ipaddress.ip_address(ip).is_global:
         raise ValueError('Destino no público')
     time.sleep(max(0,last[domain]+0.65-time.monotonic()))
     last[domain]=time.monotonic()
+    path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
+    tag, old_ttl, body = _cached(path)
+    headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
     raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT,
-        '-w','\n%{http_code}\n%{redirect_url}\n%header{etag}','--',url],timeout=12)
-    text,status,redirect,etag=raw.rsplit(b'\n',3)
-    if etag and status==b'200':etags[url]=etag.decode('utf-8','replace')[:256]
+        *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
+        '--',url],timeout=12)
+    text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+    etags.pop(url,None)
+    ttl = old_ttl if status == b'304' else 30
+    if status == b'304':
+        if body is None or (etag and etag.removeprefix(b'W/') != tag.removeprefix(b'W/')):
+            raise ValueError('HTTP 304 sin copia válida')
+        text, status, etag = body, b'200', etag or tag
+    if status == b'200':
+        control = control.lower()
+        reusable = b'no-store' not in control and b'*' not in vary
+        if b'no-cache' in control:
+            ttl = 0
+        elif age := re.search(rb'(?:^|,)\s*max-age\s*=\s*"?(\d{1,12})', control):
+            ttl = min(30, int(age[1]))
+        validator = etag if reusable and ETAG.fullmatch(etag) else b''
+        if validator:
+            etags[url] = validator.decode('ascii')
+        if (validator or tag) and (validator != tag or text != body or ttl != old_ttl):
+            _store(path, validator, ttl, text)
+        if reusable and ttl:
+            cache[url] = (time.monotonic()+ttl, text)
     if not binary:text=text.decode('utf-8','replace')
     redirect=redirect.decode('utf-8','replace')
     return text,int(status),redirect
@@ -75,16 +124,18 @@ def fetch(url,binary=False):
         rules=policy(domain)
         with locks[domain]:
             if not rules.can_fetch(AGENT,url):raise ValueError('robots')
-            if (url,binary) in cache:return cache[url,binary]
+            expires, body = cache.get(url, (0, None))
+            if expires > time.monotonic():
+                return (body if binary else body.decode('utf-8','replace')), url
+            cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
             if pause>10:raise ValueError('espera larga')
             time.sleep(max(0,last[domain]+pause-time.monotonic()))
             text,code,redirect=request(url,binary)
             if code==200:
-                cache[url,binary]=(text,url)
                 return text,url
             if not (300<=code<400 and redirect):raise ValueError('HTTP '+str(code))
-            url=redirect
+            url=urljoin(url,redirect)
     raise ValueError('Redirecciones')
 
 class Page(HTMLParser):
