@@ -23,8 +23,7 @@ def atomic(path, data):
 
 def manifest():
     files = {}
-    for name in ('agenda.json', 'paletas.json', 'marcas.json', 'organizaciones.json'):
-        if name=='organizaciones.json' and not (ROOT/name).exists():continue
+    for name in ('agenda.json', 'paletas.json', 'marcas.json'):
         with (ROOT/name).open('rb') as src:
             files[name] = dict(sha256=sha256(src.read()).hexdigest(),
                                mtimeMs=os.fstat(src.fileno()).st_mtime_ns//1000000)

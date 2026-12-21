@@ -1,17 +1,22 @@
 function openNewsletter(){
-  const frame=document.querySelector('#eventos iframe')
+  if(!frame)return
   frame.scrollIntoView({block:'nearest'})
-  const open=()=>frame.contentDocument.getElementById('mail')?.click()
-  if(frame.contentDocument.getElementById('mail'))open()
-  else frame.addEventListener('load',open,{once:true})
+  const open=()=>{
+    try{
+      const mail=frame.contentDocument?.getElementById('mail')
+      mail?.click()
+      return !!mail
+    }catch{return false}
+  }
+  if(!open())frame.addEventListener('load',open,{once:true})
 }
 
 const frame=document.querySelector('#eventos iframe')
-document.querySelector('.subscribe').onclick=event=>{
+document.querySelector('.subscribe')?.addEventListener('click',event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
   event.preventDefault()
   openNewsletter()
-}
+})
 if(new URLSearchParams(location.search).has('newsletter'))openNewsletter()
 const features=document.getElementById('features')
 let version

@@ -84,3 +84,6 @@
  .spot:is(:hover,:focus-visible) .impact .scene:after{animation-iteration-count:infinite}
  .spot:is(:hover,:focus-visible) :is(.sweep,.finder,.drone){animation-duration:2.6s}
 }
+
+.art.impact .sprite{pointer-events:auto;touch-action:manipulation;cursor:pointer}
+.art.impact .sprite img,.art.impact .art-title,.art.impact .art-caption,.art.impact .sparks{pointer-events:none}

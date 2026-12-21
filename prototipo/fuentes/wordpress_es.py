@@ -62,7 +62,7 @@ def _ficha(html, url, city, day):
 
 
 def _evento(row, counts):
-    city = CITY_KEYS.get(estilos.norm(str(row.get('location') or '').split(',')[0]))
+    city,_=event_place({'location': {'address': {'addressLocality':clean(row.get('location')), 'addressCountry':'ES'}}})
     title, url = clean(row.get('title')), str(row.get('url') or '')
     if not city or not title or not _permitido(url):
         counts['incompletos'] += 1
@@ -91,6 +91,17 @@ def _evento(row, counts):
     if row.get('meetup'):
         record['organizer'] = clean(row['meetup'])
     record.update(descubrir.fields(item,final))
+    if not record.get('place',{}).get('point'):
+        try:
+            x,y=float(row['longitude']),float(row['latitude'])
+            lon,lat=CITIES[city]
+            if (x-lon)**2+(y-lat)**2 < .35**2:
+                record['coords']=[x,y]
+                record['coordinateSource']=URL
+        except (ValueError,TypeError,KeyError):
+            pass
+    if row['type']=='meetup' and urlsplit(final).hostname in ('meetup.com','www.meetup.com'):
+        record.setdefault('registration',dict(url=final,source=final))
     return record
 
 

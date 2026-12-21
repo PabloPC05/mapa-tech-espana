@@ -108,3 +108,10 @@ class Updates(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Auditoría'):
                 a.preflight(dict(events=[dict(self.e,id='tech',status='confirmed')]),root)
             self.assertFalse((root/'agenda').exists())
+
+    def test_wordpress_down_blocks_full(self):
+        with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
+                a.descubrir,'run',return_value=[]),patch('conectores.run',return_value=[('test','ical','',[],None)]),patch(
+                'wordpress_es.run',return_value=[('wordpress-es','wordpress','',[],'timeout')]):
+            a.full(self.c,{})
+        self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())

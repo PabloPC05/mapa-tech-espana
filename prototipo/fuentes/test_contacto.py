@@ -40,3 +40,20 @@ class Contacto(unittest.TestCase):
         with patch.dict(os.environ,self.config,clear=True),patch.object(contacto,'ultimo',None),patch(
                 'contacto.smtplib.SMTP_SSL',side_effect=TimeoutError):
             self.assertEqual(contacto.enviar(mail),502)
+
+    def test_retry_after_failure(self):
+        mail=contacto.mensaje(dict(self.base,correo='abc@example.org'))
+        with patch.dict(os.environ,self.config,clear=True),patch.object(contacto,'ultimo',None),patch(
+                'contacto.smtplib.SMTP_SSL',side_effect=TimeoutError):
+            self.assertEqual(contacto.enviar(mail),502)
+            self.assertEqual(contacto.enviar(mail),502)
+
+    def test_public_origin(self):
+        from unittest.mock import Mock
+        from email.message import Message
+        handler=Mock(path='/api/contacto',headers=Message())
+        handler.headers['Origin']='https://action.example.org'
+        with patch.dict(os.environ,OSIX_PUBLIC_URL='https://action.example.org/'):
+            self.assertEqual(contacto.recibir(handler),415)
+            handler.headers.replace_header('Origin','https://action.example.org.test')
+            self.assertEqual(contacto.recibir(handler),403)

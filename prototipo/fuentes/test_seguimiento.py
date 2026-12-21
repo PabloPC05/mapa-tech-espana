@@ -144,3 +144,14 @@ class TestTracker(unittest.TestCase):
                 ask.return_value={**answer,field:value}
                 unchanged,_=evidencia.fallback(self.e,html,self.e['url'],s.today())
                 self.assertEqual(unchanged,self.e)
+
+class OfficialPage(unittest.TestCase):
+    def test_unique_same_day_and_city(self):
+        event=dict(name='Python Madrid',city='Madrid',start='2099-01-02',url='https://dev.events/python')
+        item={'@type':'Event','name':'Python Day','startDate':event['start'],'location':'Madrid, Spain','organizer':{'name':'Pythonistas'}}
+        def inspect(items):
+            html='<script type="application/ld+json">'+json.dumps(items)+'</script>'
+            return s.extract(event,html,'https://python.example.org/',official=True).get('organizer')
+        self.assertEqual(inspect([item]),'Pythonistas')
+        self.assertIsNone(inspect([item,item]))
+        self.assertIsNone(inspect([dict(item,location='Barcelona, Spain')]))

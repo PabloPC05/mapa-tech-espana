@@ -51,7 +51,7 @@ def enviar(mail):
     with lock:
         if ultimo is not None and time.monotonic() - ultimo < 10:
             return 429
-        ultimo = time.monotonic()
+        reservation = ultimo = time.monotonic()
     try:
         mail['From'] = remitente
         port = int(os.getenv('OSIX_SMTP_PORT', '465'))
@@ -70,6 +70,9 @@ def enviar(mail):
             smtp.send_message(mail, from_addr=remitente, to_addrs=[DESTINO])
         return 204
     except (OSError, ValueError, KeyError, smtplib.SMTPException):
+        with lock:
+            if ultimo == reservation:
+                ultimo = None
         return 502
 
 
@@ -77,7 +80,11 @@ def recibir(handler):
     if handler.path != '/api/contacto':
         return 404
     origin = f'http://127.0.0.1:{handler.server.server_port}'
-    if handler.headers.get('Origin') not in (origin, origin.replace('127.0.0.1', 'localhost')):
+    allowed = {origin, origin.replace('127.0.0.1', 'localhost')}
+    public = os.getenv('OSIX_PUBLIC_URL', '').rstrip('/')
+    if re.fullmatch(r'https?://[a-zA-Z0-9.-]+(?::[0-9]+)?', public):
+        allowed.add(public)
+    if handler.headers.get('Origin') not in allowed:
         return 403
     if handler.headers.get_content_type() != 'application/json':
         return 415

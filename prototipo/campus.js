@@ -13,6 +13,7 @@ function escapeText(value){
 }
 const ticket=$('#ticket')
 const params=new URLSearchParams(location.search)
+let pendingFeature=null
 const embedded=document.documentElement.classList.contains('embedded')
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
@@ -43,8 +44,9 @@ function install({data,colors,logos,revision}){
   render()
   if($('#newsletter').open)preview()
   if(first){
-    const initial=agenda.find(a=>a.id===(params.get('evento')||location.hash.slice(1)))
-    if(initial)openEvent(null,initial)
+    const initial=agenda.find(a=>a.id===(pendingFeature||params.get('evento')||location.hash.slice(1)))
+    if(initial)openEvent(null,initial,{featured:initial.id===pendingFeature})
+    pendingFeature=null
   }
 }
 const snapshotKey='osix-agenda-v1'
@@ -889,8 +891,9 @@ function focusVenue(instant=false){
   const inside=p.x>left+35&&p.x<right-35&&p.y>top+28&&p.y<bottom-32
   const zoom=map.getZoom()
   // En vista de ciudad mantener la escala. Desde España acercar como máximo un nivel.
-  const target=active.osixAction?Math.max(zoom,12):Math.max(zoom,Math.min(zoom+1,map.getMinZoom()+1.5))
-  if(inside&&target===zoom&&!active.osixAction)return
+  const locate=active.osixAction&&(ActionArt.kind(active)!=='impact'||instant)
+  const target=locate?Math.max(zoom,12):Math.max(zoom,Math.min(zoom+1,map.getMinZoom()+1.5))
+  if(inside&&target===zoom&&!locate)return
   const offset=[(left+right-box.width)/2,(top+bottom-box.height)/2]
   if(mobile()&&home){
     // Junto al límite sur la cámara no siempre puede elevar el marcador.
@@ -996,7 +999,7 @@ function returnTicket(){
   ],370,0,'cubic-bezier(.5,0,.4,1)').onfinish=()=>ghost.remove()
 }
 
-function openEvent(e,a){
+function openEvent(e,a,{featured=false}={}){
   if(showing){
     if(active===a)return
     closeEvent(false)
@@ -1016,14 +1019,15 @@ function openEvent(e,a){
   window.scrollTo(0,0)
   $('#close').focus({preventScroll:true})
 
-  const special=!calendar.active&&a.osixAction&&ActionArt.has(a)&&motionAllowed()
-  const binary=special&&ActionArt.kind(a)==='impact'
+  const impact=ActionArt.kind(a)==='impact'
+  const special=!calendar.active&&a.osixAction&&ActionArt.has(a)&&motionAllowed()&&(!impact||featured)
+  const binary=special&&impact
   if(special)eventScene(a)
   if(!binary){
     declutter()
     if(!calendar.active&&(!special||a.xy))focusVenue()
   }
-  reveal(binary?impactTiming.reveal:special?1720:0)
+  if(!impact||featured)reveal(binary?impactTiming.reveal:special?1720:0)
 }
 function closeEvent(restore=true){
   stopFlight()
@@ -1060,7 +1064,7 @@ if(embedded)window.addEventListener('message',event=>{
   if(entry){
     if(showing)closeEvent(false)
     if(calendar.active)$('#mapView').click()
-    openEvent(null,entry)
+    openEvent(null,entry,{featured:true})
   }
-  else if(!stamp)params.set('evento',id)
+  else if(!stamp)pendingFeature=id
 })

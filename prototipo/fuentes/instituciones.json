@@ -14,10 +14,5 @@
   {"id": "citilab", "kind": "tribe", "url": "https://www.citilab.eu/wp-json/tribe/events/v1/events"},
   {"id": "adigital", "kind": "tribe", "url": "https://www.adigital.org/wp-json/tribe/events/v1/events"},
   {"id": "dca-catalunya", "kind": "tribe", "url": "https://dca.cat/wp-json/tribe/events/v1/events"},
-  {"id": "ifca-csic", "kind": "ical", "url": "https://indico.ifca.es/category/0/events.ics", "country": "ES", "default_city": "Santander", "internal_venues": ["IFCA/P0-017 - Sala Teresa Rodrigo Anoro (Sala de Juntas) (IFCA Building)"], "computing_only": true},
-  {"id": "sincrotron-alba", "kind": "ical", "url": "https://indico.cells.es/category/0/events.ics", "country": "ES", "default_city": "Cerdanyola del Vallès", "internal_venues": ["Sincrotró ALBA", "ALBA Synchrotron Light Source"], "computing_only": true},
-  {"id": "ific-uv", "kind": "ical", "url": "https://indico.ific.uv.es/category/0/events.ics", "country": "ES", "default_city": "Paterna", "internal_venues": ["1001-Primera-1-1-1 - Paterna. Seminario (Universe)", "1001-Baja-B-3 - Paterna. Sala de Juntas (Universe)", "Salón de Actos - Edificio Cabecera (PCUV)", "Seminario S.S.6 (Edificio institutos PCUV)"], "computing_only": true},
-  {"id": "uniovi-indico", "kind": "ical", "url": "https://indico.uniovi.es/category/0/events.ics", "country": "ES", "default_city": "Oviedo", "internal_venues": ["Sala de Grados (Facultad de Ciencias)"], "computing_only": true},
-  {"id": "ciemat", "kind": "ical", "url": "https://agenda.ciemat.es/category/0/events.ics", "country": "ES", "default_city": "Madrid", "internal_venues": ["E16/P0-14 - Aula Hedy Lamarr (Aulas)", "Auditorio / Salón de actos. Margarita Salas (E01.S1.17) (CIEMAT, Madrid, Spain)"], "computing_only": true},
   {"id": "rediris", "kind": "ical", "url": "https://eventos.rediris.es/category/0/events.ics", "country": "ES", "default_city": "Almería", "internal_venues": ["Universidad de Almeria"], "computing_only": true}
 ]

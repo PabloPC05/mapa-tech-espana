@@ -34,7 +34,7 @@ REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://',
 
 
 def clean(text):
-    return ' '.join(unescape(re.sub('<[^>]+>', ' ', str(text or ''))).split())
+    return ' '.join(unescape(re.sub('<[^>]+>', ' ', str(text or '').replace('\u200b','').replace('\ufeff',''))).split())
 
 
 def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False):
@@ -128,7 +128,8 @@ def occurrences(data, source):
             partial(source, 'Serie iCal inválida: '+str(exc))
             continue
         count(source, 'ocurrencias', len(rows))
-        yield from rows
+        valid=[row for row in rows if str(row.get('STATUS','')).upper()!='CANCELLED']
+        yield from sorted(valid,key=lambda row:row.decoded('DTSTART').isoformat())[:3]
 
 
 def province_codes():
@@ -253,7 +254,8 @@ def meetup_detail(source, event, organizer, description):
                 count(source, 'no_publicos_o_cancelados')
                 return
             city, _ = event_place(item)
-            if not city or (source.get('city') and city != source['city']):
+            fixed=source.get('city')
+            if not city or (fixed and city != fixed and (not CITY_PROVINCE.get(city) or CITY_PROVINCE[city]!=CITY_PROVINCE.get(fixed))):
                 count(source,'fuera_de_zona')
                 return
             item['description'] = description or item.get('description')
@@ -262,6 +264,7 @@ def meetup_detail(source, event, organizer, description):
                 count(source, 'descartados')
                 return
             record['listingUrl'] = source['url']
+            record.setdefault('registration',dict(url=url,source=url))
             if record['type'] == 'Conferencias':
                 record['type'] = 'Meetups'
             if organizer:

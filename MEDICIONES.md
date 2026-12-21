@@ -95,3 +95,11 @@ La auditoría HTTP leyó 120 de 120 fichas sin JavaScript y comprobó las págin
 La revisión editorial apartó ICE Barcelona, INTED y la sesión de Tuesday Artificial Intelligence Talks del 22 de diciembre mientras se comprueba su encaje. El catálogo local pasó de 120 a 117 eventos en 33 ciudades. Las 117 fichas se leen por HTTP sin JavaScript y 71 tienen marcado Event. Hay 56 fichas sin organizador, 81 sin datos de inscripción y 76 sin coordenadas de la sede en place.point. Todas identifican el origen.
 
 La actualización comprueba la agenda en un directorio temporal antes de sustituir el catálogo. Se bloquea si la auditoría detecta errores o si el número de eventos activos baja más de un 30 % frente al JSON publicado. El registro de revisiones conserva los motivos de las exclusiones. La verificación local no mide disponibilidad en producción.
+
+## Revisión del 21 de diciembre tras 3929e4b
+
+La publicación pasa de 117 a 108 fichas al limitar a tres las próximas sesiones de las series repetidas de Meetup y actualizar WordPress. Las demás sesiones de Meetup ya registradas se conservan en SQLite. El catálogo tiene 33 ciudades, 108 fichas legibles sin JavaScript y 62 con marcado Event. Faltan 55 organizadores, 52 inscripciones y 67 ubicaciones de sede. Los diez marcadores de WordPress se usan como referencia geográfica y no acreditan el portal exacto.
+
+Se probaron siete calendarios adicionales en Navarra, Cantabria, Murcia, Toledo, Mallorca y Cáceres. Todos respondieron con iCalendar válido y sin próximas convocatorias. Se retiraron cinco feeds científicos de la consulta periódica y se mantiene RedIRIS. La web ya no publica el directorio de organizaciones.
+
+En la demo de Vercel la agenda es una instantánea y el contacto abre la aplicación de correo. El sitio no almacena mensajes. Se comprobaron en WebKit y Chromium las entradas de Impacthon desde lista, marcador y tarjeta destacada. Solo la tarjeta activa la escena binaria.

@@ -8,7 +8,7 @@ function cancelIntro(){
   intro?.remove()
   intro=null
 }
-osixLink.addEventListener('click',event=>{
+osixLink?.addEventListener('click',event=>{
   if(event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
      !mark.naturalWidth||matchMedia('(prefers-reduced-motion: reduce)').matches)return
   event.preventDefault()
@@ -71,9 +71,9 @@ if(contact){
   }
 }
 if(matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches){
-  osixLink.addEventListener('pointerenter',async()=>{
+  osixLink?.addEventListener('pointerenter',async()=>{
     try{
-      const THREE=await import('https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js')
+      const THREE=await import('./vendor/three/three.module.min.js')
       const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true})
       renderer.setSize(272,160,false)
       renderer.domElement.setAttribute('aria-hidden','true')
@@ -108,12 +108,12 @@ if(matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matche
         renderer.render(scene,camera)
         frame=progress?requestAnimationFrame(draw):0
       }
-      osixLink.addEventListener('pointermove',event=>{
+      osixLink?.addEventListener('pointermove',event=>{
         const box=osixLink.getBoundingClientRect()
         x=((event.clientX-box.left)/box.width-.5)*1.6
         y=((event.clientY-box.top)/box.height-.5)*1.2
       })
-      osixLink.addEventListener('pointerenter',()=>{if(!frame)draw()})
+      osixLink?.addEventListener('pointerenter',()=>{if(!frame)draw()})
       draw()
     }catch{/* La marca plana y el enlace funcionan sin WebGL. */}
   },{once:true})

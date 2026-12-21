@@ -167,17 +167,19 @@ def schedule(c):
     return [dict(row) for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed') AND due<=?
         ORDER BY category='Hackathons' DESC,due LIMIT 90""",(now().isoformat(),))]
 
-def extract(e,html,url):
+def extract(e,html,url,*,official=False):
     gdg=descubrir.gdg_event(html,url)
     if gdg and e['url'].rstrip('/')==url.rstrip('/') and e.get('sourceId',gdg['sourceId'])==gdg['sourceId']:
         return descubrir.combine(e,gdg)
     def identity(text):
         return estilos.norm(re.sub(r'\b20\d\d\b','',str(text or '').split(' · ')[0]))
     matches=[]
+    candidates=[]
     for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>',html,re.I|re.S):
         try:items=list(descubrir.events(json.loads(raw)))
         except (ValueError,TypeError):continue
         for item in items:
+            candidates.append(item)
             if identity(e['name'])!=identity(item.get('name')):continue
             city,place=descubrir.event_place(item)
             known=e.get('city')
@@ -191,6 +193,13 @@ def extract(e,html,url):
                 a=b=None
             if a and (b.isoformat()<today() or not 0<=(b-a).days<=30):continue
             matches.append((item,city,place,status,a,b))
+    # En la página enlazada por dev.events solo se enriquecen datos de la misma sesión.
+    if official and not matches and len(candidates)==1 and not e.get('sharedPage') and e.get('start'):
+        item=candidates[0]
+        if (descubrir.event_place(item)[0]==e.get('city') and descubrir.iso_day(item.get('startDate'))==e['start']
+                and str(item.get('eventStatus','EventScheduled')).split('/')[-1]=='EventScheduled'):
+            fields=descubrir.fields(item,url)
+            return descubrir.combine(e,{k:v for k,v in fields.items() if k in ('organizer','registration','place','detailSource')})
     # Una sesión con fecha coincidente tiene prioridad en listados recurrentes.
     for item,city,place,status,a,b in sorted(matches,key=lambda m:str(m[4])!=e.get('start')):
         if a and e.get('start') and str(a)!=e['start']:
@@ -322,7 +331,7 @@ def check(row):
             if target:
                 try:
                     page,source=estilos.fetch(target)
-                    updated=extract(updated,page,source)
+                    updated=extract(updated,page,source,official=True)
                 except Exception as exc:
                     print('Fuente complementaria no disponible',e['id'],type(exc).__name__)
         updated=sponsor_section(dated_heading(updated,html,url),html,url)
@@ -438,9 +447,21 @@ def snapshot(c,geocode=False):
     schedule(c)
     events=[]
     inactive=[]
+    series={}
     for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed')
                       ORDER BY start IS NULL,start,id"""):
         item=json.loads(row['payload'])
+        item['name']=item['name'].replace('\u200b','').strip()
+        if row['state']=='confirmed' and re.fullmatch(r'https://www[.]meetup[.]com/[\w-]+/events/[\w-]+/?',item['url']):
+            item.setdefault('registration',dict(url=item['url'],source=item['url']))
+            # Meetup también publica series con un UID distinto por sesión.
+            key=(item['url'].split('/')[3],item['name'],item.get('city'),(item.get('place') or {}).get('venue'))
+            dates=series.setdefault(key,[])
+            day=date.fromisoformat(item['start'])
+            if dates and (day-dates[-1]).days not in (7,14,21,28,35):
+                dates.clear()
+            dates.append(day)
+            if len(dates)>3:continue
         if not item.get('origin') and item['url'].startswith('https://dev.events/'):
             item['origin']='dev.events'
         collection=inactive if row['state'] in ('cancelled','postponed') else events

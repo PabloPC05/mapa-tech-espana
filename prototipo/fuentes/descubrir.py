@@ -28,7 +28,7 @@ COMPUTING = (
     r'agentes? (?:de |con )?(?:ia|ai|inteligencia artificial)|ai agents?)\b|\bc\+\+(?!\w)'
 )
 COMPUTING_TITLE = re.compile(COMPUTING, re.I)
-COMPUTING_HOSTS = {
+COMPUTING_HOSTS = {'agenda.ciemat.es','indico.ifca.es','indico.cells.es','indico.ific.uv.es','indico.uniovi.es'} | {
     host(feed['url']) for feed in json.loads((ROOT/'fuentes/instituciones.json').read_text(encoding='utf-8'))
     if feed.get('computing_only')
 }

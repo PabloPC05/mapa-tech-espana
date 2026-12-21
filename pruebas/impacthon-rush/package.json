@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "scripts": { "test": "node juego.cjs" },
+  "devDependencies": { "playwright": "1.66.1" }
+}

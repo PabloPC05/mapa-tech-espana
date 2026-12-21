@@ -83,3 +83,12 @@ END:VCALENDAR
         self.assertEqual(event['place']['venue'],'Sede')
         with patch.object(conectores,'fetch',side_effect=[(ics,feed),page(eventStatus='EventCancelled')]):
             self.assertEqual(list(conectores.calendar(source)),[])
+
+    def test_marker_is_not_an_exact_venue(self):
+        for lon in (-3.72, 12.5):
+            row=dict(ROW,latitude=40.41,longitude=lon,title='WordPress\u200b')
+            with patch.object(wp.estilos,'fetch',side_effect=[listing(row),page()]):
+                item=next(wp.run())[3][0]
+                self.assertEqual(item['name'],'WordPress')
+                self.assertEqual('coordinateSource' in item,lon<0)
+                self.assertNotIn('point',item['place'])

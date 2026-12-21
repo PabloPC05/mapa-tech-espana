@@ -55,7 +55,7 @@ class Instituciones(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('icalendar'), 'requiere icalendar')
     def test_indico_sin_pais_y_fisica(self):
-        source = SOURCES['ciemat']
+        source = {'id': 'ciemat', 'kind': 'ical', 'url': 'https://agenda.ciemat.es/category/0/events.ics', 'country': 'ES', 'default_city': 'Madrid', 'internal_venues': ['E16/P0-14 - Aula Hedy Lamarr (Aulas)', 'Auditorio / Salón de actos. Margarita Salas (E01.S1.17) (CIEMAT, Madrid, Spain)'], 'computing_only': True}
         def events(name, room):
             payload = f"""BEGIN:VCALENDAR
 VERSION:2.0

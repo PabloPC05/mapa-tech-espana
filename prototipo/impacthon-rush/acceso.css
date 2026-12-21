@@ -1,0 +1,34 @@
+html:has(dialog.rush[open]){overflow:hidden}
+dialog.rush{
+  position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;
+  width:100%;height:100dvh;max-width:none;max-height:none;overflow:hidden;
+  color:#e9ffe0;background:radial-gradient(#083613 1px,transparent 1px) 0 0/16px 16px #050805
+}
+dialog.rush[open]{display:flex;flex-direction:column}
+dialog.rush iframe{display:block;width:100%;flex:1;min-height:0;border:0}
+dialog.rush .rush-back{
+  position:absolute;z-index:1;top:max(20px,env(safe-area-inset-top));left:max(20px,env(safe-area-inset-left));
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  min-height:44px;width:auto;padding:0 15px;margin:0;
+  background:#0b160c;color:#e9ffe0;border:1px solid #287b36;border-radius:0;
+  box-shadow:0 3px #105622;cursor:pointer;touch-action:manipulation;
+  font:700 14px/1 'Plus Jakarta Sans',sans-serif;
+  transition:background .16s,color .16s,border-color .16s
+}
+.rush-back svg{width:18px;height:18px;fill:currentColor;color:#56fe01;transition:transform .16s}
+dialog.rush .rush-back:focus-visible{outline:2px solid #e9ffe0;outline-offset:4px}
+@media(hover:hover){
+  dialog.rush .rush-back:hover{color:#050805;background:#56fe01;border-color:#56fe01}
+  .rush-back:hover svg{color:inherit;transform:translateX(-3px)}
+}
+dialog.rush .rush-back:active{transform:translateY(2px);box-shadow:none}
+/* Reservar sitio si el margen lateral del tablero no admite el botón. */
+@media(max-width:calc(72dvh + 456px)){
+  dialog.rush .rush-back{
+    position:static;align-self:flex-start;flex:none;
+    margin:max(8px,env(safe-area-inset-top)) 0 10px max(12px,env(safe-area-inset-left))
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  dialog.rush .rush-back,.rush-back svg{transition:none;transform:none}
+}

@@ -72,3 +72,7 @@ class EventSchema(TestCase):
         self.assertIn('2 de junio de 2027', label)
         self.assertNotIn('2 de junio', when(row))
         self.assertNotIn('offers', schema(row, self.url))
+
+    def test_soldout(self):
+        item=dict(self.base,registration=dict(url='https://example.org/tickets',status='soldout'))
+        self.assertEqual(schema(item,self.url)['offers']['availability'],'https://schema.org/SoldOut')

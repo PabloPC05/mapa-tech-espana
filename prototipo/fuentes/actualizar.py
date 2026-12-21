@@ -1,6 +1,6 @@
 """Orquesta las fuentes del prototipo. Todas las rutas de entrada usan el mismo bloqueo."""
 import argparse, os, subprocess
-import agenda_html, organizaciones, capitulos
+import agenda_html
 from contextlib import contextmanager,closing
 import fcntl
 import json
@@ -58,7 +58,7 @@ def ingest(c,report,source_id,kind,url,items,error=None,complete=False):
     observed=len(items)
     c.execute('SAVEPOINT batch')
     try:
-        empty_calendar=complete and kind in ('ical','tribe') and not error and not items
+        empty_calendar=complete and kind in ('ical','tribe','wordpress') and not error and not items
         if empty_calendar:
             previous=c.execute('SELECT last_count FROM sources WHERE source_id=?',(source_id,)).fetchone()
             empty_calendar=not previous or previous[0]<=5
@@ -86,7 +86,7 @@ def import_connector(c,report,sid,kind,url,items,error):
         error=None
     else:
         c.execute('DELETE FROM partial_runs WHERE source_id=?',(sid,))
-    complete=kind in ('ical','tribe') and not error and not partial
+    complete=kind in ('ical','tribe','wordpress') and not error and not partial
     success=ingest(c,report,sid,kind,url,items,error,complete)
     return success and not partial
 
@@ -112,14 +112,15 @@ def full(c,report):
     except Exception as exc:
         healthy=False
         ingest(c,report,'connectors','directory','',[],error_text(exc))
+    wp_ok=False
     try:
         import wordpress_es
         for batch in wordpress_es.run():
-            import_connector(c,report,*batch)
+            wp_ok=import_connector(c,report,*batch)
         report['conectores'].update(wordpress_es.stats)
     except Exception as exc:
         ingest(c,report,'wordpress-es','wordpress','',[],error_text(exc))
-    if ok and found and healthy:
+    if ok and found and healthy and wp_ok:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('full',?)",(tracker.now().isoformat(),))
     c.execute("INSERT OR REPLACE INTO jobs VALUES('attempt',?)",(tracker.now().isoformat(),))
     c.commit()
@@ -155,9 +156,6 @@ def update(c,mode):
             tracker.poll(c)
             if full_run:
                 full(c,report)
-                if (tracker.ROOT/'fuentes/canales.json').exists():
-                    try:report['capitulos']=len(capitulos.actualizar())
-                    except Exception as exc:report['alertas'].append('GDG directorio '+error_text(exc))
         feed=tracker.snapshot(c,geocode=full_run)
         c.commit()
         if feed:preflight(feed,tracker.ROOT)
@@ -189,12 +187,6 @@ def update(c,mode):
             agenda_html.generate(feed or tracker.read_feed(),root)
             c.execute("INSERT OR REPLACE INTO jobs VALUES('html',?)",(config,))
             c.commit()
-        if (root/'fuentes/canales.json').exists() and (feed or full_run or mode=='seed' or not (root/'organizaciones.json').is_file()):
-            try:
-                directory=organizaciones.generar(feed or tracker.read_feed(),root)
-                publicacion.atomic(root/'organizaciones.json',(json.dumps(directory,ensure_ascii=False,indent=2)+'\n').encode())
-                report['organizaciones']=len(directory['organizations'])
-            except Exception as exc:report['alertas'].append('Directorio '+error_text(exc))
         publicacion.manifest()
         if tracker.ROOT==marcas.ROOT and (feed or full_run):marcas.prune()
         if full_run and tracker.ROOT==estilos.ROOT:report['cachePodada']=estilos.prune_cache()
@@ -204,7 +196,7 @@ def update(c,mode):
     finally:
         if 'exploradas' not in report and REPORT.exists():
             previous=read_report()
-            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','capitulos','organizaciones'):
+            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales'):
                 if key in previous:report.setdefault(key,previous[key])
         report['revisiones']=tracker.REVIEWS
         report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
