@@ -34,8 +34,7 @@ nav button[aria-pressed=true],nav button:hover{border-color:#050505;color:#000}
 #list .result small{font-size:12px;line-height:1.42;font-weight:500;color:#444;margin-top:4px}
 #list .result .thumb{width:52px;height:52px;border-radius:6px}
 #list .result .thumb img{width:46px;height:46px}
-#list article .bookmark{width:40px;height:44px;display:grid;place-items:center;padding:0;border-radius:6px}
-#list .bookmark .icon{width:20px;height:20px}
+#list .bookmark .icon{display:block;flex:none;width:20px;height:20px;margin:0}
 #list .bookmark:hover{background:#dededc}
 .bookmark[aria-pressed=true] svg,#save[aria-pressed=true] svg{fill:currentColor}
 #list.empty button{display:block;width:auto;color:black;padding:9px 0;text-decoration:underline;font-size:13px}
@@ -96,7 +95,7 @@ main,.show-event main{height:calc(100dvh - 99px)}
 #reset{flex:none;padding:0 10px;font-size:12px;font-weight:700;color:#171717;background:#fff;border:0;border-radius:8px}
 #reset[hidden],.show-event .filter-row,.show-event #collapse{display:none}
 #directory .summary{padding:0 2px;color:#ddd;font-size:12px;font-weight:600}
-#list article{grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:6px;padding:5px 8px 5px 5px;min-height:77px}
+#list article{grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:3px;padding:5px 13px 5px 5px;min-height:77px}
 #list article .result{padding:8px;gap:11px;grid-template-columns:48px minmax(0,1fr);border-radius:8px}
 #list article .result .thumb{width:48px;height:48px}
 #list article .result .thumb img{width:41px;height:41px}
@@ -104,7 +103,7 @@ main,.show-event main{height:calc(100dvh - 99px)}
 #list article .result:focus-visible,#list article .bookmark:focus-visible,#collapse:focus-visible,#reset:focus-visible{
   outline:2px solid #222;outline-offset:-2px;box-shadow:none
 }
-#list article .bookmark{width:40px;height:40px;margin:0;background:#fff;color:#161616;border-radius:8px}
+#list article .bookmark{display:flex;align-items:center;justify-content:center;gap:0;width:40px;height:40px;padding:0;margin:0;background:transparent;color:#161616;border-radius:8px}
 #list article .bookmark:hover{background:#dededc;box-shadow:none}
 #list article .bookmark[aria-pressed=true]{background:#171717;color:#fff}
 #list article .bookmark[aria-pressed=true] svg{filter:none}
