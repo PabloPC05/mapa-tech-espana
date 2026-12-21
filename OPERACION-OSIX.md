@@ -9,3 +9,9 @@ Este documento describe cómo mantener el catálogo si OSIX decide alojarlo. No 
 5. Tras 48 horas, comparar la última ejecución correcta, los errores repetidos, las lecturas parciales y el recuento por origen. Una fuente vacía puede carecer de próximas citas. Verificarlo antes de retirar datos.
 
 Las alertas son incidencias del rastreo, por ejemplo tres lecturas incompletas consecutivas. Se pueden consultar localmente en el informe. Para avisar a alguien habría que definir expresamente `OSIX_ALERT_HOOK` con la ruta de un ejecutable del equipo que reciba la lista JSON por entrada estándar. Dejar la variable sin definir para trabajar sin avisos externos.
+
+## Formulario de la portada local
+
+El servidor de desarrollo recibe JSON en `POST /api/contacto`. El único destino es `action@osix.tech`. La respuesta 204 significa que el servidor SMTP aceptó el mensaje. Sin configuración devuelve 503 y conserva los datos en el formulario del navegador.
+
+Para habilitarlo, definir en el entorno del proceso de `servidor.py` las variables `OSIX_SMTP_HOST`, `OSIX_SMTP_FROM` (remitente autorizado por el proveedor), `OSIX_SMTP_PORT` (465 usa TLS directo, 587 usa STARTTLS) y, si el servidor requiere autenticación, `OSIX_SMTP_USER` y `OSIX_SMTP_PASSWORD`. Reiniciar el proceso después del cambio. Mantener las credenciales fuera del repositorio y de la carpeta pública. El servidor local acepta solicitudes desde su propio puerto en localhost o 127.0.0.1.

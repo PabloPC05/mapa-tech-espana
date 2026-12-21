@@ -228,5 +228,4 @@ html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
   .show-event #regions{top:14px}
   .show-event #regions #fit{top:113px}
 }
-@media(max-width:900px){header .tools a[href="organizaciones.html"]{display:none}}
 @media(max-width:420px){header .brand span{display:none}}

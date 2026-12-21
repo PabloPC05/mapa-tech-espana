@@ -190,6 +190,8 @@
     "end": "2027-01-19",
     "id": "fpup2027valladolid",
     "name": "Hackathon FP UP · IV edición",
+    "organizer": "Fundación Empresa Familiar CyL · CaixaBank Dualiza",
+    "organizerSource": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
     "origin": "caixabankdualiza.es",
     "place": {
       "venue": "Madison Arena Valladolid"
@@ -310,7 +312,8 @@
     "start": "2027-01-29",
     "startAt": "2027-01-29T17:00:00+01:00",
     "type": "Hackathons",
-    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-aragon-sede-de-teruel"
+    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-aragon-sede-de-teruel",
+    "watchUrl": "https://aydinteractivo.unizar.es/GGJ27.php"
   },
   "ggj2742barcelonafundaciontelefonica": {
     "city": "Barcelona",
@@ -321,6 +324,8 @@
     "end": "2027-01-31",
     "id": "ggj2742barcelonafundaciontelefonica",
     "name": "Global Game Jam · 42 Barcelona",
+    "organizer": "Fundación Telefónica",
+    "organizerSource": "https://www.eventbrite.es/e/global-game-jam-2027-42-barcelona-tickets-2006916658751",
     "origin": "globalgamejam.org",
     "place": {
       "address": "C/ Albert Einstein, 11",
@@ -333,7 +338,8 @@
     "start": "2027-01-29",
     "type": "Hackathons",
     "url": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica",
-    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica"
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica",
+    "watchUrl": "https://www.eventbrite.es/e/global-game-jam-2027-42-barcelona-tickets-2006916658751"
   },
   "ggj27gamejamalicante": {
     "city": "San Vicente del Raspeig",
@@ -344,6 +350,8 @@
     "end": "2027-01-31",
     "id": "ggj27gamejamalicante",
     "name": "GameJam Alicante",
+    "organizer": "MultitecUA",
+    "organizerSource": "https://multitecua.com/",
     "origin": "globalgamejam.org",
     "place": {
       "venue": "Universidad de Alicante · Edificio Parque Científico, planta 2"
@@ -355,7 +363,8 @@
     "start": "2027-01-29",
     "type": "Hackathons",
     "url": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante",
-    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante"
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante",
+    "watchUrl": "https://gamejam.multitecua.com/"
   },
   "ggj27machanguitojam2027grancanaria": {
     "art": "https://www.acadevi.es/wp-content/uploads/2026/11/machanguito-jam-logo-2027-color-1280x296.png",
@@ -367,6 +376,8 @@
     "end": "2027-01-31",
     "id": "ggj27machanguitojam2027grancanaria",
     "name": "Machanguito Jam · Gran Canaria",
+    "organizer": "ACADEVI",
+    "organizerSource": "https://www.acadevi.es/global-game-jam/",
     "origin": "acadevi.es",
     "place": {
       "geo": "https://www.openstreetmap.org/way/37350430",
@@ -395,6 +406,8 @@
     "end": "2027-01-31",
     "id": "ggj27machanguitojam2027tenerife",
     "name": "Machanguito Jam · Tenerife",
+    "organizer": "ACADEVI",
+    "organizerSource": "https://www.acadevi.es/global-game-jam/",
     "origin": "acadevi.es",
     "place": {
       "venue": "Sala Multipropósito de IACtec · Las Mantecas"
@@ -418,6 +431,8 @@
     "end": "2027-01-31",
     "id": "ggj27malagajamweekendxxi",
     "name": "MálagaJam Weekend XXI",
+    "organizer": "MálagaJam",
+    "organizerSource": "https://malagajam.com/",
     "origin": "malagajam.com",
     "place": {
       "venue": "Polo Nacional de Contenidos Digitales"
@@ -452,7 +467,8 @@
     "start": "2027-01-29",
     "type": "Hackathons",
     "url": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid",
-    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid"
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid",
+    "watchUrl": "https://saraoia.com/evento/2027-01-29-ggj27-neapolis-emaid"
   },
   "grokbuild2027alicante": {
     "city": "Alicante",
@@ -490,6 +506,8 @@
       "Helmcode"
     ],
     "name": "HackAsturIAs",
+    "organizer": "Escuela de Ingeniería Informática de la Universidad de Oviedo",
+    "organizerSource": "https://hackasturias.com/",
     "origin": "hackasturias.com",
     "place": {
       "geo": "https://www.openstreetmap.org/way/10964463",
@@ -538,6 +556,8 @@
     "expected": null,
     "id": "hackudc2027acoruna",
     "name": "HackUDC",
+    "organizer": "GPUL",
+    "organizerSource": "https://hackudc.com/",
     "origin": "hackudc.com",
     "place": {
       "geo": "https://www.openstreetmap.org/way/17539083",
@@ -575,6 +595,8 @@
     "expected": "Próxima edición sin anunciar",
     "id": "hackupc",
     "name": "HackUPC",
+    "organizer": "Hackers@UPC",
+    "organizerSource": "https://hackupc.com/",
     "origin": "hackupc.com",
     "previousEdition": {
       "guide": "https://guides.hackupc.com/guide/hacker/",
@@ -724,6 +746,45 @@
     "url": "https://humanai.solstic.io/",
     "venueSource": "https://humanai.solstic.io/bases-legales"
   },
+  "impacthon2027": {
+    "city": "Santiago de Compostela",
+    "coords": [
+      -8.54569,
+      42.88052
+    ],
+    "end": null,
+    "expected": "Abril de 2027 · Día por confirmar",
+    "id": "impacthon2027",
+    "name": "Impacthon USC 2027",
+    "organizer": "OSIX Tech",
+    "organizerSource": "https://impacthon.osix.tech/",
+    "organizerUrl": "https://osix.tech/",
+    "origin": "impacthon.osix.tech",
+    "osixAction": true,
+    "partnerOrigin": "editorial",
+    "place": {
+      "address": "Rúa de Lope Gómez de Marzoa",
+      "point": [
+        -8.56041,
+        42.87304
+      ],
+      "postalCode": "15782",
+      "source": "https://impacthon.osix.tech/",
+      "venue": "ETSE · Universidade de Santiago de Compostela"
+    },
+    "registration": {
+      "source": "https://impacthon.osix.tech/",
+      "status": "preregistration",
+      "url": "https://impacthon.osix.tech/preinscripcion"
+    },
+    "specialPartners": [
+      "Lovable"
+    ],
+    "start": null,
+    "type": "Hackathons",
+    "url": "https://impacthon.osix.tech/",
+    "venueSource": "https://mapagalicia.es/es/lugar/escola-tecnica-superior-de-enxenaria"
+  },
   "morethanahack2027barcelona": {
     "city": "Barcelona",
     "coords": [
@@ -819,7 +880,11 @@
     "expected": "Del 1 al 4 de septiembre de 2027 · Galicia",
     "id": "vixia2027",
     "name": "Vixía",
+    "organizer": "OSIX Tech",
+    "organizerSource": "https://vixia.osix.tech/",
+    "organizerUrl": "https://osix.tech/",
     "origin": "vixia.osix.tech",
+    "osixAction": true,
     "region": "Galicia",
     "sponsorSource": "https://vixia.osix.tech/",
     "sponsors": [],

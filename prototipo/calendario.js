@@ -10,6 +10,8 @@ function createCalendar(params){
   const iso=d=>new Date(d).toISOString().slice(0,10)
   const start=key=>Date.parse(key+'-01T00:00:00Z')
   const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
+  const currentMonth=()=>today().slice(0,7)
+  const allowedMonth=key=>key>=currentMonth()?key:currentMonth()
   const shift=n=>{
     const d=new Date(start(month))
     d.setUTCMonth(d.getUTCMonth()+n)
@@ -23,6 +25,7 @@ function createCalendar(params){
   let active=params.get('vista')==='calendario',loaded=false
   let month=params.get('mes')||'',day=params.get('dia')||''
   if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(month))month=today().slice(0,7)
+  month=allowedMonth(month)
   if(day!=='pendientes'&&(!day.startsWith(month+'-')||!Number.isFinite(Date.parse(day))||iso(day)!==day))day=''
   for(const type of params.getAll('tipo'))if(categories.includes(type))kinds.add(type)
   el('query').value=params.get('q')||''
@@ -42,12 +45,13 @@ function createCalendar(params){
   function write(id){
     if(!loaded||!location.protocol.startsWith('http'))return
     const url=new URLSearchParams()
+    if(tab!=='events')url.set('tab',tab)
     if(active)url.set('vista','calendario')
     if(active||month!==today().slice(0,7))url.set('mes',month)
     for(const key of fields)if(el(key).value)url.set(key,el(key).value)
     for(const type of kinds)url.append('tipo',type)
     if(el('query').value)url.set('q',el('query').value)
-    if(day)url.set('dia',day)
+    if(day&&active)url.set('dia',day)
     if(id)url.set('evento',id)
     const target=location.pathname+(url.size?'?'+url:'')+(id?'#'+id:'')
     if(target!==location.pathname+location.search+location.hash)history.replaceState(null,'',target)
@@ -57,7 +61,12 @@ function createCalendar(params){
     el('zone').setAttribute('aria-expanded',open)
   }
   function switchView(show){
+    if(!show){
+      day=''
+      panel(false)
+    }
     active=show
+    el('zone').hidden=!active
     document.body.classList.toggle('calendar-mode',active)
     el('mapView').setAttribute('aria-pressed',!active)
     el('calView').setAttribute('aria-pressed',active)
@@ -66,14 +75,18 @@ function createCalendar(params){
     document.title=(active?'Calendario':'Mapa')+' de eventos tecnológicos en España · OSIX Action'
   }
   switchView(active)
-  el('mapView').onclick=()=>{switchView(false);refresh()}
+  function dismiss(){
+    if(showing)closeEvent(false)
+  }
+  el('mapView').onclick=()=>{dismiss();switchView(false);map?.resize();refresh()}
   el('calView').onclick=()=>{
+    dismiss()
     if(active)return
     area=map&&map.getZoom()>map.getMinZoom()+.01?map.getBounds():null
     switchView(true)
     refresh()
   }
-  el('areaOnly').onclick=()=>{area=null;refresh()}
+  el('areaOnly').onclick=()=>{dismiss();area=null;refresh()}
   el('zone').onclick=()=>panel(el('geo').hidden)
   el('done').onclick=()=>panel(false)
   document.addEventListener('click',e=>{if(!e.target.closest('#zone,#geo'))panel(false)})
@@ -83,16 +96,18 @@ function createCalendar(params){
     fields.forEach(k=>el(k).value='')
     options()
   }
-  el('allSpain').onclick=()=>{clearGeo();panel(false);refresh()}
+  el('allSpain').onclick=()=>{dismiss();clearGeo();panel(false);refresh()}
   fields.forEach((key,i)=>el(key).onchange=()=>{
+    dismiss()
     area=null
     fields.slice(i+1).forEach(k=>el(k).value='')
     options(i+1)
     refresh()
   })
   function showMonth(key){
+    dismiss()
     day=''
-    month=key
+    month=allowedMonth(key)
     refresh()
   }
   function choose(date){
@@ -111,10 +126,12 @@ function createCalendar(params){
     button.onclick=()=>selectKind(type)
     el('legend').append(button)
   }
-  const overlaps=(e,d)=>e.start&&e.start<=d&&(e.end||e.start)>=d
+  const overlaps=(e,d)=>e.start?e.start<=d&&(e.end||e.start)>=d:e.expectedStart<=d&&e.expectedEnd>=d
   const rows=list=>list.filter(e=>day==='pendientes'?!e.start:day?overlaps(e,day):
-    e.start&&e.start<shift(1)+'-01'&&(e.end||e.start)>=month+'-01')
+    !e.start?e.expectedMonth===month:e.start<shift(1)+'-01'&&(e.end||e.start)>=month+'-01')
   function draw(list){
+    if(month<currentMonth()){month=currentMonth();day=''}
+    el('prev').disabled=month===currentMonth()
     if(!showing)write()
     const zone=fields.map(k=>el(k).value).filter(Boolean).pop()
     el('zone').lastElementChild.textContent=zone||'Zona'
@@ -132,7 +149,16 @@ function createCalendar(params){
     const offset=(new Date(first).getUTCDay()+6)%7
     const count=7*Math.ceil(((start(shift(1))-first)/ms+offset)/7)
     const current=today()
-    let any=false
+    const pendingMonth=list.filter(e=>!e.start&&e.expectedMonth===month)
+    const notices=el('monthPending')
+    notices.replaceChildren()
+    notices.hidden=!pendingMonth.length
+    for(const event of pendingMonth){
+      const button=make('button','',event.name+' · '+event.expected+' ↗')
+      button.onclick=e=>openEvent(e,event)
+      notices.append(button)
+    }
+    let any=!!pendingMonth.length
     for(let n=0;n<count;n++){
       const date=iso(first+(n-offset)*ms)
       if(!date.startsWith(month)){grid.append(make('div','out',''));continue}
@@ -146,9 +172,9 @@ function createCalendar(params){
       if(date===current)number.setAttribute('aria-current','date')
       box.append(number)
       for(const event of events.slice(0,2)){
-        const button=make('button','entry',event.name)
+        const button=make('button',event.start?'entry':'entry tentative',event.name)
         button.dataset.type=event.type
-        button.title=event.name+' · '+event.city
+        button.title=event.name+' · '+event.city+(event.start?'':' · Fecha prevista')
         button.onclick=e=>{e.stopPropagation();openEvent(e,event)}
         box.append(button)
       }
@@ -167,19 +193,21 @@ function createCalendar(params){
       el('jump').onclick=()=>showMonth(next.slice(0,7))
     }
   }
+  setInterval(()=>{if(active&&month<currentMonth())showMonth(currentMonth())},60000)
   return {draw,write,rows,
-    matches:e=>matches(e)&&(active?(!area||e.xy&&area.contains(e.xy)):(!day||rows([e]).length>0)),
+    matches:e=>!active||matches(e)&&(!area||e.xy&&area.contains(e.xy)),
     forEvent(e){
       if(!active){
         area=null
-        day=overlaps(e,day)?day:e.start
-        month=day.slice(0,7)
+        day=overlaps(e,day)?day:e.start||e.expectedStart||''
+        month=allowedMonth(day.slice(0,7)||e.expectedMonth)
+        if(day&&!day.startsWith(month))day=''
       }
       switchView(!active)
     },
     load(){options();loaded=true},
     get day(){return day},get active(){return active},
-    filtered:()=>fields.some(k=>el(k).value)||day||active&&area,
+    filtered:()=>active&&(fields.some(k=>el(k).value)||day||area),
     label:()=>day==='pendientes'?'Fecha por confirmar':day?format(day,{day:'numeric',month:'long'}):'',
     clearDay:()=>showMonth(month),reset(){clearGeo();day=''}}
 }

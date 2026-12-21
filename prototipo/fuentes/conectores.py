@@ -41,6 +41,9 @@ def normalize(source, title, description, url, start, end, location, organizer=N
     if not url or not start or not title:
         count(source, 'incompletos')
         return
+    if source.get('computing_only') and not descubrir.COMPUTING_TITLE.search(title):
+        count(source, 'sin_tema_informatico_en_titulo')
+        return
     if EXCLUDE.search(title) or not descubrir.relevant(title, description):
         count(source, 'fuera_de_tema')
         return
@@ -138,11 +141,26 @@ def province_codes():
             if city:
                 towns[city] = ine[:2]
     provinces.update(alicante='03', castellon='12', alava='01', vizcaya='48', guipuzcoa='20',
-                     gerona='17', lerida='25', orense='32', baleares='07', lacoruna='15')
+                     gerona='17', lerida='25', orense='32', baleares='07', islasbaleares='07', lacoruna='15', coruna='15')
     return provinces, towns
 
 
 PROVINCES, CITY_PROVINCE = province_codes()
+# Códigos provinciales del INE. Un sufijo autonómico valida la dirección,
+# pero por sí solo no permite elegir una ciudad.
+REGIONS = {
+    norm(name): set(codes.split())
+    for names, codes in [
+        ('Andalucía', '04 11 14 18 21 23 29 41'), ('Aragón', '22 44 50'),
+        ('Principado de Asturias', '33'), ('Canarias', '35 38'),
+        ('Castilla-La Mancha', '02 13 16 19 45'), ('Castilla y León', '05 09 24 34 37 40 42 47 49'),
+        ('Cataluña|Catalunya|Catalonia', '08 17 25 43'),
+        ('Comunidad Valenciana|Comunitat Valenciana', '03 12 46'),
+        ('Extremadura', '06 10'), ('Galicia', '15 27 32 36'),
+        ('Comunidad de Madrid|Community of Madrid', '28'), ('Región de Murcia', '30'),
+        ('Comunidad Foral de Navarra', '31'), ('País Vasco|Euskadi|Basque Country', '01 20 48'),
+    ] for name in names.split('|')
+}
 SPAIN = re.compile(r'(?:^|[,;·(]\s*|\s+(?=Spain|España|Espanya))(?:España|Espanya|Spain|ES|ESP)\s*\)?$', re.I)
 POSTCODE = re.compile(r'\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b')
 STREET = re.compile(r'^(?:c/|c\.|calle\b|carrer\b|av\.|avenida\b|avinguda\b|plaza\b|plaça\b|rúa\b|paseo\b)', re.I)
@@ -158,11 +176,15 @@ def local_city(street, fixed=None):
         codes.add(province)
     # La última parte de una dirección internacional puede ser un país o
     # estado extranjero. No asignar una ciudad por coincidencia del topónimo.
+    region = None
     for i, part in enumerate(parts):
         if STREET.match(part):
             continue
         label = POSTCODE.sub('', part).strip()
         key = norm(re.sub(r'^provincia (?:de |del )?', '', label, flags=re.I))
+        if key in REGIONS:
+            region = REGIONS[key]
+            continue
         city = CITY_KEYS.get(key)
         if key in PROVINCES:
             codes.add(PROVINCES[key])
@@ -171,18 +193,81 @@ def local_city(street, fixed=None):
                 codes.add(CITY_PROVINCE[city])
         elif key not in PROVINCES and label:
             if len(parts) > 1 and i == len(parts)-1 and not SPAIN.search(street):
-                if not re.search(r'\d|\b(?:sala|aula|piso|planta|local|bajo|campus)\b', label, re.I):
+                if not re.search(r'\d|\b(?:sala|aula|auditorio|salón|saló|auditori|piso|planta|local|bajo|campus)\b', label, re.I):
                     return None
             # Homónimos sin coma, como «Toledo OH» o «Córdoba Argentina».
             if re.search(r'\s(?:OH|Ohio|USA|United States|Argentina|Colombia|México|Perú|Venezuela)$', label, re.I):
                 return None
-    if len(codes) > 1:
+    if len(codes) > 1 or (region and not codes.issubset(region)):
         return None
     address = dict(streetAddress=street, addressCountry='ES')
     city, _ = event_place({'location': {'address': address}})
     if city and codes and CITY_PROVINCE.get(city) not in codes:
         return None
-    return city or fixed
+    city = city or fixed
+    if region and CITY_PROVINCE.get(city) not in region:
+        return None
+    return city
+
+
+def calendar_city(source, street):
+    """La sede interna se acredita mediante una coincidencia completa de LOCATION."""
+    city = local_city(street, source.get('city'))
+    if city or source.get('country') != 'ES' or not street:
+        return city
+    # Los calendarios nacionales pueden incluir actos itinerantes o extranjeros.
+    # No extender la sede del centro a direcciones sin acreditar.
+    sites = source.get('internal_venues', [])
+    if norm(street) in {norm(site) for site in sites}:
+        return CITY_KEYS.get(norm(source.get('default_city', '')))
+    return None
+
+
+def meetup_detail(source, event, organizer, description):
+    """Meetup omite LOCATION del iCal. Confirmar la edición en la ficha pública."""
+    url = str(event.get('URL') or '')
+    route = re.fullmatch(r'https://www\.meetup\.com/([\w-]+)/events/([\w-]+)/?', url)
+    if not route or source['url'] != f'https://www.meetup.com/{route[1]}/events/ical/':
+        count(source, 'url_descartada')
+        return
+    day = event.decoded('DTSTART').isoformat()[:10]
+    if day < descubrir.today().isoformat():
+        count(source, 'fecha_descartada')
+        return
+    html, final = fetch(url)
+    count(source,'fichas_meetup')
+    if final.rstrip('/') != url.rstrip('/'):
+        count(source,'url_descartada')
+        return
+    for raw in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',html,re.I|re.S):
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        for item in descubrir.events(data):
+            if (str(item.get('url') or '').rstrip('/') != url.rstrip('/')
+                    or descubrir.iso_day(item.get('startDate')) != day):
+                continue
+            if ('OnlineEventAttendanceMode' in str(item.get('eventAttendanceMode'))
+                    or EXCLUDE.search(str(item.get('name') or ''))):
+                count(source, 'no_publicos_o_cancelados')
+                return
+            city, _ = event_place(item)
+            if not city or (source.get('city') and city != source['city']):
+                count(source,'fuera_de_zona')
+                return
+            item['description'] = description or item.get('description')
+            record = descubrir.parse(item, url)
+            if not record:
+                count(source, 'descartados')
+                return
+            record['listingUrl'] = source['url']
+            if record['type'] == 'Conferencias':
+                record['type'] = 'Meetups'
+            if organizer:
+                record['organizer'] = organizer
+            return record
+    count(source, 'sin_confirmar')
 
 
 def calendar(source, fallback=None):
@@ -191,6 +276,8 @@ def calendar(source, fallback=None):
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return
+    name = data.get('X-WR-CALNAME')
+    organizer = clean(name[0] if isinstance(name,list) and name else name)
     for event in occurrences(data, source):
         if (str(event.get('CLASS', 'PUBLIC')).upper() != 'PUBLIC'
                 or str(event.get('STATUS', 'CONFIRMED')).upper() != 'CONFIRMED'
@@ -203,6 +290,14 @@ def calendar(source, fallback=None):
         if REMOTE.search(street) or REMOTE.search(title):
             count(source, 'virtuales')
             continue
+        if not street and host(source['url']) == 'www.meetup.com':
+            try:
+                record = meetup_detail(source,event,organizer,description)
+                if record:
+                    yield record
+            except NETWORK_ERRORS + (KeyError, TypeError, AttributeError) as exc:
+                partial(source, f'Ficha Meetup: {exc}')
+            continue
         if not street and not (source.get('city') and re.search(
                 r'\b(?:presencial|in.person|on.site)\b', title+' '+description[:240], re.I)):
             count(source, 'sin_sede')
@@ -214,10 +309,10 @@ def calendar(source, fallback=None):
         # El nombre abreviado en la tarjeta de CNCF solo sirve para elegir
         # qué calendario consultar. La publicación exige país explícito.
         if not (source.get('_card_es') or SPAIN.search(street)):
-            if source.get('kind') == 'ocgroups' or not source.get('city'):
+            if source.get('kind') == 'ocgroups' or not (source.get('city') or source.get('country') == 'ES'):
                 count(source, 'sin_pais_es')
                 continue
-        city = local_city(street, source.get('city'))
+        city = calendar_city(source, street)
         if not city:
             count(source, 'fuera_de_zona')
             continue
@@ -225,7 +320,6 @@ def calendar(source, fallback=None):
         if isinstance(start, dt.datetime) and start.tzinfo:
             zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
-        organizer = clean(data.get('X-WR-CALNAME'))
         yield normalize(source, title, description, event.get('URL') or fallback,
                         start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
 

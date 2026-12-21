@@ -78,6 +78,18 @@ def ingest(c,report,source_id,kind,url,items,error=None,complete=False):
     print(source_id,observed,error or 'OK',flush=True)
     return error is None
 
+def import_connector(c,report,sid,kind,url,items,error):
+    partial=bool(error and error.startswith('Parcial:'))
+    if partial:
+        report.setdefault('parciales',{})[sid]=error
+        c.execute('INSERT INTO partial_runs VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET runs=runs+1',(sid,))
+        error=None
+    else:
+        c.execute('DELETE FROM partial_runs WHERE source_id=?',(sid,))
+    complete=kind in ('ical','tribe') and not error and not partial
+    success=ingest(c,report,sid,kind,url,items,error,complete)
+    return success and not partial
+
 def full(c,report):
     # Cada catálogo publica incluso si los demás están caídos.
     try:items=dev_events()
@@ -86,21 +98,28 @@ def full(c,report):
     try:items=descubrir.run(report)
     except Exception as exc:found=ingest(c,report,'discovery','web','',[],error_text(exc))
     else:found=ingest(c,report,'discovery','web','',items)
+    healthy=False
+    report['conectores']={}
     try:
         import conectores
         past=[row[0] for row in c.execute("SELECT json_extract(payload,'$.url') FROM events WHERE state='past'")]
-        for sid,kind,url,items,error in conectores.run(past_urls=past):
-            if error and error.startswith('Parcial:'):
-                report.setdefault('parciales',{})[sid]=error
-                c.execute('INSERT INTO partial_runs VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET runs=runs+1',(sid,))
-                error=None
-            else:c.execute('DELETE FROM partial_runs WHERE source_id=?',(sid,))
-            complete=kind in ('ical','tribe') and not error and sid not in report.get('parciales',{})
-            ingest(c,report,sid,kind,url,items,error,complete)
-        report['conectores']=conectores.stats
+        for batch in conectores.run(past_urls=past):
+            if import_connector(c,report,*batch):healthy=True
+        report['conectores'].update(conectores.stats)
+        if not healthy:raise ValueError('Ningún conector completó la lectura')
+        if c.execute("SELECT 1 FROM sources WHERE source_id='connectors'").fetchone():
+            tracker.record_source(c,'connectors','directory','',len(conectores.stats))
     except Exception as exc:
+        healthy=False
         ingest(c,report,'connectors','directory','',[],error_text(exc))
-    if ok and found:
+    try:
+        import wordpress_es
+        for batch in wordpress_es.run():
+            import_connector(c,report,*batch)
+        report['conectores'].update(wordpress_es.stats)
+    except Exception as exc:
+        ingest(c,report,'wordpress-es','wordpress','',[],error_text(exc))
+    if ok and found and healthy:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('full',?)",(tracker.now().isoformat(),))
     c.execute("INSERT OR REPLACE INTO jobs VALUES('attempt',?)",(tracker.now().isoformat(),))
     c.commit()
@@ -110,6 +129,21 @@ def read_report():
         data=json.loads(REPORT.read_text())
         return data if isinstance(data,dict) else {}
     except (OSError,ValueError):return {}
+
+def preflight(feed,root):
+    import auditar, tempfile
+    from pathlib import Path
+    if (root/'agenda.json').exists():
+        old=json.loads((root/'agenda.json').read_text())
+        if len(feed['events'])*10 < len(old['events'])*7:
+            raise ValueError('Publicación bloqueada por caída superior al 30 % del catálogo')
+    with tempfile.TemporaryDirectory() as tmp:
+        stage=Path(tmp)
+        (stage/'index.html').write_bytes((root/'index.html').read_bytes())
+        (stage/'agenda.json').write_text(json.dumps(feed))
+        agenda_html.generate(feed,stage)
+        errors=auditar.audit(root=stage)['errores']
+        if errors:raise ValueError('Auditoría de agenda fallida. '+str(errors[0]))
 
 def update(c,mode):
     report={'fecha':tracker.today(),'alertas':[]}
@@ -126,6 +160,7 @@ def update(c,mode):
                     except Exception as exc:report['alertas'].append('GDG directorio '+error_text(exc))
         feed=tracker.snapshot(c,geocode=full_run)
         c.commit()
+        if feed:preflight(feed,tracker.ROOT)
         staged={}
         def visuals(rows):
             return {r['id']:(r['url'],r['name'],r.get('start'),r.get('art')) for r in rows}

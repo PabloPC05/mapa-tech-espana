@@ -91,7 +91,7 @@ def request(url,binary=False,*,clean=False):
     tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
     raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
-        '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT,
+        '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
         *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
         '--',url],timeout=12)
     text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
@@ -220,7 +220,7 @@ def norm(s):
     return ''.join(c for c in unicodedata.normalize('NFKD',s.lower()) if c.isalnum())
 
 def theme(event):
-    ref=event['url']
+    ref=event.get('watchUrl') or event['url']
     try:
         if 'eventbrite.' in host(ref):return None
         target=Page(fetch(ref)[0]).link if host(ref)=='dev.events' else ref

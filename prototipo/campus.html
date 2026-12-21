@@ -1,10 +1,13 @@
 <!doctype html>
 <html lang="es">
 <meta charset="utf-8">
+<script>
+  if (window.self !== window.top) document.documentElement.classList.add('embedded')
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="favicon.png" sizes="96x96"><link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>Mapa de eventos tecnológicos en España · OSIX Action</title>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:14px 'Plus Jakarta Sans',Arial,sans-serif}
@@ -38,7 +41,6 @@ output{top:12px;border:1px solid}
 #credit{bottom:4px;font-size:11px}
 @media(max-width:800px){main{display:flex;flex-direction:column;height:auto}section{order:-1;height:60dvh}nav{width:100%}header{padding:8px}nav>*{font-size:12px;padding:8px}.pin svg{width:35px;height:35px}.pin b{font-size:9px}aside{padding:16px}}
 @media(prefers-reduced-motion:reduce){.pin svg{transition:none}}
-
 .dark{background:#282828}
 .dark output,.dark #credit,.dark .maplibregl-ctrl-scale{background:#111;color:white;border-color:#aaa}
 .dark #credit a{color:white}
@@ -56,13 +58,25 @@ output{top:12px;border:1px solid}
 @media(max-width:800px){.pin svg{width:34px;height:34px}.pin b{font-size:12px;padding:3px 5px}#credit{max-width:100%;left:0;font-size:10px}output{font-size:10px}.dark .maplibregl-ctrl-scale{margin-bottom:44px}}
 </style><link rel="stylesheet" href="evento.css">
 <link rel="stylesheet" href="directorio.css">
-<link rel="stylesheet" href="espana.css"><link rel="stylesheet" href="ajustes.css"><link rel="stylesheet" href="action.css"><link rel="stylesheet" href="calendario.css"><header>
-<a class="brand" href="campus.html" aria-label="OSIX Action · Inicio"><img src="osix.png" alt="OSIX"><span>Action</span></a>
-<nav aria-label="Directorio">
+<link rel="stylesheet" href="espana.css"><link rel="stylesheet" href="ajustes.css"><link rel="stylesheet" href="action.css"><link rel="stylesheet" href="calendario.css">
+<link rel="stylesheet" href="integracion.css">
+<link rel="stylesheet" href="propios.css">
+<link rel="stylesheet" href="sitio.css"><script defer src="sitio.js"></script>
+<div class="sitebar masthead">
+    <a href="./" class="site-id"><img src="propios/action.svg" alt="OSIX Action"></a>
+    <button class="menu-key" aria-controls="site-links" aria-expanded="false" hidden>Menú ☰</button>
+    <div role="navigation" aria-label="Principal" id="site-links">
+      <a href="./#propios">Nuestros hackathons</a>
+      <a href="./#eventos">Explorar eventos</a>
+      <a href="historia.html">Nuestra historia</a>
+      <a href="./#contacto">Contacto</a>
+      <a class="subscribe" href="./?newsletter=1#eventos">Newsletter ↗</a>
+    </div>
+  </div>
+<button id="mail" hidden>Newsletter</button>
+<header><nav aria-label="Directorio">
 <button data-tab="events">Eventos</button><button data-tab="news">Novedades</button><button data-tab="saved">Favoritos <span id="nSaved">0</span></button>
-</nav>
-<div class="tools"><a href="organizaciones.html">Tu zona</a><button id="mail">Newsletter</button></div>
-</header>
+</nav></header>
 <main>
 <div id="searchbar">
 <div id="modes">
@@ -78,8 +92,8 @@ output{top:12px;border:1px solid}
 <div><button id="allSpain">Toda España</button><button id="done">Aplicar</button></div>
 </div>
 </div>
-<div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Busca un evento, tema o lugar" aria-label="Buscar eventos"><button id="collapse" type="button" aria-expanded="true" aria-controls="list" aria-label="Plegar resultados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
-<div class="filter-row"><div id="filters" role="group" aria-label="Tipo de evento"></div><button id="reset" type="button" hidden>Limpiar</button></div>
+<div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Busca un evento, tema o lugar" aria-label="Buscar eventos"><button id="collapse" type="button" aria-expanded="true" aria-controls="modes filterRow directory" aria-label="Contraer búsqueda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="filter-row" id="filterRow"><div id="filters" role="group" aria-label="Tipo de evento"></div><button id="reset" type="button" hidden>Limpiar</button></div>
 </div>
 <aside id="directory">
 <div class="summary"><span id="count" role="status"></span><button id="clearVenue" hidden>Ver zona</button></div>
@@ -88,14 +102,15 @@ output{top:12px;border:1px solid}
 <aside id="ticket" hidden aria-labelledby="title"></aside>
 <div id="regions" aria-label="Controles del mapa">
 <span id="zoomLimit" role="status" aria-atomic="true"></span>
+<button class="expand-view" aria-label="Abrir vista ampliada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
 <button id="fit" title="Centrar España" aria-label="Centrar España"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
 <div><button id="plus" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
 <button id="minus" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button></div></div>
 <div role="status" id="confirmation"></div>
 <div id="calendar" hidden>
-<div class="dates"><h1 id="month" aria-live="polite"></h1><button id="today">Hoy</button><button id="prev" aria-label="Mes anterior">‹</button><button id="next" aria-label="Mes siguiente">›</button></div>
+<div class="dates"><h1 id="month" aria-live="polite"></h1><button id="today">Hoy</button><button id="prev" aria-label="Mes anterior">‹</button><button id="next" aria-label="Mes siguiente">›</button><button class="expand-view" aria-label="Abrir vista ampliada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button></div>
 <div id="legend"></div>
-<div id="grid"></div>
+<div id="monthPending" hidden></div><div id="grid"></div>
 <div id="calFooter"><button id="areaOnly" hidden>Zona del mapa ×</button><button id="pending" hidden></button><button id="jump" hidden></button></div>
 </div>
 <section><div id="map"></div><div id="local"></div><output>Cargando mapa…</output>
@@ -110,9 +125,8 @@ output{top:12px;border:1px solid}
 <label>Radio<select id="radius"><option value="5">5 km</option><option value="10">10 km</option><option value="25" selected>25 km</option><option value="75">75 km</option><option value="150">150 km</option></select></label>
 <div id="digest" aria-live="polite"></div><button id="prefs">Guardar preferencias</button><p id="feedback" role="status"></p>
 </dialog>
-
 <script src="geografia.js"></script>
 <script src="vigo.js"></script>
-<script src="identidad.js"></script><script src="calendario.js"></script><script src="campus.js"></script>
-<script src="newsletter.js"></script><script async src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js" onload="start()" onerror="offline()"></script>
+<script src="escena.js"></script><script src="propios.js"></script><script src="identidad.js"></script><script src="calendario.js"></script><script src="campus.js"></script>
+<script src="newsletter.js"></script><script async src="vendor/maplibre-gl/maplibre-gl.js" onload="start()" onerror="offline()"></script>
 </html>

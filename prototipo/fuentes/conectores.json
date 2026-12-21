@@ -51,5 +51,59 @@
     "kind": "ical",
     "url": "https://www.meetup.com/dotnetters/events/ical/",
     "city": "Zaragoza"
+  },
+  {
+    "id": "owasp-madrid",
+    "kind": "ical",
+    "url": "https://www.meetup.com/owasp-madrid/events/ical/",
+    "city": "Madrid"
+  },
+  {
+    "id": "madrid-machine-learning-meetup",
+    "kind": "ical",
+    "url": "https://www.meetup.com/madrid-machine-learning-meetup/events/ical/",
+    "city": "Madrid"
+  },
+  {
+    "id": "madrid-ai-builders",
+    "kind": "ical",
+    "url": "https://www.meetup.com/madrid-ai-builders/events/ical/",
+    "city": "Madrid"
+  },
+  {
+    "id": "power-platform-madrid",
+    "kind": "ical",
+    "url": "https://www.meetup.com/power-platform-madrid/events/ical/",
+    "city": "Madrid"
+  },
+  {
+    "id": "ai-tinkerers-valencia",
+    "kind": "ical",
+    "url": "https://www.meetup.com/ai-tinkerers-valencia/events/ical/",
+    "city": "Valencia"
+  },
+  {
+    "id": "ai-engineers-barcelona",
+    "kind": "ical",
+    "url": "https://www.meetup.com/ai-engineers-barcelona/events/ical/",
+    "city": "Barcelona"
+  },
+  {
+    "id": "woman-in-technogy-barcelona",
+    "kind": "ical",
+    "url": "https://www.meetup.com/woman-in-technogy-barcelona/events/ical/",
+    "city": "Barcelona"
+  },
+  {
+    "id": "alicante-tech-vibes",
+    "kind": "ical",
+    "url": "https://www.meetup.com/alicante-tech-vibes/events/ical/",
+    "city": "Alicante"
+  },
+  {
+    "id": "barcelona-free-software",
+    "kind": "ical",
+    "url": "https://www.meetup.com/barcelona-free-software/events/ical/",
+    "city": "Barcelona"
   }
 ]

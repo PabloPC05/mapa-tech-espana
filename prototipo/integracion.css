@@ -1,0 +1,72 @@
+/* El mapa integrado y la página ampliada comparten el panel y sus medidas. */
+:root{--mast:64px;--tabs:56px}
+.embedded{--mast:0px}
+.masthead{display:flex;height:var(--mast);background:white;align-items:center;padding:0 3%;justify-content:space-between;border-bottom:1px solid #8884}
+.masthead .brand img{width:192px}
+.masthead .tools{display:flex}
+.embedded .masthead{display:none}
+@media(max-width:800px){
+  :root:not(.embedded){--mast:54px}
+  .masthead .tools{gap:7px}
+  .masthead .brand img{width:min(42vw,174px)}
+  .masthead .tools a{font-size:11px}
+}
+
+body header { height: 56px; padding: 0 14px; gap: 8px; flex-wrap: nowrap }
+
+body header nav { margin: 0; width: auto; order: 0; flex: 0 1 auto }
+body main,body.show-event main { height: calc(100dvh - var(--mast) - 56px) }
+@media (max-width: 520px) {
+  body header { height: 46px; padding: 0 6px }
+  body header nav { width: 100%; justify-content: space-around }
+
+  body main,body.show-event main { height: calc(100dvh - var(--mast) - 46px) }
+}
+
+@media (min-width:801px) {
+  body header { position: absolute; inset: var(--mast) auto auto 0; width: 360px; height: 50px }
+  body header nav { width: 100%; justify-content: space-between; gap: 4px }
+  body header nav button { font-size: 13px }
+  body main,body.show-event main { height: calc(100dvh - var(--mast)) }
+  body.show-event header { display: none }
+  body #calendar { left: 360px; padding-left: 18px }
+  body #modes > div:first-child, body #modes #zone { box-shadow: none; border: 1px solid #ddd }
+  body #directory:has(#list[hidden]) { display: none }
+  body #credit { left: 370px; max-width: calc(100% - 380px) }
+  body #searchbar { top: 50px; left: 0; width: 360px; padding: 5px 14px; height: 180px; background: white }
+  body .field { background: #f5f5f4; border: 1px solid #ccc; border-radius: 4px; box-shadow: none }
+  body #filters { box-shadow: none; border-radius: 0 }
+  body #directory {
+    left: 0;
+    top: 230px;
+    bottom: 0;
+    max-height: none;
+    width: 360px;
+    background: white;
+    border-top: 1px solid #ccc;
+  }
+  body #list { gap: 0; border-radius: 0; color: black; scrollbar-width: thin }
+  body #list article { border-radius: 0; border-bottom: 1px solid #ccc }
+  body #list .result b { font-size: 16px }
+  body #list .result em { font-size: 11px }
+  body #list.empty { padding: 24px }
+
+  body #ticket, body.show-event #ticket {
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 0;
+    max-height: none;
+    width: 360px;
+  }
+}
+
+body.search-compact main{height:calc(100dvh - var(--mast))}
+#searchbar #query{background:transparent}
+@media(min-width:801px){
+ body header{display:flex}
+ body header nav{display:flex;flex-wrap:nowrap}
+ body:not(.search-compact) #directory .summary{color:#555;padding:6px 12px;margin:0}
+ body.calendar-mode.show-event #calendar{left:360px}
+ body #ticket:not([hidden]){display:block}
+}

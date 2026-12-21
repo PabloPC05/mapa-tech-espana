@@ -156,6 +156,13 @@ def schema(item, canonical):
     event = {'@context': 'https://schema.org', '@type': 'Event', 'name': name,
              'eventStatus': 'https://schema.org/' + STATES[state][1], 'startDate': start,
              'location': {'@type': 'Place', 'name': venue, 'address': address}}
+    event['eventAttendanceMode']='https://schema.org/OfflineEventAttendanceMode'
+    event['description']=item.get('description') or f"{name} · {venue}, {city} · {when(item)}"
+    reg=item.get('registration') or {}
+    if isinstance(reg.get('url'),str) and re.fullmatch(r'https://[a-zA-Z0-9.-]+/[^\s]*',reg['url']):
+        event['offers']={'@type':'Offer','url':reg['url']}
+        if reg.get('status')=='soldOut':
+            event['offers']['availability']='https://schema.org/SoldOut'
     url = urlsplit(canonical or '')
     if url.scheme in ('https', 'http') and url.hostname:
         event['url'] = canonical

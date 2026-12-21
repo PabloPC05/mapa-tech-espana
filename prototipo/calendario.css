@@ -25,13 +25,13 @@
 #calendar #prev,#calendar #next{font:24px/1 Arial;width:36px;padding:4px 0 7px}
 #legend{gap:7px 16px;flex-wrap:wrap}
 #legend button,#calFooter button{display:flex;align-items:center;gap:6px;background:transparent;padding:1px 0;border-radius:0;color:#ccc;font-size:12px}
-#legend button:before{content:'';width:8px;height:8px;background:var(--tone);border-radius:50%}
+
 #legend button[aria-pressed=true],#calFooter button[aria-pressed=true],#legend button:hover,#calFooter button:hover{color:white;text-decoration:underline;text-underline-offset:4px}
-#calendar [data-type=Hackathons]{--tone:#b29aff}
-#calendar [data-type=Conferencias]{--tone:#80b8ff}
-#calendar [data-type=Meetups]{--tone:#5be3be}
-#calendar [data-type=Charlas]{--tone:#ffb559}
-#calendar [data-type=Talleres]{--tone:#ff90bd}
+[data-type=Hackathons]{--tone:#b29aff}
+[data-type=Conferencias]{--tone:#80b8ff}
+[data-type=Meetups]{--tone:#5be3be}
+[data-type=Charlas]{--tone:#ffb559}
+[data-type=Talleres]{--tone:#ff90bd}
 #grid{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:31px;grid-auto-rows:minmax(104px,1fr);gap:1px;background:#333;border:1px solid #333;border-radius:12px;overflow:clip;min-height:min-content}
 .weekday{background:#1b1b1b;text-align:center;padding:9px 0;color:#ccc;font:11px monospace;text-transform:uppercase;letter-spacing:1px}
 .day,.out{background:#121212;min-width:0;padding:5px}
@@ -86,3 +86,75 @@
 #ticket #ticketView{display:block;background:transparent;color:inherit;font-weight:700;font-size:13px;border:1px solid currentColor;padding:8px 12px;border-radius:8px;margin:12px 0}
 #ticket #ticketView:hover{background:#121212;color:white}
 #calFooter{flex-wrap:wrap}
+
+/* Al contraer, la búsqueda sigue accesible sobre el mapa y el calendario. */
+.search-compact #modes,.search-compact .filter-row,.search-compact #directory .summary,
+.search-compact #directory:has(#list[hidden]),body.search-compact header{display:none}
+.search-compact #searchbar .field{background:white;border:0;border-radius:10px;box-shadow:0 3px 14px #0003}
+.search-compact #searchbar #query{background:transparent}
+body.search-compact main{height:100dvh}
+body.search-compact #searchbar{height:auto;top:10px;padding:0;background:transparent}
+body.search-compact #directory{background:transparent;border:0;pointer-events:none}
+@media(min-width:801px){
+  body.search-compact #searchbar{left:14px;width:332px;top:14px}
+  .calendar-mode.search-compact:not(.show-event) #calendar{left:20px;top:74px;padding-left:0}
+}
+@media(max-width:800px){
+  .search-compact:not(.show-event) #regions{top:64px}
+  body.search-compact.calendar-mode #searchbar{top:0}
+}
+
+:root .calendar-mode{background:#f7f7f6;color:#111}
+:root #calendar{color:#111}
+:root #calendar button{background:#fff;color:#161616}
+:root #calendar .dates button{border:1px solid #ddd}
+:root #calendar button:hover{background:#e8e8e6}
+:root #calendar :is(#legend,#calFooter) button{background:transparent;color:#333}
+:root #grid{border-color:#dbdbda;background:#dbdbda}
+:root #grid .weekday,:root #grid .out{background:#eee}
+:root #grid .weekday{color:#666}
+:root #grid .day{background:#fff}
+:root #grid .day:hover{background:#f4f4f2}
+:root #grid .selected{box-shadow:inset 0 0 0 2px #111}
+:root #grid button{background:transparent;color:#111}
+:root #grid .number:is([aria-current],[aria-pressed=true]){background:#111;color:white}
+:root #grid .entry{color:color-mix(in srgb,var(--tone) 58%,black);background:color-mix(in srgb,var(--tone) 32%,white);border-color:var(--tone)}
+:root #grid .entry:hover{background:var(--tone);color:#111}
+:root .calendar-mode :is(#list.empty,#directory .summary){color:#222}
+:root .calendar-mode #list article{border:1px solid #ddd}
+:root .calendar-mode :is(.field,#filters,#modes>div:first-child,#modes #zone){box-shadow:0 0 0 1px #ddd}
+@media(max-width:800px){
+  :root #grid .entry{background:var(--tone)}
+}
+#regions .expand-view,#calendar .expand-view{display:none}
+.embedded #regions .expand-view,.embedded #calendar .expand-view{display:grid;place-items:center;box-shadow:0 3px 14px #0004;border-radius:9px}
+.embedded #calendar .expand-view{padding:7px;box-shadow:none}
+.expand-view svg{height:20px;width:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#monthPending{display:flex;flex-wrap:wrap;gap:6px}
+#calendar #monthPending button{border:1px dashed #888;font-size:12px;text-align:left}
+#grid .entry.tentative{border:1px dashed currentColor}
+@media(max-width:800px){
+  .embedded #calendar .expand-view{padding:4px}
+  .embedded #calendar h1{font-size:clamp(15px,4.7vw,20px)}
+  .embedded #calendar .dates{gap:4px}
+  .embedded #calendar .dates button{padding-inline:6px}
+}
+#stub .special-partner{font-weight:800;margin-top:3px}
+#modes #zone[hidden]{display:none}
+#calendar #prev:disabled{opacity:.34;cursor:default}
+#list article[data-type] .result em span,:root #calendar #legend button[data-type]{
+  color:color-mix(in srgb,var(--tone) 52%,black);
+  text-decoration:underline 1px var(--tone);text-underline-offset:3px
+}
+:root #calendar #legend button[aria-pressed=true]{text-decoration-thickness:2px;font-weight:800}
+#list article[data-type] .result:hover{background:none}
+#event-scene{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+.embedded .expand-view[aria-pressed=true]{color:#111;background:white}
+.embedded .expand-view:hover{background:#ddd}
+.embedded .show-event #regions .expand-view{display:grid}
+@media(max-width:800px){
+ .embedded .show-event #regions .expand-view{position:fixed;right:9px;top:66px}
+ .embedded.calendar-mode.show-event #regions{display:grid}
+ .embedded.calendar-mode.show-event #regions>*:not(.expand-view){display:none}
+ .embedded.calendar-mode.show-event #ticket{top:58px}
+}

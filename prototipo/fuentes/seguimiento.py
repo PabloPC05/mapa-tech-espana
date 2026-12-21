@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import json, re, sqlite3
-import descubrir, estilos, publicacion, evidencia, territorio
+import descubrir, estilos, publicacion, evidencia, territorio, previsiones
 from hashlib import sha256
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,7 +82,10 @@ def put(c,event,*,checked=None):
     e.setdefault('start',None)
     e.setdefault('end',e['start'])
     e.setdefault('sponsors',[])
-    if e['start'] and not e['end']:e['end']=e['start']
+    if e['start']:
+        for field in ('expectedMonth','expectedStart','expectedEnd','expectedSource','expectedQuote'):
+            e.pop(field,None)
+        if not e['end']:e['end']=e['start']
     if e['end'] and e['end']<e['start']:raise ValueError('Intervalo invertido')
     state='pending' if not e['start'] else ('past' if e['end']<today() else 'confirmed')
     if e.get('postponed'):state='postponed'
@@ -338,7 +341,7 @@ def check(row):
             updated,row['digest']=evidencia.fallback(updated,html,url,today(),row.get('digest'))
         except Exception as exc:
             print('Sin evidencia adicional',e['id'],type(exc).__name__)
-        return updated,None
+        return previsiones.enrich(updated,html,url,today()),None
     except Exception as exc:return None,type(exc).__name__
 
 def poll(c):
@@ -385,6 +388,8 @@ def news(c,identifier):
 def review_locations(c, geocode=False):
     # Las correcciones pertenecen a una edición. Respetar cambios posteriores de sede.
     checks={(r['url'],r['start']):r for r in json.loads(Path(__file__).with_name('contrastes.json').read_text())}
+    catalog=json.loads(Path(__file__).with_name('venues.json').read_text())
+    venues={(estilos.norm(city),estilos.norm(row['venue'])):row for city,rows in catalog.items() for row in rows}
     locations={}
     for path in (ROOT/'fuentes').glob('sedes-*.json'):
         locations.update(json.loads(path.read_text()))
@@ -404,6 +409,9 @@ def review_locations(c, geocode=False):
                     if raw.endswith(('+00:00','Z')) and raw[:16]==str(seed.get(field))[:16]:
                         e[field]=seed[field]
         record=locations.get(e['id'])
+        if record and 'point' not in record:
+            venue=venues.get((estilos.norm(e.get('city') or ''),estilos.norm(record['venue'])))
+            record={**venue,**record} if venue else None
         if record and record['start']==e['start'] and not place.get('point'):
             if place.get('address') and estilos.norm(place['address'])!=estilos.norm(record['address']) and place['address'] not in record.get('aliases',[]):continue
             e['place']={k:v for k,v in record.items() if k not in ('start','city','venueSource','aliases')}
@@ -413,6 +421,8 @@ def review_locations(c, geocode=False):
         if check.get('verifiedDetail') and e.get('listingUrl')==e.get('detailSource'):
             e['detailSource']=e['url']
             if place.get('source')==e.get('listingUrl'):place['source']=e['url']
+        for field in ('organizer','organizerSource','organizerUrl'):
+            if check.get(field):e[field]=check[field]
         if check.get('officialUrl'):e['officialUrl']=check['officialUrl']
         if check.get('ignoreRegistrationFrom') and e.get('registration',{}).get('source')==check['ignoreRegistrationFrom']:
             e.pop('registration')
@@ -431,6 +441,8 @@ def snapshot(c,geocode=False):
     for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed')
                       ORDER BY start IS NULL,start,id"""):
         item=json.loads(row['payload'])
+        if not item.get('origin') and item['url'].startswith('https://dev.events/'):
+            item['origin']='dev.events'
         collection=inactive if row['state'] in ('cancelled','postponed') else events
         collection.append({**item,**territorio.lugar(item),'status':row['state'],'checkedAt':row['checked'],'news':news(c,row['id'])})
     current=read_feed() if FEED.exists() else {}

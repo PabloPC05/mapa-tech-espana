@@ -19,5 +19,12 @@
     "start": "2027-11-03",
     "officialUrl": "https://www.nerdearla.com/sp/",
     "ignoreRegistrationFrom": "https://nerdearla.com/"
+  },
+  {
+    "url": "https://dev.events/conferences/drupal-iberia-2027-2792btvj",
+    "start": "2027-03-12",
+    "officialUrl": "https://2027.drupaliberia.eu/",
+    "organizer": "Asociación Española de Drupal · Associação Drupal Portugal",
+    "organizerSource": "https://classic.drupal.org/community/events/drupal-iberia-2027-2027-03-12"
   }
 ]

@@ -22,3 +22,9 @@ Los colores y logos se extraen de páginas públicas, sin ejecutar sus scripts. 
 Los [21 calendarios institucionales](prototipo/fuentes/instituciones.md) se leen junto a los nueve conectores generales. El calendario usa la misma agenda que el mapa. Cada evento se muestra desde el inicio hasta el fin inclusive. Las convocatorias sin fecha quedan en una lista aparte. Los filtros geográficos muestran territorios con registros y se combinan con cualquiera de las categorías elegidas.
 
 `territorio.py` cruza municipio, provincia, comunidad y código postal. Una provincia ambigua queda vacía. El [directorio](prototipo/organizaciones.html) combina los organizadores publicados, los canales revisados y los capítulos GDG que actualiza `capitulos.py` en cada ciclo completo. Las coordenadas de las organizaciones corresponden al municipio. Véase la [procedencia de los límites](prototipo/fuentes/autonomias.md).
+
+## Convocatorias de OSIX Action
+
+El 21 de diciembre de 2026 se comprobaron [Impacthon USC](https://impacthon.osix.tech/) y [Vixía](https://vixia.osix.tech/). La [preinscripción de Impacthon](https://impacthon.osix.tech/preinscripcion) tiene enlace propio. La [ubicación de la ETSE](https://mapagalicia.es/es/lugar/escola-tecnica-superior-de-enxenaria) se guarda como sede. El papel de Lovable en 2027 es una indicación editorial de Pablo. La portada pública del hackathon aún no enumera los partners de esa edición.
+
+El rastreador sigue las páginas de los eventos y comprueba los enlaces a subdominios de OSIX desde la web de la organización. Para las fechas previstas conserva la cita y la URL. Un mes sin día se muestra sobre el calendario y un intervalo tentativo se marca con un borde discontinuo. Ambos permanecen pendientes en SQLite. El marcado Event solo usa fechas confirmadas. Vixía permanece sin coordenadas mientras se anuncie únicamente Galicia.

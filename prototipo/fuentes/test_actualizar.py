@@ -8,6 +8,9 @@ import seguimiento as s
 
 class Updates(unittest.TestCase):
     def setUp(self):
+        wp=patch('wordpress_es.run',return_value=[])
+        wp.start()
+        self.addCleanup(wp.stop)
         self.c=s.db(':memory:')
         self.addCleanup(self.c.close)
         self.e=dict(name='Dev',type='Meetups',url='https://dev.events/a',city='Madrid',start='2099-01-10',end='2099-01-10')
@@ -30,6 +33,7 @@ class Updates(unittest.TestCase):
                 a,'dev_events',return_value=[self.e]),patch.object(a.descubrir,'run',side_effect=RuntimeError),patch(
                 'conectores.run',return_value=[]),patch.object(a.estilos,'update',return_value={}) as styles,patch.object(
                 a.marcas,'update',return_value={}) as logos,patch.object(a.publicacion,'manifest'),patch.object(s,'ROOT',Path(tmp)):
+            (Path(tmp)/'index.html').write_bytes((a.publicacion.ROOT/'index.html').read_bytes())
             a.update(self.c,'full')
             self.assertEqual(s.read_feed()['events'][0]['name'],'Dev')
             self.assertTrue(a.REPORT.exists())
@@ -49,6 +53,7 @@ class Updates(unittest.TestCase):
                 a.estilos,'update',return_value={}) as styles,patch.object(a.marcas,'update',return_value={}) as logos,patch.object(
                 a.publicacion,'manifest'),patch.object(s,'ROOT',Path(tmp)):
             s.put(self.c,dict(self.e,id='test',start=None,end=None))
+            (Path(tmp)/'index.html').write_bytes((a.publicacion.ROOT/'index.html').read_bytes())
             s.publish(self.c)
             with patch.object(s,'poll',side_effect=lambda c:s.put(c,dict(self.e,id='test'))):
                 a.update(self.c,'tick')
@@ -68,3 +73,38 @@ class Updates(unittest.TestCase):
         self.assertIsNone(self.c.execute('SELECT missing_since FROM source_events').fetchone()[0])
         a.ingest(self.c,{},'series','ical','',[],complete=True)
         self.assertEqual(self.c.execute('SELECT missing_since FROM source_events').fetchone()[0],s.today())
+
+    def test_incomplete_batches_do_not_delay_retry_for_12_hours(self):
+        for batch in ([], [('x','ical','',[],'Timeout')], [('x','ical','',[],'Parcial: sede')]):
+            with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
+                    a.descubrir,'run',return_value=[]),patch('conectores.run',return_value=batch):
+                a.full(self.c,{})
+            self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())
+            self.assertTrue(self.c.execute("SELECT 1 FROM jobs WHERE name='attempt'").fetchone())
+
+    def test_directory_crash_after_success(self):
+        def interrupted(**kwargs):
+            yield 'x','ical','',[],None
+            raise ValueError('índice roto')
+        with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
+                a.descubrir,'run',return_value=[]),patch('conectores.run',side_effect=interrupted):
+            a.full(self.c,{})
+        self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())
+
+    def test_preflight_preserves_live_catalog_on_drop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            catalog=root/'agenda.json'
+            old=json.dumps(dict(events=[self.e]*10))
+            catalog.write_text(old)
+            with self.assertRaisesRegex(ValueError,'30 %'):
+                a.preflight(dict(events=[self.e]*6),root)
+            self.assertEqual(catalog.read_text(),old)
+
+    def test_preflight_requires_readable_navigation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'index.html').write_text('<html></html>')
+            with self.assertRaisesRegex(ValueError,'Auditoría'):
+                a.preflight(dict(events=[dict(self.e,id='tech',status='confirmed')]),root)
+            self.assertFalse((root/'agenda').exists())

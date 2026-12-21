@@ -81,3 +81,17 @@ Los nueve conectores completaron la ejecución sin errores de transporte. La aus
 El catálogo contiene 87 eventos en 11 comunidades. Hay 84 con fecha y 3 pendientes. Los 87 tienen comunidad y 86 tienen provincia. La procedencia principal en SQLite se reparte entre dev.events (47), edición manual (31), descubrimiento web (5), GDG (2), UPM Industriales (1) y CIEMAT (1).
 
 El informe reúne 30 conectores. Los dos últimos se comprobaron por separado y se incorporaron al informe local. De los 184 registros leídos en las 21 agendas institucionales nuevas, uno pasó los filtros. Los [motivos de descarte](prototipo/fuentes/instituciones.md) explican la diferencia. Tres fichas de Global Game Jam acumularon errores de revisión. El directorio reúne 58 organizaciones en 14 comunidades.
+
+## 21 de diciembre de 2026 · WordPress, Meetup y revisión de sedes
+
+La ejecución local completa y la revisión posterior publicaron 120 eventos en 34 ciudades. Hay 116 confirmados y 4 pendientes. La fuente principal de 47 es dev.events, 32 son editoriales, 6 proceden de descubrimiento y 35 de conectores. De estos últimos, 9 corresponden al directorio de WordPress. Las sesiones recurrentes cuentan como eventos distintos.
+
+De 40 conectores, 13 entregaron en conjunto 39 registros antes de deduplicar. AIN Navarra respondió al reintento con un registro sin municipio. El descubrimiento exploró 114 páginas y registró cinco errores. La última revisión no dejó alertas activas. Estas cifras miden una ejecución local y no acreditan disponibilidad continuada.
+
+La auditoría HTTP leyó 120 de 120 fichas sin JavaScript y comprobó las páginas de 34 ciudades desde los enlaces de las fichas. Se publicaron 73 objetos Event. El listado permite buscar por texto sin desplegar todas las ciudades. La comprobación de interfaz en Chromium y WebKit incluyó anchos de 320, 390 y 1340 píxeles, navegación mapa-calendario y validación del formulario de contacto sin enviar mensajes.
+
+## Revisión del 21 de diciembre de 2026 tras la auditoría de 77f1302
+
+La revisión editorial apartó ICE Barcelona, INTED y la sesión de Tuesday Artificial Intelligence Talks del 22 de diciembre mientras se comprueba su encaje. El catálogo local pasó de 120 a 117 eventos en 33 ciudades. Las 117 fichas se leen por HTTP sin JavaScript y 71 tienen marcado Event. Hay 56 fichas sin organizador, 81 sin datos de inscripción y 76 sin coordenadas de la sede en place.point. Todas identifican el origen.
+
+La actualización comprueba la agenda en un directorio temporal antes de sustituir el catálogo. Se bloquea si la auditoría detecta errores o si el número de eventos activos baja más de un 30 % frente al JSON publicado. El registro de revisiones conserva los motivos de las exclusiones. La verificación local no mide disponibilidad en producción.

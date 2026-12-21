@@ -30,7 +30,7 @@ class Logos(HTMLParser):
             self.images.append((a['src'],a.get('alt') or ''))
         if tag=='meta' and a.get('property') in ('og:title','og:image') and a.get('content'):
             self.metadata[a['property']] = a['content']
-        if tag=='link' and 'icon' in (a.get('rel') or '').split():
+        if tag=='link' and ('apple-touch-icon' in (a.get('rel') or '').split() or ('icon' in (a.get('rel') or '').split() and not self.favicon)):
             self.favicon = a.get('href')
 
 def image(raw, event_id):
@@ -142,7 +142,7 @@ def update(local=None,*,rows=None,palettes=None,write=True):
         id=e['id']
         p=palettes.get(id)
         existing = old.get(id, {})
-        url = p['source'] if p else e['url']
+        url = p['source'] if p else e.get('watchUrl') or e['url']
         if not own_brand(url,e) or UNRELATED.search(existing.get('asset','')):
             existing={k:v for k,v in existing.items() if k not in ('asset','logo','dark','attempted')}
             if not own_brand(url,e):return existing

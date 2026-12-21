@@ -19,7 +19,23 @@ COMMUNITY_INDEXES = (
     'https://galicia.makerfaire.com/', 'https://ajuntament.barcelona.cat/ateneusdefabricacio/en',
     'https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic',
 )
-TOPIC=re.compile(r'hack(?:at[hóo]|athon|udc|vigo)|game ?jam|devops|tech\b|\bia\b|\bai\b|open.source|programaci[oó]n|software|developers?|python|cyber|javascript|\.net\b|dotnet|inteligencia artificial|ciberseguridad|machine learning|kubernetes|automatizaci[oó]n|blockchain|cloud computing|data science|GDG|DevFest|Gemini|maker(?:space| faire)?|fab[ -]?lab|fabrica(?:ción|ció) digital|impressi[oó] 3d|impresi[oó]n 3d',re.I)
+COMPUTING = (
+    r'\b(?:rust|linux|rob[oó]tica|reactjs|angularjs|vuejs|typescript|java|golang|php|kotlin|swift|'
+    r'android|docker|llms?|deep learning|big data|arduino|raspberry(?: pi)?|wordpress|drupal|c[oó]digo abierto|'
+    r'computaci[oó]n cu[aá]ntica|quantum comput(?:ing|ers?)|supercomputaci[oó]n|supercomputing|rediris|'
+    r'hpc|programaci[oó]n|software|python|javascript|inteligencia artificial|ciberseguridad|machine learning|'
+    r'kubernetes|cloud computing|data science|devops|hackath[oó]n|hackat[oó]n|open.source|'
+    r'agentes? (?:de |con )?(?:ia|ai|inteligencia artificial)|ai agents?)\b|\bc\+\+(?!\w)'
+)
+COMPUTING_TITLE = re.compile(COMPUTING, re.I)
+COMPUTING_HOSTS = {
+    host(feed['url']) for feed in json.loads((ROOT/'fuentes/instituciones.json').read_text(encoding='utf-8'))
+    if feed.get('computing_only')
+}
+TOPIC = re.compile(
+    COMPUTING + r'|\b(?:go|react|angular|vue|agentes?|electr[oó]nica|ia|ai)\b|hack(?:at[hóo]|athon|udc|vigo)|game ?jam|tech\b|'
+    r'developers?|cyber|\.net\b|dotnet|automatizaci[oó]n|blockchain|GDG|DevFest|Gemini|maker(?:space| faire)?|'
+    r'fab[ -]?lab|fabrica(?:ción|ció) digital|impressi[oó] 3d|impresi[oó]n 3d', re.I)
 MONTHS='enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
 def iso_day(value):
     if not isinstance(value, str):
@@ -214,7 +230,9 @@ TECH_CONTEXT=re.compile(r'\b(?:sdlc|mlops|llm[s]?|rag|apis?|agents?|agentes?|ing
 AI_SHORT=re.compile(r'\b(?:ai|ia)\b',re.I)
 
 def relevant(name,description):
-    text=name+' '+str(description or '')[:320]
+    # Evitar que verbos comunes en el texto de una ficha activen la temática.
+    excerpt = re.sub(r'\b(?:go|react|agentes?)\b', '', str(description or '')[:320], flags=re.I)
+    text=name+' '+excerpt
     if re.search(r'\bnetworking\b',name,re.I) and not (TOPIC.search(name) or TECH_CONTEXT.search(name)):return False
     if not TOPIC.search(text):return False
     if not AI_SHORT.search(text):return True
@@ -222,6 +240,7 @@ def relevant(name,description):
 
 def parse(item,url,*,allow_external=False):
     name = item['name'].strip()
+    if host(url) in COMPUTING_HOSTS and not COMPUTING_TITLE.search(name):return
     if host(url).removeprefix('www.') == 'barcelonahackathon.com' and norm(name) == 'barcelonahackathon':
         name = 'Barcelona Hackathon'
     if not name or len(name)>160 or not relevant(name,item.get('description')):return
@@ -347,6 +366,10 @@ def scan(url):
                 continue
             if result:
                 found.append(result)
+    if not found and host(source).endswith('.osix.tech'):
+        from previsiones import osix_page
+        if tentative:=osix_page(html,source,str(today())):
+            found.append(tentative)
     links = {item['url']:True for item in found if host(item['url'])!=host(source)}
     for path, text in Links(html).links:
         if not path or path.startswith('#') or re.search(
@@ -357,7 +380,8 @@ def scan(url):
         terms = path.split('?')[0] + ' ' + text
         gdg_link = host(source) == 'gdg.community.dev' and '/events/details/' in path
         maker_event = host(source) == 'ajuntament.barcelona.cat' and ('/agenda-tic/' in path or '/agenda/' in path)
-        if not (gdg_link or maker_event or TOPIC.search(terms)):
+        osix_link = host(source) in ('osix.tech','www.osix.tech') and bool(re.match(r'https://[a-z0-9-]+[.]osix[.]tech/?$',path,re.I))
+        if not (osix_link or gdg_link or maker_event or TOPIC.search(terms)):
             continue
         link = public_url(path, source)
         if not link:
@@ -366,7 +390,7 @@ def scan(url):
         if host(link).removeprefix('www.') in ('linkedin.com','facebook.com','x.com','twitter.com','instagram.com'):
             continue
         if link.rstrip('/') != source.rstrip('/'):
-            links[link] = gdg_link or maker_event or bool(re.search(r'hack(?:at[hóo]|athon|udc|vigo)', terms, re.I))
+            links[link] = osix_link or gdg_link or maker_event or bool(re.search(r'hack(?:at[hóo]|athon|udc|vigo)', terms, re.I))
     return found, sorted(links, key=lambda link: not links[link])[:8]
 
 def brave():

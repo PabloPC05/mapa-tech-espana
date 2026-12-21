@@ -1,0 +1,86 @@
+.art{position:relative;isolation:isolate;overflow:hidden;color:white;min-height:235px;display:flex;flex-direction:column;justify-content:center;padding:24px 6%;background:#0d1010;container-type:inline-size}
+.art .scene,.art .pixel-grid,.art .drone,.art .sweep,.art .boot{position:absolute;inset:0;pointer-events:none}
+.art .scene{z-index:-1;overflow:hidden}
+.art-label,.art-stamp{position:absolute;left:6%;font:600 11px/1.3 ui-monospace,monospace;letter-spacing:1px;white-space:pre}
+.art-label{top:26px}
+.art-stamp{bottom:20px;display:flex;align-items:center;gap:7px}
+.art .art-title,#ticket #poster .art .art-title{display:block;color:white;text-shadow:none;font:800 clamp(35px,10.5cqw,76px)/1.07 "Plus Jakarta Sans",Arial,sans-serif;letter-spacing:-.07em;margin:0;transform:none}
+.art-caption{font-size:clamp(12px,3cqw,16px);font-weight:600;letter-spacing:-.025em;margin-top:8px}
+.art.impact{background:radial-gradient(ellipse at 86% 54%,#174d26,transparent 58%),#040e09}
+.impact .pixel-grid{background:linear-gradient(90deg,#031009 12%,transparent 85%),linear-gradient(#65f88d1f 1px,transparent 1px),linear-gradient(90deg,#65f88d1f 1px,transparent 1px);background-size:auto,24px 24px,24px 24px}
+.impact .art-title span,.impact .art-label,.impact .sparks{color:#7dff55}
+.art .sprite{position:absolute;width:37%;right:2%;top:50%;aspect-ratio:6/5;transform:translateY(-50%);filter:drop-shadow(0 6px 0 #0005)}
+.sprite img{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;opacity:0}
+.sprite img:first-child{opacity:1}
+.art .sparks{position:absolute;right:9%;top:18%;font-size:25px;opacity:0}
+.art .boot{background:#9affad;opacity:0}
+.art .art-stamp img,.special-partner img{width:18px;height:18px}
+.impact .art-stamp b{font:800 16px "Plus Jakarta Sans",sans-serif;letter-spacing:-.06em}
+.impact .art-stamp span{font-size:10px;letter-spacing:0;border-left:1px solid #fff6;padding-left:9px;color:#ddd}
+.vixia .drone{background:linear-gradient(90deg,#05080efc 0%,#080d17cb 32%,#0b111a33 82%),url('propios/campo.webp') 40% 14%/140% auto no-repeat;inset:-1px}
+.vixia .finder{position:absolute;width:32%;height:38%;left:58%;top:29%;background:linear-gradient(white,white) left top,linear-gradient(white,white) right top,linear-gradient(white,white) left bottom,linear-gradient(white,white) right bottom;background-size:14px 2px;background-repeat:no-repeat}
+.vixia .finder:before,.vixia .finder:after{content:'';position:absolute;top:0;bottom:0;width:2px;background:linear-gradient(white 14px,transparent 14px calc(100% - 14px),white calc(100% - 14px))}
+.vixia .finder:after{right:0}
+.vixia .finder:before{left:0}
+.vixia .sweep{background:linear-gradient(90deg,transparent 0%,#1f4fff66 99%,#adc2ff 99%);width:25%;transform:translateX(-105%)}
+.art.vixia .art-title,#ticket #poster .art.vixia .art-title{font-size:clamp(52px,14cqw,88px)}
+.vixia .art-stamp svg{color:white;background:#1f4fff}
+#ticket.own-ticket{--paper:white;--ink:#121212;--accent:#fbfbfb}
+#ticket.own-ticket #poster{padding:0;aspect-ratio:auto;background:none;min-height:0}
+#ticket.own-ticket .art{min-height:235px}
+#ticket.own-ticket #stub{border-top:4px solid #1f4fff}
+#ticket.own-ticket[data-art=impact] #stub{border-color:#53ed49}
+#ticket.own-ticket #actions .primary{color:white;background:#101010}
+#ticket.own-ticket #actions .primary:hover{background:#333}
+.special-partner img{vertical-align:middle;margin:0 6px}
+@container(max-width:410px){
+ .art-label,.art-stamp{font-size:9px;letter-spacing:.5px}
+ .vixia .art-label{white-space:normal;max-width:65%;line-height:1.55}
+ .art .sprite{right:0;width:36%}
+ .art .art-title,#ticket #poster .art .art-title{font-size:10.4cqw}
+ .art .art-caption{font-size:12px}
+ .art .drone{background-size:cover,135% auto;background-position:center,38% 0}
+ .vixia .finder{top:29%;height:36%}
+}
+@media(prefers-reduced-motion:no-preference){
+ :is(.spot:hover,.spot:focus-visible,#ticket) .sprite img{animation:pose 2.8s steps(1,end) both}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .sprite img:nth-child(2){animation-name:idle}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .sprite img:nth-child(3){animation-name:wave}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .sprite img:nth-child(4){animation-name:cheer}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .sparks{animation:spark 2.8s ease-out both}
+ .art .art-title span{animation:blink 1s steps(1,end) 4}
+ .spot:is(:hover,:focus-visible) .sweep,#ticket .sweep{animation:sweep 1.25s ease-in-out}
+ .spot:is(:hover,:focus-visible) .finder,#ticket .finder{animation:lock-on 1.25s ease-in-out}
+ .spot:is(:hover,:focus-visible) .drone,#ticket .drone{animation:track 1.8s ease-in-out}
+ #ticket .art-label,#ticket .art-stamp{animation:line-in .5s .35s ease-out both}
+ #ticket .impact .boot{animation:boot .58s both}
+ #ticket .impact .art-title{animation:terminal .65s .22s steps(10,end) both}
+ #ticket #poster .art.vixia .art-title{animation:line-in .46s .32s ease-out both}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .impact .pixel-grid{animation:flow 2.8s linear}
+ :is(.spot:hover,.spot:focus-visible,#ticket) .impact .scene:after{content:"";position:absolute;left:8%;bottom:10%;width:20px;height:20px;background:url("propios/lovable.svg") center/contain no-repeat;animation:heart-flight 1.65s .18s cubic-bezier(.36,.03,.68,1) both}
+ @keyframes flow{to{background-position:0 0,48px 24px,48px 24px}}
+ @keyframes heart-flight{
+   0%{opacity:0;transform:scale(.3)}
+   18%{opacity:1}
+   46%{left:48%;bottom:23%;transform:rotate(-12deg)}
+   89%{opacity:1;left:71%;bottom:77%;transform:scale(1.2)}
+   100%{opacity:0;left:76%;bottom:79%;transform:scale(.4)}
+ }
+ @keyframes pose{0%,91%{opacity:1}12%{opacity:0}}
+ @keyframes idle{0%,25%,49%,91%{opacity:0}12%,42%,81%{opacity:1}}
+ @keyframes wave{0%,42%,62%{opacity:0}25%,49%{opacity:1}}
+ @keyframes cheer{0%,81%{opacity:0}62%{opacity:1}}
+ @keyframes spark{0%,58%,86%,100%{opacity:0;transform:translateY(12px)}65%,74%{opacity:1;transform:translateY(-5px)}}
+ @keyframes blink{50%{opacity:0}}
+ @keyframes sweep{to{transform:translateX(405%)}}
+ @keyframes track{0%,100%{transform:none}52%{transform:scale(1.08);transform-origin:72% 34%}}
+ @keyframes lock-on{0%{transform:scale(1.48);opacity:0}48%{transform:scale(.88);opacity:1}58%{opacity:.2}66%{opacity:1}100%{transform:none}}
+ @keyframes line-in{from{opacity:0;transform:translateX(-20px)}}
+ @keyframes boot{0%,24%{opacity:.95;clip-path:inset(49% 0)}50%{opacity:.42;clip-path:inset(0)}100%{opacity:0}}
+ @keyframes terminal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 36% 0 0)}}
+}
+@media(prefers-reduced-motion:no-preference){
+ .spot:is(:hover,:focus-visible) :is(.sprite img,.sparks,.sweep,.finder,.drone,.pixel-grid,.art-title span),
+ .spot:is(:hover,:focus-visible) .impact .scene:after{animation-iteration-count:infinite}
+ .spot:is(:hover,:focus-visible) :is(.sweep,.finder,.drone){animation-duration:2.6s}
+}

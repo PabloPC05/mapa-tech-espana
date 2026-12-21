@@ -123,25 +123,12 @@ def audit(base=None, root=ROOT):
     check({u for u in listing.links if u.startswith(agenda+'eventos/')} == set(urls),
           agenda, 'las fichas enlazadas difieren del catálogo activo')
     cities = {e['city'] for e in rows if e.get('city')}
-    visited = set()
-    for url in dict.fromkeys(u for u in listing.links if u.startswith(agenda+'ciudades/')):
-        city = page(url)
-        links = list(dict.fromkeys(u for u in city.links if u.startswith(agenda+'eventos/')))
-        names = {urls[u].get('city') for u in links if u in urls}
-        if not check(len(names) == 1 and None not in names, url, 'listado vacío o mezcla de ciudades'):
-            continue
-        name = names.pop()
-        visited.add(name)
-        check(text(name) in city.title, url, 'ciudad ausente en título')
-        check(set(links) == {u for u, e in urls.items() if e.get('city') == name}, url, 'enlaces de ciudad')
-        dates = [urls[u]['start'] for u in links if u in urls and urls[u].get('start')]
-        check(dates == sorted(dates), url, 'fechas desordenadas')
-    check(visited == cities, agenda, f'ciudades sin página: {sorted(cities - visited)}')
-
+    city_links=set()
     readable = marked = 0
     for event in rows + cancelled:
         url = agenda+'eventos/'+event['id']+'/'
         doc = page(url)
+        city_links.update(u for u in doc.links if u.startswith(agenda+'ciudades/'))
         visible = check(text(event['name']) in doc.body, url, 'nombre ausente')
         if event.get('city'):
             visible &= check(text(event['city']) in doc.body, url, 'ciudad ausente')
@@ -161,6 +148,21 @@ def audit(base=None, root=ROOT):
             continue
         marked += len(markup)
         check(markup == ([expected] if expected else []), url, 'Event ausente, sobrante o distinto del catálogo')
+    visited = set()
+    for url in sorted(city_links):
+        city = page(url)
+        links = list(dict.fromkeys(u for u in city.links if u.startswith(agenda+'eventos/')))
+        names = {urls[u].get('city') for u in links if u in urls}
+        if not check(len(names) == 1 and None not in names, url, 'listado vacío o mezcla de ciudades'):
+            continue
+        name = names.pop()
+        visited.add(name)
+        check(text(name) in city.title, url, 'ciudad ausente en título')
+        check(set(links) == {u for u, e in urls.items() if e.get('city') == name}, url, 'enlaces de ciudad')
+        dates = [urls[u]['start'] for u in links if u in urls and urls[u].get('start')]
+        check(dates == sorted(dates), url, 'fechas desordenadas')
+    check(visited == cities, agenda, f'ciudades sin página: {sorted(cities - visited)}')
+
     check(len(domains) == 1, agenda, 'dominios canónicos inconsistentes')
     return dict(modo=base or 'disco', fecha=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
                 catalogo=data.get('updatedAt'), fichas=len(rows), legibles=readable,

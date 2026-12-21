@@ -16,5 +16,29 @@
     "source": "https://www.meetup.com/alicante-tech-vibes/events/317702917/",
     "start": "2027-01-16",
     "reason": "Networking general sin programa técnico confirmado."
+  },
+  {
+    "url": "https://agenda.ciemat.es/event/5747/",
+    "source": "https://agenda.ciemat.es/event/5747/",
+    "start": "2027-05-12",
+    "reason": "Taller de simulación del ciclo del combustible nuclear sin enfoque en desarrollo de software."
+  },
+  {
+    "url": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
+    "source": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
+    "start": "2026-12-22",
+    "reason": "Revisión editorial pendiente. Encuentro social sin programa técnico acreditado."
+  },
+  {
+    "url": "https://dev.events/conferences/ice-barcelona-2027-unbobjmz",
+    "source": "https://dev.events/conferences/ice-barcelona-2027-unbobjmz",
+    "start": "2027-01-18",
+    "reason": "Revisión editorial pendiente. Feria de la industria del juego."
+  },
+  {
+    "url": "https://dev.events/conferences/inted-gzjoi-hd",
+    "source": "https://dev.events/conferences/inted-gzjoi-hd",
+    "start": "2027-03-09",
+    "reason": "Revisión editorial pendiente. Congreso general de educación."
   }
 ]

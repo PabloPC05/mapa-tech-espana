@@ -2,9 +2,20 @@
 
 El 21 de diciembre de 2026 se consultaron los 21 calendarios de [instituciones.json](instituciones.json) mediante HTTPS con las reglas de robots de `estilos.fetch`. Se ejecutó `conectores.run()` con ese archivo como configuración. Los 15 calendarios de The Events Calendar y los 6 iCalendar de Indico se pudieron leer sin errores. Ocho estaban vacíos.
 
-El lector examinó 184 registros y aceptó una convocatoria. La [ficha oficial de CIEMAT](https://agenda.ciemat.es/event/5747/) confirma la celebración de TWoFCS2027 en Madrid del 12 al 14 de mayo, un taller de herramientas de simulación para desarrolladores y usuarios.
+El lector examinó 184 registros y aceptó las [Jornadas Técnicas de RedIRIS](https://rediris.es/jt/jt2027/), del 24 al 27 de mayo de 2027 en la Universidad de Almería. El [taller de CIEMAT sobre simulación del ciclo del combustible](https://agenda.ciemat.es/event/5747/) quedó excluido. La mención de software en la descripción no acredita una convocatoria dedicada a la informática.
 
-Los motivos de exclusión fueron país de celebración sin confirmar en iCalendar (104), sede ausente (27), temática (23), municipio sin identificar (20) y modalidad virtual o publicación restringida (9). Estas agendas pueden publicar actividades fuera del municipio de la entidad. Por eso se conserva la ubicación de cada cita y se omite una ciudad fija por fuente. El recuento corresponde a la lectura de ese día, antes de integrar las convocatorias en la base de datos.
+El desglose de los 183 registros excluidos fue de 87 sin temática informática explícita en el título de Indico, 22 fuera de tema en otros calendarios, 27 sin sede, 20 sin municipio en Tribe, 16 sin ubicación verificable en la zona, 9 virtuales o no públicos y 2 por fecha. Es una lectura previa a la integración en la base de datos.
+
+## Criterios para Indico
+
+- `country` con valor `ES` permite resolver municipios de una agenda nacional aunque falte el país en `LOCATION`. Se sigue descartando una dirección que contradiga la provincia o especifique otro país.
+- `city` delimita feeds locales a una provincia. Las seis fuentes Indico son itinerantes y prescinden de ese filtro.
+- `default_city` solo se aplica a una coincidencia completa con un nombre de sede acreditado en `internal_venues`. La comparación ignora tildes, espacios, signos y mayúsculas. Una sede vacía o desconocida no hereda ciudad. Una dirección explícita en otro municipio tiene prioridad.
+- `computing_only` exige una señal informática específica en el título del evento, tanto al leer el calendario como al procesar una ficha del mismo dominio. Este criterio conservador puede excluir títulos genéricos.
+
+Los nombres de las salas proceden de los calendarios enlazados en la tabla. Para contrastar la ubicación se consultaron las referencias del [IFCA](https://ifca.unican.es/es-es/acerca-del-ifca/como-llegar), [ALBA](https://www.albasynchrotron.es/en/science-at-alba/alba-ii-upgrade/alba-ii-whitepaper.pdf#page=2), [IFIC](https://webific.ific.uv.es/web/llegar), [Universidad de Oviedo](https://ciencias.uniovi.es/contacto), [CIEMAT](https://www.ciemat.es/doc/ficheros_oe/2367E5F30_Resultado_def._3_ejercicio_IDIOMA_signed_signedv9kk0JH.pdf#page=1) y [RedIRIS](https://rediris.es/jt/jt2027/). En RedIRIS la correspondencia se limita a la Universidad de Almería, sede anunciada para 2027.
+
+## Resultados
 
 | Fuente y calendario | Formato | Registros leídos | Aceptados |
 | --- | --- | ---: | ---: |
@@ -27,5 +38,5 @@ Los motivos de exclusión fueron país de celebración sin confirmar en iCalenda
 | [Sincrotrón ALBA](https://indico.cells.es/category/0/events.ics) | iCalendar | 19 | 0 |
 | [Instituto de Física Corpuscular](https://indico.ific.uv.es/category/0/events.ics) | iCalendar | 90 | 0 |
 | [Universidad de Oviedo](https://indico.uniovi.es/category/0/events.ics) | iCalendar | 1 | 0 |
-| [CIEMAT](https://agenda.ciemat.es/category/0/events.ics) | iCalendar | 21 | 1 |
-| [RedIRIS](https://eventos.rediris.es/category/0/events.ics) | iCalendar | 1 | 0 |
+| [CIEMAT](https://agenda.ciemat.es/category/0/events.ics) | iCalendar | 21 | 0 |
+| [RedIRIS](https://eventos.rediris.es/category/0/events.ics) | iCalendar | 1 | 1 |

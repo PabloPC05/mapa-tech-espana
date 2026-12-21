@@ -21,7 +21,7 @@ function go(area='',city=''){
   url.search=''
   if(area)url.searchParams.set('zona',area)
   if(city)url.searchParams.set('municipio',city)
-  history.pushState(null,'',url)
+  if(location.protocol.startsWith('http'))history.pushState(null,'',url)
   render()
 }
 function draw(feature){
@@ -49,7 +49,10 @@ function show(rows){
     meta.className='meta'
     meta.textContent=row.city+' · '+row.kind
     const a=document.createElement('a')
-    a.href=row.url
+    try{
+      const url=new URL(row.url)
+      if(url.protocol==='https:'&&!url.username&&!url.password)a.href=url.href
+    }catch{}
     a.textContent=row.name
     a.target='_blank'
     a.rel='noopener'
@@ -152,9 +155,9 @@ async function start(){
   setInterval(async()=>{
     if(document.hidden)return
     try{
-      const latest=await load('organizaciones.json')
-      if(JSON.stringify(latest.organizations)===JSON.stringify(entries)&&latest.updatedAt===data.updatedAt)return
-      const feed=await load('agenda.json')
+      const [latest,feed]=await Promise.all(['organizaciones.json','agenda.json'].map(load))
+      if(feed.updatedAt===agenda.updatedAt&&JSON.stringify(latest.organizations)===JSON.stringify(entries)&&latest.updatedAt===data.updatedAt)return
+      agenda.updatedAt=feed.updatedAt
       events=new Map(feed.events.map(e=>[e.id,e]))
       data.updatedAt=latest.updatedAt
       entries=latest.organizations

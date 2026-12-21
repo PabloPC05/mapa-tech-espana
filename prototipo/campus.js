@@ -13,13 +13,15 @@ function escapeText(value){
 }
 const ticket=$('#ticket')
 const params=new URLSearchParams(location.search)
+const embedded=document.documentElement.classList.contains('embedded')
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
 const kinds=new Set()
-let agenda=[],tab='events',active,venue,vigo=false,origin,previousView,visible=[]
+let agenda=[],tab=['saved','news'].includes(params.get('tab'))?params.get('tab'):'events',active,venue,vigo=false,origin,previousView,visible=[]
 let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
 let palettes={},brands={}
 const calendar=createCalendar(params)
+if(embedded)setupExpansion()
 function install({data,colors,logos,revision}){
   const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
@@ -114,7 +116,7 @@ function coordinates(){
 function inset(){
   const box=$('section')
   const h=box.clientHeight,w=box.clientWidth
-  if(mobile())return {top:Math.min(170,h*.34),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
+  if(mobile())return {top:Math.min(178,h*.32),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
   return {top:55,left:collapsed?72:Math.min(390,w*.44),right:70,bottom:64}
 }
 const favoriteFlights=new Map()
@@ -183,7 +185,7 @@ function render(){
   document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind?kinds.has(b.dataset.kind):!kinds.size))
   visible=agenda.filter(a=>calendar.matches(a)&&
     (tab!=='saved'||saved.has(a.id))&&(!kinds.size||kinds.has(a.type))&&
-    normalize([a.name,a.type,a.city,a.region,a.province,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
+    normalize([a.name,a.type,a.city,a.region,a.province,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.specialPartners||[]),...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
   if(tab==='news')visible.sort((a,b)=>(b.news?.at||'').localeCompare(a.news?.at||''))
   $('#reset').hidden=!(query||kinds.size||calendar.filtered())
   calendar.draw(visible)
@@ -224,7 +226,7 @@ function updateList(){
     btn.dataset.site=a.id
     btn.className='result'
     const thumb=a.id==='hackvigo'?'<span class="thumb hackvigo"></span>':'<span class="thumb">'+symbol(a.type)+'</span>'
-    btn.innerHTML=thumb+'<span class="result-copy"><em>'+escapeText(a.type)+' · '+escapeText(a.city)+'</em><b>'+escapeText(a.name)+'</b><small>'+escapeText(a.date)+'</small></span>'
+    btn.innerHTML=thumb+'<span class="result-copy"><em><span>'+escapeText(a.type)+'</span> · '+escapeText(a.city)+'</em><b>'+escapeText(a.name)+'</b><small>'+escapeText(a.date)+'</small></span>'
     if(tab==='news'&&a.news){
       const when=new Date(a.news.at).toLocaleDateString('es-ES',{day:'numeric',month:'short'})
       btn.querySelector('em').textContent=when+' · '+a.news.labels.join(' · ')
@@ -243,13 +245,14 @@ function updateList(){
       sync()
       if(tab==='saved')render()
     }
+    row.dataset.type=a.type
     row.append(btn,save)
     list.append(row)
   }
 }
 let saveTimer
 function declutter(){
-  if(!map)return
+  if(!map||waitingForCover)return
   // MapLibre ya desplaza los marcadores durante el gesto. Solo reconciliar los grupos que cambian.
   const reuse=new Map(markers.map(m=>[m.getElement().dataset.group,m]))
   const next=[]
@@ -317,7 +320,9 @@ let home
 function limitCamera({center,zoom}){
   if(!home)return {center}
   const ratio=2**(home.zoom-Math.max(zoom,home.zoom))
-  const clamp=(v,min,max,base)=>Math.max(min+(base-min)*ratio,Math.min(max+(base-max)*ratio,v))
+  // El recorrido inicial es pequeño y se amplía progresivamente al acercarse.
+  const margin=36/(512*2**zoom)
+  const clamp=(v,min,max,base)=>Math.max(min+(base-min)*ratio-margin,Math.min(max+(base-max)*ratio+margin,v))
   const point=maplibregl.MercatorCoordinate.fromLngLat(center)
   point.x=clamp(point.x,home.sw.x,home.ne.x,home.origin.x)
   point.y=clamp(point.y,home.ne.y,home.sw.y,home.origin.y)
@@ -345,8 +350,17 @@ function foldResults(close){
   if(collapsed===close)return
   collapsed=close
   const list=$('#list'),button=$('#collapse')
+  const field=$('#searchbar .field')
+  const top=field.getBoundingClientRect().top
+  document.body.classList.toggle('search-compact',close)
+  if(motionAllowed()&&field.animate){
+    field.getAnimations().forEach(animation=>animation.cancel())
+    const delta=top-field.getBoundingClientRect().top
+    field.animate([{transform:'translateY('+delta+'px)'},{transform:'translateY(0)'}],
+      {duration:230,easing:'cubic-bezier(.22,.75,.22,1)'})
+  }
   button.setAttribute('aria-expanded',String(!close))
-  button.setAttribute('aria-label',close?'Mostrar resultados':'Plegar resultados')
+  button.setAttribute('aria-label',close?'Expandir búsqueda':'Contraer búsqueda')
   list.inert=close
   list.hidden=false
   if(matchMedia('(prefers-reduced-motion: reduce)').matches||!list.animate){
@@ -418,6 +432,7 @@ function clearFilters(){
 }
 for(const button of document.querySelectorAll('[data-tab]')){
   button.insertAdjacentHTML('afterbegin',symbol(button.textContent.trim().split(' ')[0]))
+  if(button.dataset.tab==='events')button.lastChild.textContent='Agenda'
   button.onclick=()=>{
     if(showing)closeEvent(false)
     tab=button.dataset.tab
@@ -534,6 +549,7 @@ async function start(){
     const country=await (await fetch('espana.geojson')).json()
     await GeoES.style(design,country)
     const instance=new maplibregl.Map({container:'map',style:design,pixelRatio:Math.min(devicePixelRatio,1.5),center,zoom:5,renderWorldCopies:false,minZoom:3.1,maxZoom:MAX_MAP_ZOOM,dragRotate:false,touchPitch:false,maxPitch:0,
+      cooperativeGestures:false,
       transformRequest:GeoES.transformRequest,
       transformCameraUpdate:limitCamera,attributionControl:false})
     map=instance
@@ -547,7 +563,8 @@ async function start(){
       scheduleSync()
     })
     instance.touchZoomRotate.disableRotation()
-    instance.scrollZoom.setZoomRate(1/165)
+    instance.scrollZoom.setZoomRate(1/195)
+    instance.scrollZoom.setWheelZoomRate(1/380)
     const plus=$('#plus'),minus=$('#minus')
     let lastSync=0,frameId=0
     function syncCamera(){
@@ -598,13 +615,17 @@ async function start(){
       pinch=next
     },{passive:true})
     instance.on('move',()=>{
-      if(performance.now()-lastSync>=160)scheduleSync()
+      if(performance.now()-lastSync>=80)scheduleSync()
     })
     instance.on('moveend',scheduleSync)
     instance.on('remove',()=>cancelAnimationFrame(frameId))
     $('#credit').innerHTML='<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://dev.events/EU/ES">dev.events</a> · <a href="https://www.geonames.org/">GeoNames</a>'
     if(home)instance.jumpTo({center:home.center,zoom:home.zoom})
-    if(showing&&!calendar.active)focusVenue()
+    const camera=params.get('camara')?.split(',').map(Number)
+    if(camera?.length===3&&camera.every(Number.isFinite)&&Math.abs(camera[0])<25&&camera[1]>25&&camera[1]<50){
+      instance.jumpTo({center:camera.slice(0,2),zoom:camera[2]})
+    }
+    if(showing&&!calendar.active&&!waitingForCover)focusVenue()
     scheduleSync()
     render()
     map.once('load',coordinates)
@@ -614,7 +635,7 @@ render()
 function externalLink(url,label){
   try{
     const target=new URL(url)
-    if(target.protocol!=='https:')return null
+    if(target.protocol!=='https:'||target.username||target.password)return null
     const link=document.createElement('a')
     link.href=target.href
     link.target='_blank'
@@ -697,6 +718,7 @@ function appendPartners(parent,a){
   }
 }
 function setupTicket(a){
+  const official=externalLink(a.url,'Ver evento ↗')
   active=a
   vigo=a.id==='hackvigo'
   venue=a.site
@@ -705,21 +727,34 @@ function setupTicket(a){
     ticket.className='conference'
     ticket.innerHTML=`
       <div id="poster">
-        <small>${a.type} / ${escapeText(a.city)}</small>
+        <small>${escapeText(a.type)} / ${escapeText(a.city)}</small>
         <button type="button" id="close" aria-label="Cerrar evento">${symbol('Cerrar')}</button>
         <h2 id="title">${escapeText(a.name)}</h2>
       </div>
       <div id="stub">
-        <time ${a.start?'datetime="'+a.start+'"':''}><span><strong>${escapeText(a.date)}</strong><small>${escapeText(a.city)} · España</small></span></time>
+        <time><span><strong>${escapeText(a.date)}</strong><small>${escapeText(a.city)} · España</small></span></time>
         <hr>
         <h3>Ubicación orientativa</h3>
         <p>El mapa indica la ciudad. Consulta la sede y los horarios en la web del evento.</p>
         <div id="actions"><a target="_blank" rel="noopener">Ver evento ↗</a><button id="save"></button></div>
-        <small id="notice" role="status">Fuente · ${escapeText(a.origin||new URL(a.url).hostname)}</small>
+        <small id="notice" role="status">Fuente · ${escapeText(a.origin||official?.hostname||'Sin enlace verificado')}</small>
       </div>`
-    $('#actions a').href=a.url
   }
-  designTicket(ticket,a)
+  if(a.osixAction&&ActionArt.has(a)){
+    ticket.className='conference own-ticket'
+    ticket.dataset.art=ActionArt.kind(a)
+    $('#poster').replaceChildren($('#close'),ActionArt.poster(a,true))
+    $('#stub h3').textContent=a.location?.venue||a.city
+    $('#stub p').textContent=a.location?.address||'Municipio y sede por confirmar.'
+    $('#stub h3').before(Object.assign(document.createElement('p'),{textContent:ActionArt.description(a)}))
+    if(a.location?.point){
+      const [x,y]=a.location.point
+      $('#stub h3').nextElementSibling.append(' · ',externalLink('https://maps.apple.com/?daddr='+y+','+x,'Cómo llegar ↗'))
+    }
+  }else{
+    delete ticket.dataset.art
+    designTicket(ticket,a)
+  }
   if(vigo){
     $('#stub time strong').textContent=a.date
     $('#stub time small').textContent=a.start?'Fecha confirmada':'Fecha por confirmar'
@@ -728,7 +763,6 @@ function setupTicket(a){
     if(a.start)$('#stub time').dateTime=a.start
     $('#stub>small').textContent=a.location?.venue||'Vigo · Sede por anunciar'
     $('#actions a').textContent='Ver evento ↗'
-    $('#actions a').href=a.url
     $('#notice').textContent=''
   }
   const placeholder=value=>a.source_id==='dev.events'&&/T00:00:00(?:\.0+)?(?:Z|\+00:00)$/.test(value)
@@ -753,6 +787,19 @@ function setupTicket(a){
     organizer.textContent='Organiza · '+a.organizer
     $('#actions').before(organizer)
   }
+  if(a.specialPartners?.length){
+    const partner=document.createElement('p')
+    partner.className='special-partner'
+    partner.textContent='Partner especial · '
+    if(a.specialPartners.includes('Lovable')){
+      const logo=new Image()
+      logo.src='propios/lovable.svg'
+      logo.alt=''
+      partner.append(logo)
+    }
+    partner.append(a.specialPartners.join(', '))
+    $('#actions').before(partner)
+  }
   $('#actions').before(registrationSection(a))
   const detail=document.createElement('a')
   detail.href='agenda/eventos/'+encodeURIComponent(a.id)+'/'
@@ -764,21 +811,34 @@ function setupTicket(a){
     const archive=document.createElement('div')
     archive.className='edition'
     const heading=document.createElement('h3')
-    heading.textContent='Última edición documentada · '+dates.formatRange(new Date(a.previousStart),new Date(a.previousEnd))
-    const address=document.createElement('p')
-    address.textContent=a.previousEdition.place.venue+' · '+a.previousEdition.place.address
-    archive.append(heading,address,externalLink(a.previousEdition.place.geo,'Ver acceso A5 ↗'),externalLink(a.previousEdition.guide,'Guía de la edición ↗'))
+    const start=new Date(a.previousStart),end=new Date(a.previousEnd)
+    heading.textContent='Última edición documentada'
+    if(a.previousStart&&a.previousEnd&&start<=end)heading.textContent+=' · '+dates.formatRange(start,end)
+    archive.append(heading)
+    const place=a.previousEdition.place||{}
+    const text=[place.venue,place.address].filter(Boolean).join(' · ')
+    if(text)archive.append(Object.assign(document.createElement('p'),{textContent:text}))
+    for(const link of [externalLink(place.geo,'Ver ubicación ↗'),externalLink(a.previousEdition.guide,'Guía de la edición ↗')]){
+      if(link)archive.append(link)
+    }
     appendPartners(archive,a.previousEdition)
     $('#stub').append(archive)
   }
-  $('#actions a').className='primary'
+  const primary=$('#actions a')
+  primary.className='primary'
+  if(official)primary.href=official.href
+  else{
+    primary.removeAttribute('href')
+    primary.hidden=true
+  }
+  if(a.start)$('#stub time').dateTime=a.start
   $('#actions').insertAdjacentHTML('beforeend','<button id="share">'+symbol('Compartir')+'Compartir</button>')
   const note=$('#notice')
   $('#share').onclick=async()=>{
     const summary=[a.name,a.city,a.date].join(' · ')
-    const text=summary+' · '+a.url
+    const text=official?summary+' · '+official.href:summary
     try{
-      if(navigator.share){await navigator.share({title:a.name,text:summary,url:a.url});return}
+      if(navigator.share){await navigator.share({title:a.name,text:summary,url:official?.href});return}
       await navigator.clipboard.writeText(text)
       note.textContent='Copiado al portapapeles'
     }catch(err){
@@ -796,13 +856,15 @@ function setupTicket(a){
     note.textContent=toggleSaved(a)
     sync()
   }
-  if(a.xy&&a.start){
+  if((a.xy||!calendar.active)&&(a.start||a.expectedMonth)){
     const toggle=document.createElement('button')
     toggle.id='ticketView'
     function label(){toggle.textContent=calendar.active?'Ver en el mapa':'Ver en el calendario'}
     label()
     toggle.onclick=()=>{
+      stopScene()
       calendar.forEvent(a)
+      if(!a.xy){closeEvent(false);return}
       label()
       render()
       calendar.write(a.id)
@@ -813,7 +875,7 @@ function setupTicket(a){
   }
   $('#close').onclick=()=>closeEvent()
 }
-function focusVenue(){
+function focusVenue(instant=false){
   ticket.style.removeProperty('--map-space')
   map?.resize()
   if(!map||!active.xy)return
@@ -827,8 +889,8 @@ function focusVenue(){
   const inside=p.x>left+35&&p.x<right-35&&p.y>top+28&&p.y<bottom-32
   const zoom=map.getZoom()
   // En vista de ciudad mantener la escala. Desde España acercar como máximo un nivel.
-  const target=Math.max(zoom,Math.min(zoom+1,map.getMinZoom()+1.5))
-  if(inside&&target===zoom)return
+  const target=active.osixAction?Math.max(zoom,12):Math.max(zoom,Math.min(zoom+1,map.getMinZoom()+1.5))
+  if(inside&&target===zoom&&!active.osixAction)return
   const offset=[(left+right-box.width)/2,(top+bottom-box.height)/2]
   if(mobile()&&home){
     // Junto al límite sur la cámara no siempre puede elevar el marcador.
@@ -838,11 +900,12 @@ function focusVenue(){
     const y=box.height/2+(mercY(active.xy)-mercY(south))*512*2**target
     ticket.style.setProperty('--map-space',Math.max(192,Math.ceil(y)+78)+'px')
   }
-  map.easeTo({center:active.xy,zoom:target,offset,duration})
+  map.easeTo({center:active.xy,zoom:target,offset,duration:instant?0:duration})
 }
 // Capture the trigger before the map resizes and the directory disappears.
 let launchPoint, flight=[]
 function stopFlight(){
+  stopScene()
   flight.forEach(a=>a.cancel())
   flight=[]
   $('.ticket-pulse')?.remove()
@@ -874,8 +937,14 @@ function fadeDirectory(){
   back.scrollTop=list.scrollTop
   fly(back,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX(-22px)'}],460).onfinish=()=>back.remove()
 }
-function reveal(){
+function reveal(delay=0){
   if(!motionAllowed())return
+  if(ticket.classList.contains('own-ticket')){
+    const impact=ticket.dataset.art==='impact'
+    fly(ticket,[{clipPath:impact?'inset(50% 0 50%)':'inset(0 100% 0 0)'},{clipPath:'inset(0)'}],delay?760:460,delay)
+    fly($('#stub'),[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],420,delay+290)
+    return
+  }
   const r=ticket.getBoundingClientRect()
   const p=launchPoint||{x:r.left+r.width/2,y:r.top+65}
   const dx=p.x-r.left, dy=p.y-r.top
@@ -947,9 +1016,14 @@ function openEvent(e,a){
   window.scrollTo(0,0)
   $('#close').focus({preventScroll:true})
 
-  declutter()
-  if(!calendar.active)focusVenue()
-  reveal()
+  const special=!calendar.active&&a.osixAction&&ActionArt.has(a)&&motionAllowed()
+  const binary=special&&ActionArt.kind(a)==='impact'
+  if(special)eventScene(a)
+  if(!binary){
+    declutter()
+    if(!calendar.active&&(!special||a.xy))focusVenue()
+  }
+  reveal(binary?impactTiming.reveal:special?1720:0)
 }
 function closeEvent(restore=true){
   stopFlight()
@@ -977,3 +1051,16 @@ function closeEvent(restore=true){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&showing&&!$('#newsletter').open)closeEvent()})
 updateFeed()
+
+// Los carteles de la portada abren la misma ficha que el mapa.
+if(embedded)window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='osix-event')return
+  const id=event.data.id
+  const entry=agenda.find(item=>item.osixAction&&item.id===id)
+  if(entry){
+    if(showing)closeEvent(false)
+    if(calendar.active)$('#mapView').click()
+    openEvent(null,entry)
+  }
+  else if(!stamp)params.set('evento',id)
+})

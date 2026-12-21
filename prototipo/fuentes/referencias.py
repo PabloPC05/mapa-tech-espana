@@ -5,7 +5,7 @@ import re
 
 # Páginas revisadas del evento. No extrapolar a otras rutas del dominio.
 _OFICIALES = {
-    'hackasturias.com', 'hackudc.com', 'hackupc.com', 'vixia.osix.tech',
+    'hackasturias.com', 'hackudc.com', 'hackupc.com', 'vixia.osix.tech', 'impacthon.osix.tech',
     'globalgamejam.granadajam.com', 'cdstechchallenge.com',
     'caixabankdualiza.es/hackathon-fp-up-iv-edicion',
     'landing.mobileworldcapital.com/more-than-a-hack-{año}',

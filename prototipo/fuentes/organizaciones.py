@@ -23,7 +23,7 @@ REGIONES = {
 PROVINCIAS = {p: region for region, provincias in REGIONES.items() for p in provincias}
 
 # Cadenas de organizador revisadas que no identifican por sí solas el tipo de entidad.
-REVISADOS = {'NetMAD','Ajebask Bizkaia','Granada Jam','Spring I/O','Nerdearla',
+REVISADOS = {'GPUL','MultitecUA','ACADEVI','MálagaJam','Hackers@UPC','CaixaBank Dualiza','Associação Drupal Portugal','NetMAD','Ajebask Bizkaia','Granada Jam','Spring I/O','Nerdearla',
              'Mobile World Capital Barcelona','Barça Innovation Hub','Metrica Sports'}
 ENTIDAD = re.compile(r'\b(?:asociación|asociacion|associació|ayuntamiento|ajuntament|universidad|universitat|'
                      r'fundación|foundation|cámara|instituto|escuela|facultad|colegio|comunidad|community|'
@@ -82,7 +82,7 @@ def _cities(path):
 def _organizers(event):
     org = event.get('organizer')
     # En esta ficha el separador enumera entidades. En IDiA introduce su nombre completo.
-    if event['id']=='morethanahack2027barcelona' and isinstance(org,str):
+    if event['id'] in ('morethanahack2027barcelona','fpup2027valladolid','drupaliberia2027oviedo') and isinstance(org,str):
         org = org.split(' · ')
     for value in org if isinstance(org,list) else [org]:
         if isinstance(value,str):
@@ -104,6 +104,14 @@ def generar(feed,root):
         city = geografia.CITY_KEYS.get(_key(town))
         if city not in regions or not _https(url) or not _https(source):
             return
+        # La ficha sigue sirviendo de evidencia aunque no exista un perfil estable.
+        if event_id:
+            target=urlsplit(url)
+            if (target.hostname in ('dev.events','www.dev.events') or
+                    target.path.startswith('/events/') and target.hostname=='gdg.community.dev' or
+                    re.fullmatch(r'(?:www[.])?eventbrite[.](?:es|com)',target.hostname or '') and '/e/' in target.path or
+                    target.hostname in ('meetup.com','www.meetup.com') and '/events/' in target.path):
+                url=None
         normalized = _key(name)
         key = (city,ALIAS.get(normalized,normalized))
         if key not in directory:
@@ -112,6 +120,8 @@ def generar(feed,root):
             directory[key] = dict(name=name.strip(),city=city,region=regions[city],
                                   coords=geografia.coords(city,{}),url=url,source=source,
                                   eventIds=[],kind='organizador' if event_id else 'comunidad')
+        if url and not directory[key]['url']:
+            directory[key]['url']=url
         ids = directory[key]['eventIds']
         if event_id and event_id not in ids:
             ids.append(event_id)

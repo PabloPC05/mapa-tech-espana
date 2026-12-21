@@ -1,0 +1,14 @@
+{
+  "Barcelona": [
+    {
+      "venue": "Fira Gran Via · Acceso Norte",
+      "address": "Carrer del Foc, 37",
+      "postalCode": "08038",
+      "point": [
+        2.1374922,
+        41.3547184
+      ],
+      "venueSource": "https://events.linuxfoundation.org/kubecon-cloudnativecon-europe/attend/venue-travel/"
+    }
+  ]
+}

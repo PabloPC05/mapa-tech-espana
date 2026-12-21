@@ -1,6 +1,36 @@
 {
-  "updatedAt": "2026-12-21T17:46:30.840054+00:00",
+  "updatedAt": "2026-12-21T19:24:49.925234+00:00",
   "organizations": [
+    {
+      "name": "ACADEVI",
+      "city": "Las Palmas de Gran Canaria",
+      "region": "Canarias",
+      "coords": [
+        -15.41573,
+        28.10178
+      ],
+      "url": "https://www.acadevi.es/global-game-jam/",
+      "source": "https://www.acadevi.es/global-game-jam/",
+      "eventIds": [
+        "ggj27machanguitojam2027grancanaria"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "ACADEVI",
+      "city": "San Cristóbal de La Laguna",
+      "region": "Canarias",
+      "coords": [
+        -16.3263,
+        28.5099
+      ],
+      "url": "https://www.acadevi.es/global-game-jam/",
+      "source": "https://www.acadevi.es/global-game-jam/",
+      "eventIds": [
+        "ggj27machanguitojam2027tenerife"
+      ],
+      "kind": "organizador"
+    },
     {
       "name": "Ajebask Bizkaia",
       "city": "Bilbao",
@@ -9,10 +39,40 @@
         -2.92528,
         43.26271
       ],
-      "url": "https://www.eventbrite.es/e/entradas-inteligencia-artificial-el-presente-y-el-futuro-de-las-empresas-2007174995443",
+      "url": null,
       "source": "https://www.eventbrite.es/e/entradas-inteligencia-artificial-el-presente-y-el-futuro-de-las-empresas-2007174995443",
       "eventIds": [
         "inteligenciaartificialelpresenteyelfuturodelasempresas2027bilbao"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Asociación Española de Drupal",
+      "city": "Oviedo",
+      "region": "Asturias",
+      "coords": [
+        -5.84476,
+        43.36029
+      ],
+      "url": "https://classic.drupal.org/community/events/drupal-iberia-2027-2027-03-12",
+      "source": "https://classic.drupal.org/community/events/drupal-iberia-2027-2027-03-12",
+      "eventIds": [
+        "drupaliberia2027oviedo"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Associação Drupal Portugal",
+      "city": "Oviedo",
+      "region": "Asturias",
+      "coords": [
+        -5.84476,
+        43.36029
+      ],
+      "url": "https://classic.drupal.org/community/events/drupal-iberia-2027-2027-03-12",
+      "source": "https://classic.drupal.org/community/events/drupal-iberia-2027-2027-03-12",
+      "eventIds": [
+        "drupaliberia2027oviedo"
       ],
       "kind": "organizador"
     },
@@ -43,6 +103,21 @@
       "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
       "eventIds": [
         "morethanahack2027barcelona"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "CaixaBank Dualiza",
+      "city": "Valladolid",
+      "region": "Castilla y León",
+      "coords": [
+        -4.72353,
+        41.65541
+      ],
+      "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+      "source": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+      "eventIds": [
+        "fpup2027valladolid"
       ],
       "kind": "organizador"
     },
@@ -88,6 +163,36 @@
         "dotnetconf2026zaragoza"
       ],
       "kind": "comunidad"
+    },
+    {
+      "name": "Fundación Empresa Familiar CyL",
+      "city": "Valladolid",
+      "region": "Castilla y León",
+      "coords": [
+        -4.72353,
+        41.65541
+      ],
+      "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+      "source": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+      "eventIds": [
+        "fpup2027valladolid"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Fundación Telefónica",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": null,
+      "source": "https://www.eventbrite.es/e/global-game-jam-2027-42-barcelona-tickets-2006916658751",
+      "eventIds": [
+        "ggj2742barcelonafundaciontelefonica"
+      ],
+      "kind": "organizador"
     },
     {
       "name": "GDG A Coruña",
@@ -240,7 +345,7 @@
         -2.4543,
         42.4638
       ],
-      "url": "https://gdg.community.dev/events/details/google-gdg-la-rioja-presents-devfest-2026-coderioja/",
+      "url": null,
       "source": "https://gdg.community.dev/events/details/google-gdg-la-rioja-presents-devfest-2026-coderioja/",
       "eventIds": [
         "712fb9b2373d3c0ff75e0aee"
@@ -584,10 +689,25 @@
         -0.37966,
         39.47391
       ],
-      "url": "https://dev.events/conferences/gen-ai-summit-eu-h-idgnc7",
+      "url": null,
       "source": "https://dev.events/conferences/gen-ai-summit-eu-h-idgnc7",
       "eventIds": [
         "genaisummiteu2027valencia"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "GPUL",
+      "city": "A Coruña",
+      "region": "Galicia",
+      "coords": [
+        -8.396,
+        43.37135
+      ],
+      "url": "https://hackudc.com/",
+      "source": "https://hackudc.com/",
+      "eventIds": [
+        "hackudc2027acoruna"
       ],
       "kind": "organizador"
     },
@@ -607,6 +727,21 @@
       "kind": "organizador"
     },
     {
+      "name": "Hackers@UPC",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://hackupc.com/",
+      "source": "https://hackupc.com/",
+      "eventIds": [
+        "hackupc"
+      ],
+      "kind": "organizador"
+    },
+    {
       "name": "ICLBM CONFERENCE",
       "city": "Sant Boi de Llobregat",
       "region": "Cataluña",
@@ -614,7 +749,7 @@
         2.0419,
         41.335
       ],
-      "url": "https://www.eventbrite.com/e/world-conference-on-artificial-intelligence-in-supply-chain-and-operations-tickets-2004412076478",
+      "url": null,
       "source": "https://www.eventbrite.com/e/world-conference-on-artificial-intelligence-in-supply-chain-and-operations-tickets-2004412076478",
       "eventIds": [
         "ab58c479927accc95043cf34"
@@ -633,6 +768,36 @@
       "source": "https://idia.es/ciberidia/2027",
       "eventIds": [
         "ciberidia2027zaragoza"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Madrid Machine Learning Meetup",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": null,
+      "source": "https://www.meetup.com/madrid-machine-learning-meetup/events/317519476/",
+      "eventIds": [
+        "003afa7e4cbb3cfa6bad54b2"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "MálagaJam",
+      "city": "Málaga",
+      "region": "Andalucía",
+      "coords": [
+        -4.42034,
+        36.72016
+      ],
+      "url": "https://malagajam.com/",
+      "source": "https://malagajam.com/",
+      "eventIds": [
+        "ggj27malagajamweekendxxi"
       ],
       "kind": "organizador"
     },
@@ -667,6 +832,21 @@
       "kind": "organizador"
     },
     {
+      "name": "MultitecUA",
+      "city": "San Vicente del Raspeig",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.5344,
+        38.4271
+      ],
+      "url": "https://multitecua.com/",
+      "source": "https://multitecua.com/",
+      "eventIds": [
+        "ggj27gamejamalicante"
+      ],
+      "kind": "organizador"
+    },
+    {
       "name": "Nerdearla",
       "city": "Madrid",
       "region": "Madrid",
@@ -674,7 +854,7 @@
         -3.70256,
         40.4165
       ],
-      "url": "https://dev.events/conferences/nerdearla-espana-2027-0yrnpb9m",
+      "url": null,
       "source": "https://dev.events/conferences/nerdearla-espana-2027-0yrnpb9m",
       "eventIds": [
         "49b6b4848a4af5dd487ac43a"
@@ -689,10 +869,25 @@
         -3.70256,
         40.4165
       ],
-      "url": "https://www.eventbrite.es/e/entradas-netmad-1-meetup-de-automatizacion-de-redes-en-madrid-2006384575275",
+      "url": null,
       "source": "https://www.eventbrite.es/e/entradas-netmad-1-meetup-de-automatizacion-de-redes-en-madrid-2006384575275",
       "eventIds": [
         "netmad1meetupdeautomatizacionderedesenmadrid2027madrid"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "OSIX Tech",
+      "city": "Santiago de Compostela",
+      "region": "Galicia",
+      "coords": [
+        -8.54569,
+        42.88052
+      ],
+      "url": "https://osix.tech/",
+      "source": "https://impacthon.osix.tech/",
+      "eventIds": [
+        "impacthon2027"
       ],
       "kind": "organizador"
     },
@@ -730,7 +925,7 @@
         -0.37966,
         39.47391
       ],
-      "url": "https://dev.events/conferences/spring-i-o-2027-jf4qaglb",
+      "url": null,
       "source": "https://dev.events/conferences/spring-i-o-2027-jf4qaglb",
       "eventIds": [
         "springio2027valencia"
@@ -758,7 +953,7 @@
         2.15899,
         41.38879
       ],
-      "url": "https://dev.events/conferences/kube-con-cloud-native-con-europe-2027-xq2-xm6",
+      "url": null,
       "source": "https://dev.events/conferences/kube-con-cloud-native-con-europe-2027-xq2-xm6",
       "eventIds": [
         "kubeconcloudnativeconeurope2027barcelona"
@@ -773,25 +968,10 @@
         -0.48149,
         38.34517
       ],
-      "url": "https://www.eventbrite.es/e/ai-native-sdlc-de-senales-a-prod-tickets-2004446539558",
+      "url": null,
       "source": "https://www.eventbrite.es/e/ai-native-sdlc-de-senales-a-prod-tickets-2004446539558",
       "eventIds": [
         "d8b5aeea29e98264437d8487"
-      ],
-      "kind": "organizador"
-    },
-    {
-      "name": "Valencia Networking Events",
-      "city": "Valencia",
-      "region": "Comunidad Valenciana",
-      "coords": [
-        -0.37966,
-        39.47391
-      ],
-      "url": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
-      "source": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
-      "eventIds": [
-        "tuesdayartificialintelligencetalksfordigitalnomadsexpats2026valencia"
       ],
       "kind": "organizador"
     }
