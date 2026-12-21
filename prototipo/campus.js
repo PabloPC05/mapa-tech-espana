@@ -246,9 +246,32 @@ function frame(items,maxZoom=16){
   points.forEach(a=>bounds.extend(a.xy))
   map.fitBounds(bounds,{padding:inset(),maxZoom:Math.min(maxZoom ?? MAX_MAP_ZOOM,MAX_MAP_ZOOM),duration})
 }
+// A escala nacional los dos ejes quedan fijos. Al acercarse se libera solo
+// el recorrido que deja de caber en el encuadre, en coordenadas Mercator.
+let home
+function limitCamera({center,zoom}){
+  if(!home)return {center}
+  const ratio=2**(home.zoom-Math.max(zoom,home.zoom))
+  const clamp=(v,min,max,base)=>Math.max(min+(base-min)*ratio,Math.min(max+(base-max)*ratio,v))
+  const point=maplibregl.MercatorCoordinate.fromLngLat(center)
+  point.x=clamp(point.x,home.sw.x,home.ne.x,home.origin.x)
+  point.y=clamp(point.y,home.ne.y,home.sw.y,home.origin.y)
+  return {center:point.toLngLat()}
+}
+function fitScreen(){
+  const padding=inset()
+  const canvas=map.getCanvas()
+  if(canvas.clientWidth<=padding.left+padding.right||canvas.clientHeight<=padding.top+padding.bottom)return
+  const camera=map.cameraForBounds(GeoES.bounds,{padding})
+  if(!camera)return
+  const merc=p=>maplibregl.MercatorCoordinate.fromLngLat(p)
+  home={...camera,sw:merc(GeoES.bounds[0]),ne:merc(GeoES.bounds[1]),origin:merc(camera.center)}
+  map.setMinZoom(camera.zoom)
+}
 function national(){
   if(!map)return
-  map.fitBounds(GeoES.bounds,{padding:inset(),duration})
+  fitScreen()
+  if(home)map.easeTo({center:home.center,zoom:home.zoom,duration})
 }
 function unfold(){
   collapsed=false
@@ -328,7 +351,7 @@ $('#fit').onclick=()=>{if(showing)closeEvent(false);render();national()}
 $('#plus').onclick=()=>map?.zoomIn({duration})
 $('#minus').onclick=()=>map?.zoomOut({duration})
 $('#query').oninput=()=>{if(showing)closeEvent(false);refresh()}
-window.addEventListener('resize',()=>{if(map)declutter()})
+
 function offline(){
   clearTimeout(timer)
   $('#credit').innerHTML=localCredit
@@ -390,8 +413,17 @@ async function start(){
     await GeoES.style(design,country)
     const instance=new maplibregl.Map({container:'map',style:design,pixelRatio:Math.min(devicePixelRatio,1.5),center,zoom:5,renderWorldCopies:false,minZoom:3.1,maxZoom:MAX_MAP_ZOOM,dragRotate:false,touchPitch:false,maxPitch:0,
       transformRequest:GeoES.transformRequest,
-      transformCameraUpdate:({center})=>({center:new maplibregl.LngLat(Math.max(-13,Math.min(4.6,center.lng)),Math.max(32,Math.min(44,center.lat)))}),attributionControl:false})
+      transformCameraUpdate:limitCamera,attributionControl:false})
     map=instance
+    fitScreen()
+    instance.on('resize',()=>{
+      if(map!==instance)return
+      const atHome=home&&instance.getZoom()<=home.zoom+.001
+      fitScreen()
+      if(home&&atHome)instance.jumpTo({center:home.center,zoom:home.zoom})
+      else instance.jumpTo({center:instance.getCenter()})
+      scheduleSync()
+    })
     instance.touchZoomRotate.disableRotation()
     instance.scrollZoom.setZoomRate(1/165)
     const plus=$('#plus'),minus=$('#minus')
@@ -404,7 +436,7 @@ async function start(){
       updateList()
       coordinates()
       const z=instance.getZoom()
-      const maximum=z>=instance.getMaxZoom(),minimum=z<=instance.getMinZoom()
+      const maximum=z>=instance.getMaxZoom(),minimum=z<=instance.getMinZoom()+.00001
       if(plus.disabled!==maximum)plus.disabled=maximum
       if(minus.disabled!==minimum)minus.disabled=minimum
     }
@@ -418,7 +450,9 @@ async function start(){
     instance.on('moveend',scheduleSync)
     instance.on('remove',()=>cancelAnimationFrame(frameId))
     $('#credit').innerHTML='<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://dev.events/EU/ES">dev.events</a> · <a href="https://www.geonames.org/">GeoNames</a>'
-    if(showing)focusVenue();else national()
+    if(home)instance.jumpTo({center:home.center,zoom:home.zoom})
+    if(showing)focusVenue()
+    scheduleSync()
     render()
     map.once('load',coordinates)
   }catch(error){console.warn(error);offline()}
