@@ -29,6 +29,4 @@ La primera ejecución crea `datos/agenda.sqlite3` y revisa las fuentes estudiant
 - [Cobertura y atribuciones](FUENTES.md)
 - [Mediciones](MEDICIONES.md)
 - [Operación y copias de seguridad](OPERACION-OSIX.md)
-- [Comparativa de los cuatro mapas experimentales](prototipo/mapas/vistas/comparativa.jpg). Abre `/mapas/comparar.html` desde el servidor local para probarlos.
-- [Propuesta histórica de exploración por zona](PROPUESTA.md)
 - [Guía de trabajo](AGENTS.md)

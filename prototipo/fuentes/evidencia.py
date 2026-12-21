@@ -119,19 +119,40 @@ def _request(task,text):
         raw=json.loads(response.read(65536))
     return json.loads(raw['choices'][0]['message']['content'] if endpoint else raw['response'])
 
-def analyze(c,text,task):
+def registration_links(soup,base):
+    from urllib.parse import urljoin,urlsplit
+    links={}
+    if not soup:return links
+    for node in soup.select('a[href]'):
+        label=' '.join(node.stripped_strings)
+        if not re.search(r'inscri|registro|regístrate|apúntate|entradas|ticket|register|sign up|reserva',label,re.I):continue
+        try:
+            url=urljoin(base,node['href'])
+            estilos.host(url)
+            if urlsplit(url).query or urlsplit(url).fragment or len(url)>250:continue
+        except ValueError:continue
+        links[url]=label[:120]
+        if len(links)>=12:break
+    return links
+
+
+def analyze(c,text,task,links=None):
     if task not in ('scope','event'):raise ValueError('Tarea no admitida')
     clean=re.sub(r'\S+@\S+|(?:\+?\d[ \-.]?){9,15}', '[omitido]',text[:18000])
-    digest=sha256(clean.encode()).hexdigest()
+    links=links or {}
+    if task=='event' and links:
+        clean+='\nEnlaces de inscripción (cita el texto visible del botón)\n'+json.dumps(links,ensure_ascii=False)
+    digest=sha256(('v2:'+clean).encode()).hexdigest()
     row=c.execute('SELECT result_json FROM extraction_cache WHERE digest=? AND task=?',(digest,task)).fetchone()
     if row:return json.loads(row[0] or '{}')
     if not clean or not (os.getenv('OSIX_LLM_URL') or os.getenv('OSIX_OLLAMA_MODEL')):return {}
     limit=int(os.getenv('OSIX_LLM_DAILY_LIMIT','12'))
     if c.execute("SELECT count(*) FROM extraction_cache WHERE created_at>=date('now')").fetchone()[0]>=limit:return {}
-    if not c.execute("INSERT OR IGNORE INTO extraction_cache(digest,task,version) VALUES(?,?,'1')",(digest,task)).rowcount:return {}
+    if not c.execute("INSERT OR IGNORE INTO extraction_cache(digest,task,version) VALUES(?,?,'2')",(digest,task)).rowcount:return {}
     result={};error=None
     try:
         answer=_request(task,clean)
+        dates={}
         for k in (('eligibility','category') if task=='scope' else ('start','end','venue','registration','status')):
             entry=answer.get(k)
             if not isinstance(entry,dict):continue
@@ -140,15 +161,25 @@ def analyze(c,text,task):
             if not isinstance(val,str) or not 0<len(val)<=250:continue
             if k in ('start','end'):
                 if re.search(r'deadline|inscrip|registration|plazo',q,re.I):continue
-                try:
-                    if not supported(q,date.fromisoformat(val),date.fromisoformat(val)):continue
-                except ValueError:continue
+                try:dates[k]=(date.fromisoformat(val),q)
+                except ValueError:pass
+                continue
             elif k=='eligibility':
-                if val not in ('student','general') or not re.search(r'estudiant|alumnado|student|universitari',q,re.I):continue
+                if val not in ('student','general'):continue
+                if val=='student' and not re.search(r'estudiant|alumnado|student|universitari',q,re.I):continue
             elif k=='category':
                 if val not in ('Hackathons','Meetups','CTF','Charlas','Talleres','Competiciones','Conferencias'):continue
-            elif val not in q or (k=='registration' and not val.startswith('https://')):continue
+            elif k=='registration':
+                if val not in q and (val not in links or links[val] not in q):continue
+                try:estilos.host(val)
+                except ValueError:continue
+            elif val not in q:continue
             result[k]=dict(value=val,quote=q)
+        if dates:
+            first=dates.get('start',dates.get('end'))[0]
+            last=dates.get('end',dates.get('start'))[0]
+            if first<=last and all(supported(q,first,last) or supported(q,d,d) for d,q in dates.values()):
+                for k,(d,q) in dates.items():result[k]=dict(value=d.isoformat(),quote=q)
     except Exception as exc:error=type(exc).__name__
     c.execute('UPDATE extraction_cache SET result_json=?,error=? WHERE digest=? AND task=?',
               (json.dumps(result),error,digest,task))

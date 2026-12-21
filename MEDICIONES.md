@@ -1,5 +1,11 @@
 # Medición de la agenda
 
+## Revisión del catálogo estudiantil · propuesta para revisión
+
+El ensayo del 21 de diciembre sobre una copia de SQLite mantuvo 9 eventos. El filtro de tecnología apartó 15 asociaciones y quedan 32 organizaciones. Las notas de Bisounds y Kreios Space tienen más de 24 meses y queda Myko. La caída bloqueó la actualización automática. El árbol de esta rama contiene una muestra independiente para revisar esas bajas antes de aceptar la nueva referencia.
+
+De 15 ramas IEEE hay 13 con municipio y 6 con enlace contrastado. El dominio ieeesb.es enlazado desde ETSIT Madrid falló durante la consulta. Se obtuvieron 9 paletas, 6 logos y dos puntos de sede. Los demás marcadores son aproximados. No se descubrieron nuevas sesiones confirmadas en este rastreo. Dos pistas pasaron al flujo de altas para revisión.
+
 ## Cambio de ámbito del 21 de diciembre de 2026
 
 El ensayo, la migración local y una reconstrucción desde SQLite vacío produjeron 9 eventos, 47 organizaciones y 3 proyectos. De los 79 eventos visibles anteriores se conservaron 9 con prueba estudiantil, 7 fechados y 2 sin día confirmado. Son ocho hackathones y un CTF. Hay 2 vínculos directos con un colectivo y 7 convocatorias acreditadas por su público. Las nueve convocatorias y los tres proyectos parten de páginas seleccionadas. No se contabilizan como descubrimientos autónomos. Las 59 fichas pasan la auditoría HTML. Ningún evento tiene por ahora el conjunto completo de sede y dirección exigido para el marcado Event. La muestra no permite estimar cobertura nacional.

@@ -30,6 +30,7 @@ def document(url):
 
 def setup(c):
     for sql in [
+        'CREATE TABLE IF NOT EXISTS venue_points(event_id TEXT PRIMARY KEY REFERENCES events,signature TEXT,place TEXT)',
         'CREATE TABLE IF NOT EXISTS documents(digest TEXT PRIMARY KEY,body TEXT NOT NULL)',
         'CREATE TABLE IF NOT EXISTS monitored(url TEXT PRIMARY KEY,kind TEXT,last_attempt TEXT,last_ok TEXT,error TEXT,failures INTEGER DEFAULT 0)',
         'CREATE TABLE IF NOT EXISTS activity(organization_id TEXT REFERENCES organizations, event_id TEXT REFERENCES events, day TEXT, PRIMARY KEY(organization_id,event_id))',
@@ -83,9 +84,38 @@ def university(c,name,url=None):
     return ident
 
 def town(c,city):
-    if not city:return None
-    rows=c.execute('SELECT id FROM municipalities WHERE name=?',(city,)).fetchall()
-    return rows[0][0] if len(rows)==1 else None
+    code=geografia.municipality_id(city)
+    return code if c.execute('SELECT 1 FROM municipalities WHERE id=?',(code,)).fetchone() else None
+
+
+def organizer_matches(c,src,item):
+    # La URL de detalle nunca sustituye al canal acreditado.
+    actual=estilos.norm(item.get('organizer') or '')
+    if actual and actual==estilos.norm(src['name']):return True
+    row=c.execute("""SELECT url,kind FROM organization_channels WHERE id=? AND organization_id=?
+        AND enabled=1 AND verified_at IS NOT NULL""",(src.get('id'),src['organization_id'])).fetchone()
+    if not row:return False
+    channel_url,kind=row
+    base,target=urlsplit(channel_url),urlsplit(item['url'])
+    domain=base.hostname.removeprefix('www.')
+    scoped=target.hostname.removeprefix('www.')==domain
+    shared=domain in {'gdg.community.dev','luma.com','lu.ma','eventbrite.com','eventbrite.es','meetup.com','mlh.io','mlh.com'}
+    if shared:
+        slug=base.path.strip('/').split('/')[0]
+        if not scoped or not slug:return False
+        if domain=='gdg.community.dev':
+            scoped=slug.startswith('gdg-on-campus-') and target.path.startswith('/events/details/'+slug+'-')
+        else:
+            scoped=target.path.startswith('/'+slug+'/') and slug not in ('e','o','event','events','calendar')
+    elif base.path.strip('/') and src.get('adapter')!='tribe' and kind!='ical':
+        scoped=scoped and (target.path==base.path or target.path.startswith(base.path.rstrip('/')+'/'))
+    if not scoped:return False
+    if not actual:return True
+    full=estilos.norm(src['name'])
+    alias=estilos.norm(re.split(r'\s+[-–]\s+',src['name'])[0])
+    return len(actual)>=6 and (actual==alias or full in actual or
+        (actual.startswith(('ieee','gdgoncampus')) and len(actual)>12 and actual in full))
+
 
 def channel(c,ident,url,source,adapter=None):
     try:domain=estilos.host(url).removeprefix('www.')
@@ -120,12 +150,31 @@ def directories(c,src,doc):
         for node in soup.select('.tmm_member .tmm_names'):
             name=plain(node)
             links=[a['href'] for a in node.find_parent(class_='tmm_member').select('a[href^="https://"]')]
-            organization(c,doc,'IEEE · '+name,'IEEE Student Branch',name,name,links=links)
+            city,*reference=src.get('branches',{}).get(name,[None])
+            if reference:
+                try:
+                    page=document(reference[0])
+                    if reference[1] not in page[1]:raise ValueError('Rama no acreditada')
+                    target=reference[2] if len(reference)>2 else page[0]
+                    if target!=page[0] and not page[2].find('a',href=target):raise ValueError('Enlace ausente')
+                    links.append(target)
+                except Exception:
+                    hold(c,'organization',reference[0],'branch_unverified',{'name':name})
+                    reference=[]
+            ident=organization(c,doc,'IEEE · '+name,'IEEE Student Branch',name,name,city,links)
+            if reference:
+                proof(c,'organization',ident,page,'website',target,reference[1])
+                c.execute('UPDATE organization_channels SET source_url=? WHERE organization_id=? AND url=?',(page[0],ident,target))
     elif kind=='upm':
         if 'Asociaciones de estudiantes' not in text:raise ValueError('Índice UPM desconocido')
         for node in soup.select('.jet-listing-grid__item'):
             title=node.select_one('h3.jet-listing-dynamic-field__content')
             if not title:continue
+            if not re.search(r'rob[oó]tica|tecnolog|software|electr[oó]nica|emprend|programaci[oó]n|engineering|technology|videojuegos|formula student|\bRESET\b|\bIAESTE\b',plain(title),re.I):
+                ident=key('Asociación estudiantil','Universidad Politécnica de Madrid',estilos.norm(plain(title)))
+                c.execute('''UPDATE organizations SET status='quarantine',status_reason='outside_tech'
+                    WHERE id=? AND source_url=? AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=? AND status='active')''',(ident,url,ident))
+                continue
             links=[a['href'] for a in node.select('a[href^="https://"]') if not re.search('twitter.com|facebook.com|linkedin.com|x.com/|youtube.com|discord.gg',a['href'])]
             organization(c,doc,plain(title),'Asociación estudiantil',plain(title),'Universidad Politécnica de Madrid','Madrid',links)
     elif kind=='gdg':
@@ -156,6 +205,8 @@ def monitored(c,src,doc):
     c.execute('INSERT OR REPLACE INTO monitored VALUES(?,?,?,?,NULL,0)',(src['url'],src['adapter'],now(),now()))
 
 def read(src):
+    if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
+        return None
     try:return document(src['url'])
     except Exception as exc:return exc
 
@@ -181,11 +232,24 @@ def startup(c,src,doc):
     if not all(q in text for q in (name,src['program'],src['quote'])):raise ValueError('Programa o fundadores sin prueba')
     ident=key('startup',name,src['university'])
     if c.execute("SELECT 1 FROM startups WHERE id=? AND status='archived'",(ident,)).fetchone():return
+    published=src.get('published')
+    if not published and src.get('adapter')=='program':
+        hold(c,'startup',url,'unknown_publication_date',dict(name=name))
+        return
+    if published:
+        if published not in text:raise ValueError('Fecha de publicación sin verificar')
+        day=datetime.strptime(published.replace('.','/'),'%d/%m/%Y').date().isoformat()
+        if day>str(descubrir.today()):raise ValueError('Publicación futura')
+        if c.execute("SELECT date(?)<date('now','-24 months')",(day,)).fetchone()[0]:
+            c.execute("UPDATE startups SET status='archived',status_reason='historical_source' WHERE id=? AND (last_confirmed_at IS NULL OR date(last_confirmed_at)<date('now','-24 months'))",(ident,))
+            hold(c,'startup',url,'historical_source',dict(name=name,quote=published))
+            return
     legal=document(src['legal']) if src.get('legal') else doc
     stage=src['stage']
     c.execute('''INSERT INTO startups(id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,website,reconfirm_due_at)
         VALUES(?,?,?,?,'student',?,?,?,datetime('now','+6 months')) ON CONFLICT(id) DO NOTHING''',
         (ident,name,university(c,src['university']),src['program'],stage,url,src.get('website')))
+    if published:proof(c,'startup',ident,doc,'datePublished',day,published)
     proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
     verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
 
@@ -243,13 +307,26 @@ def event(c,src,doc):
     org=src.get('organization')
     fields=dict(eligibility=('organizer' if org else 'audience',src['quote']),name=(label,label),city=(city,locality))
     item=dict(name=label,url=src.get('public',url),type=src.get('type','Hackathons'),city=city,start=None,end=None)
-    interval=confirmed_interval(soup,label,city)
-    if interval and not src.get('dates'):
+    interval=confirmed_interval(soup,src.get('structuredName',label),city)
+    if interval:
         item.update(start=interval[0],end=interval[1])
-    elif src.get('dates'):
-        quote=src['dates']
-        if quote not in text:raise ValueError('Fecha modificada')
+    elif src.get('dates') or src.get('dateMode'):
+        quote=src.get('dates')
+        if src.get('dateMode'):
+            found={}
+            for pattern in evidencia.DATES:
+                for match in pattern.finditer(text):
+                    if bool(match.groupdict().get('last'))!=(src['dateMode']=='range'):continue
+                    try:found[evidencia.interval(match.group())]=match.group()
+                    except ValueError:continue
+            if len(found)==1:quote=next(iter(found.values()))
+        if not quote or quote not in text:
+            hold(c,'event',url,'date_review',dict(id=ident))
+            return
         a,b=evidencia.interval(quote)
+        if c.execute("SELECT 1 FROM events WHERE id=? AND status='archived'",(ident,)).fetchone() and b>=descubrir.today():
+            hold(c,'event',url,'new_edition',dict(id=ident,quote=quote))
+            return
         if b<descubrir.today():return
         item.update(start=a.isoformat(),end=b.isoformat())
         fields['start']=(item['start'],quote)
@@ -260,6 +337,17 @@ def event(c,src,doc):
     if src.get('venue') and src['venue'] in text:
         item['place']=dict(venue=src['venue'],source=url)
         fields['place.venue']=(src['venue'],src['venue'])
+    if interval:
+        for record in descubrir.events(json.loads(interval[2])):
+            if (record.get('name')!=src.get('structuredName',label)
+                    or descubrir.iso_day(record.get('startDate'))!=item['start']
+                    or geografia.event_place(record)[0]!=city):continue
+            location=descubrir.fields(record,url).get('place')
+            if location and not record.get('hide_location'):
+                if location.get('address')==location.get('venue'):location.pop('address',None)
+                item['place']=location
+                fields.pop('place.venue',None)
+            break
     if src.get('signup'):
         target=urljoin(url,src['signup'])
         if target==url or any(urljoin(url,a['href'])==target for a in soup.select('a[href]')):
@@ -268,11 +356,13 @@ def event(c,src,doc):
         item.update(osixAction=True,organizer='OSIX Tech')
         fields['organizer']=('OSIX Tech','Organizado por OSIX Tech')
     save_event(c,ident,item,org,doc,fields)
-    if interval and not src.get('dates'):
+    if interval:
+        if item.get('place') and 'place.venue' not in fields:
+            proof(c,'event',ident,(url,interval[2],'Event.location'),'place',item['place'],interval[2])
         for field in ('start','end'):
             proof(c,'event',ident,(url,interval[2],'Event.'+field+'Date'),field,item[field],interval[2])
     elif not item['start']:
-        suggestion=evidencia.analyze(c,text,'event')
+        suggestion=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
         if suggestion:hold(c,'event',url,'model_review',suggestion)
 
 def structured(c,src,doc):
@@ -280,14 +370,13 @@ def structured(c,src,doc):
     import panorama,evidencia
     url,text,soup=doc
     org=src['organization_id']
-    orgname=src['name']
     found=False
     if estilos.host(url)=='gdg.community.dev' and '/events/details/' in url:
         node=soup.find('script',id='__NEXT_DATA__')
         row=descubrir.gdg_event(str(soup),url)
         if node and row and row['end']>=str(descubrir.today()):
             raw=str(node.string)
-            if estilos.norm(row['organizer'])!=estilos.norm(orgname):
+            if not organizer_matches(c,src,row):
                 hold(c,'event',url,'chapter_mismatch',row)
                 return
             save_event(c,key(org,row['sourceId']),row,org,(url,raw,'__NEXT_DATA__.props.pageProps.eventData'),
@@ -307,7 +396,7 @@ def structured(c,src,doc):
                 continue
             item=panorama.session(row,target,dict(kind=src['kind'],url=url))
             if not item:continue
-            if estilos.norm(item.get('organizer',''))!=estilos.norm(orgname):
+            if not organizer_matches(c,src,item):
                 hold(c,'event',target,'organizer_mismatch',item)
                 continue
             previous=c.execute("SELECT id FROM events WHERE source_url=? AND start=? AND status='active'",(target,item['start'])).fetchone()
@@ -316,7 +405,7 @@ def structured(c,src,doc):
             body=str(raw)
             save_event(c,ident,item,org,(url,body,'JSON-LD Event '+item['name']),{k:(v,body) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()})
     if not found and re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I):
-        result=evidencia.analyze(c,text,'event')
+        result=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
         if result:hold(c,'event',url,'model_review',result)
 
 def change(c,org,target,row,state,doc):
@@ -346,11 +435,11 @@ def channels(c,config):
         url=src['url']
         if src['adapter'] in ('ical','tribe') or src['kind']=='meetup':
             src['_capture']=True
-            if src['kind']=='meetup':src['url']=url.rstrip('/')+'/events/ical/'
+            if src['kind']=='meetup':src=dict(src,url=url.rstrip('/')+'/events/ical/')
             rows=conectores.tribe(src) if src['adapter']=='tribe' else conectores.calendar(src)
             for item in rows:
                 if not item:continue
-                if estilos.norm(item.get('organizer') or '')!=estilos.norm(src['name']):
+                if not organizer_matches(c,src,item):
                     hold(c,'event',item['url'],'calendar_organizer',item)
                     continue
                 raw=src['_raw']
@@ -396,8 +485,23 @@ def refresh(c):
         each(c,config[name],handler)
         c.commit()
     channels(c,config)
+    prepare_candidates(c)
     c.commit()
     for group in ('directories','events','startups'):
         if not any(c.execute('SELECT 1 FROM monitored WHERE url=? AND failures=0',(src['url'],)).fetchone()
                    for src in config[group]):
             raise RuntimeError('No se pudo actualizar '+group)
+
+def prepare_candidates(c,limit=4):
+    """Pasar pistas con señal a la misma cola de revisión que las altas externas."""
+    import submit
+    rows=c.execute("""SELECT DISTINCT source FROM review_queue q
+        WHERE kind='startup' AND reason='candidate' AND NOT EXISTS
+        (SELECT 1 FROM submissions s WHERE s.url=q.source)
+        AND NOT EXISTS(SELECT 1 FROM startups s WHERE s.source_url=q.source)
+        AND (lower(draft) LIKE '%premiad%' OR lower(draft) LIKE '%ganador%'
+             OR lower(draft) LIKE '%startup%' OR lower(draft) LIKE '%consigue el oro%')
+        ORDER BY source LIMIT ?""",(limit,)).fetchall()
+    for row in rows:
+        try:submit.enqueue(c,row[0],'startup')
+        except ValueError:continue

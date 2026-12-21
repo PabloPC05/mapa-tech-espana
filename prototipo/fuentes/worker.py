@@ -2,7 +2,7 @@
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
 import json,os,subprocess
-import db,student,submit,hygiene,release,publicacion,estilos
+import db,student,submit,hygiene,release,estilos,marcas,portales
 
 
 def backup(c,directory,when):
@@ -16,24 +16,58 @@ def backup(c,directory,when):
         for old in sorted(directory.glob('????-??-??.sqlite3'))[:-14]:old.unlink()
 
 
-def cycle(c,mode,root):
+def enrich(c,events):
+    palettes=estilos.update(events,write=False)
+    logos=marcas.update(rows=events,palettes=palettes,write=False)
+    for event in events:
+        brand=logos.get(event['id'],{})
+        place=event.get('place') or {}
+        if brand.get('point') and not place.get('point') and brand.get('geo') and brand.get('source')==event['url']:
+            place=dict(place,point=brand['point'],geo=brand['geo'])
+        elif brand.get('geo') and not place.get('point') and brand.get('source')==event['url']:
+            # Las versiones anteriores de marcas omitían el punto de una sede comprobada.
+            try:
+                location=marcas.locate(event,estilos.fetch(event['url'])[0])
+                if location.get('point') and location.get('geo')==brand['geo']:
+                    place=dict(place,point=location['point'],geo=brand['geo'])
+            except (OSError,ValueError,subprocess.SubprocessError):pass
+        place=portales.enriquecer(dict(event,place=place)).get('place')
+        if place and place.get('point') and place.get('geo'):
+            estilos.host(place['geo'])
+            original=json.loads(c.execute('SELECT payload FROM events WHERE id=?',(event['id'],)).fetchone()[0])
+            c.execute('INSERT OR REPLACE INTO venue_points VALUES(?,?,?)',
+                      (event['id'],release.location_key(original),json.dumps(place)))
+    c.commit()
+    return {'marcas.json':logos,'paletas.json':palettes}
+
+
+def cycle(c,mode,root,warnings=None):
     student.setup(c)
     c.commit()
     stamp=datetime.now(timezone.utc)
     backup(c,root.parent/'datos/backups',stamp)
     submit.process(c)
     last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
-    if mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12)):
+    full=mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12))
+    if full:
         student.refresh(c)
-        c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
         c.commit()
         estilos.prune_cache()
     hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
     c.commit()
     db.check(c)
-    counts=release.publish(c,root)
+    assets=enrich(c,release.rows(c)['events']) if full else None
+    counts=release.publish(c,root,assets_override=assets)
+    if full:
+        c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
+        c.commit()
     heartbeat=os.getenv('OSIX_HEARTBEAT_URL')
     if heartbeat:
-        estilos.host(heartbeat)
-        subprocess.run(['curl','-q','--proto','=https','--max-time','8','-fs','-o',os.devnull,'--',heartbeat],check=True)
+        try:
+            estilos.host(heartbeat)
+            subprocess.run(['curl','-q','--proto','=https','--max-time','8','-fs','-o',os.devnull,'--',heartbeat],check=True,timeout=10)
+        except (ValueError,OSError,subprocess.SubprocessError) as error:
+            message='Heartbeat no disponible · '+type(error).__name__
+            if warnings is not None:warnings.append(message)
+            else:print(message)
     return counts

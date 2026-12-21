@@ -14,7 +14,64 @@
     },
     {
       "adapter": "ieee",
-      "url": "https://ieeespain.org/grupos/ramas-estudiantes/"
+      "url": "https://ieeespain.org/grupos/ramas-estudiantes/",
+      "branches": {
+        "Universidad de Alcalá": [
+          "Alcalá de Henares"
+        ],
+        "Universidad de Alicante": [
+          "San Vicente del Raspeig"
+        ],
+        "Universidad de Granada": [
+          "Granada",
+          "https://ve.ugr.es/secretariados-y-unidades/asociacionismo/asociaciones-registro10",
+          "IEEE Student Branch of Granada"
+        ],
+        "Universidad de Málaga": [
+          "Málaga",
+          "https://www.uma.es/etsi-de-telecomunicacion/info/42140/otras-asociaciones/",
+          "Rama de Estudiantes del IEEE de Málaga"
+        ],
+        "Universidad Miguel Hernández": [
+          "Elche",
+          "https://epse.umh.es/estudiantes/ieeesb/",
+          "IEEE Student Branch"
+        ],
+        "Universidad de Educación a Distancia": [
+          null,
+          "https://www.ieectqai.uned.es/WebIEEE/IEEE_uned/index.html",
+          "Rama de estudiantes del IEEE de la UNED"
+        ],
+        "Universidad Politécnica de Cartagena": [
+          "Cartagena",
+          "https://teleco.upct.es/asociacion/ieee-students",
+          "IEEE Students ETSIT"
+        ],
+        "Universidad Politécnica de Madrid. ETSIT": [
+          "Madrid",
+          "https://www.etsit.upm.es/estudiantes/asociaciones-de-estudiantes/asociaciones-de-estudiantes.html",
+          "IEEE (rama estudiantil de Madrid)",
+          "https://ieeesb.es/"
+        ],
+        "Universidad Politécnica de Madrid. Campus Sur": [
+          "Madrid"
+        ],
+        "Universidad Politécnica de Valencia": [
+          "Valencia"
+        ],
+        "Universidad de Sevilla": [
+          "Sevilla"
+        ],
+        "Universidad de Valencia": [
+          "Valencia"
+        ],
+        "Universidad de Vigo": [
+          "Vigo"
+        ],
+        "Universidad de Zaragoza": [
+          "Zaragoza"
+        ]
+      }
     },
     {
       "adapter": "upm",
@@ -75,56 +132,56 @@
       "name": "HackUDC",
       "city": "A Coruña",
       "quote": "Pueden participar estudiantes y personas recién graduadas",
-      "dates": "26 al 28 de febrero de 2027",
       "organization": "gpul",
       "adapter": "event",
       "url": "https://hackudc.com/",
-      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)"
+      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)",
+      "dateMode": "range"
     },
     {
       "id": "hackasturias2027oviedo",
       "name": "HackAsturIAs",
       "city": "Oviedo",
       "quote": "HackAsturIAs",
-      "dates": "30 de enero de 2027",
       "organization": "hackasturias",
       "adapter": "event",
       "url": "https://hackasturias.com/",
-      "signup": "/signup"
+      "signup": "/signup",
+      "dateMode": "day"
     },
     {
       "id": "beyondcode2027fuenlabrada",
       "name": "Beyond Code Hackathon",
       "city": "Fuenlabrada",
       "quote": "brings together students who are passionate about technology",
-      "dates": "February 8–12, 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://luma.com/6hfklip9",
       "venue": "King Juan Carlos University Fuenlabrada Campus",
-      "signup": "https://luma.com/6hfklip9"
+      "signup": "https://luma.com/6hfklip9",
+      "structuredName": "BeyondCode Hackaton"
     },
     {
       "id": "fpup2027valladolid",
       "name": "Hackathon FP UP IV edición",
       "city": "Valladolid",
       "quote": "estudiantes de FP ideen",
-      "dates": "19 de enero de 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
-      "venue": "Madison Arena Valladolid"
+      "venue": "Madison Arena Valladolid",
+      "dateMode": "day"
     },
     {
       "id": "hpecds2027madrid",
       "name": "HPE CDS Tech Challenge",
       "city": "Las Rozas de Madrid",
       "quote": "Tech Challenge está dirigido a estudiantes",
-      "dates": "17 y 18 de abril de 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://cdstechchallenge.com/",
-      "locality": "Las Rozas, Madrid"
+      "locality": "Las Rozas, Madrid",
+      "dateMode": "range"
     },
     {
       "id": "capturaabandeirav2",
@@ -186,7 +243,8 @@
       "stage": "constituida",
       "legal": "https://www.kreiosspace.com/privacy",
       "website": "https://www.kreiosspace.com/",
-      "legalQuote": "Kreios Space Ltd"
+      "legalQuote": "Kreios Space Ltd",
+      "published": "09/06/2022"
     },
     {
       "adapter": "program",
@@ -196,7 +254,8 @@
       "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html",
       "quote": "estudiantes del Máster Universitario",
       "stage": "proyecto",
-      "stageQuote": "Myko, el proyecto de construcción sostenible"
+      "stageQuote": "Myko, el proyecto de construcción sostenible",
+      "published": "26/06/2025"
     },
     {
       "adapter": "program",
@@ -206,7 +265,8 @@
       "url": "https://www.etsit.upm.es/otros-elementos/noticias/emprendedores-valientes-y-un-poco-locos.html",
       "quote": "estudiantes de la ETSI de Telecomunicación UPM. Ambos han fundado Bisounds",
       "stage": "proyecto",
-      "stageQuote": "Con este proyecto empresarial"
+      "stageQuote": "Con este proyecto empresarial",
+      "published": "26.02.2016"
     }
   ],
   "watch": [

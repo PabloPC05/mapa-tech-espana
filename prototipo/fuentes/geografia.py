@@ -35,13 +35,14 @@ def _index():
     rows = _read('municipios.json')
     postal = _read('postales.json')
     counts = Counter(_key(name) for group in rows.values() for name, *_ in group)
-    cities, names = {}, {}
+    cities, names, ids = {}, {}, {}
     codes, matches = defaultdict(set), defaultdict(set)
     for province, group in rows.items():
         for name, ine, lat, lon in group:
             city = _NAMES.get(name, name)
             if counts[_key(name)] > 1:
                 city = f'{city} ({province})'
+            ids[city] = ine
             cities[city] = [lon, lat]
             matches[_key(name)].add(city)
             names[_key(city)] = city
@@ -50,10 +51,14 @@ def _index():
     cities.update(_read('ciudades.json'))
     names.update({k: next(iter(v)) for k, v in matches.items() if len(v) == 1})
     names.update({_key(k): v for k, v in _ALIASES.items() if v in cities})
-    return cities, names, codes, matches
+    return cities, names, codes, matches, ids
 
 
-CITIES, CITY_KEYS, _POSTAL, _MATCHES = _index()
+CITIES, CITY_KEYS, _POSTAL, _MATCHES, _INE = _index()
+
+
+def municipality_id(city):
+    return _INE.get(CITY_KEYS.get(_key(city)))
 
 
 def _country(value):

@@ -154,3 +154,93 @@ class Catalog(TestCase):
         self.assertEqual([x['start'] for x in release.rows(self.c)['events']],['2099-06-11'])
         student.event(self.c,config,self.doc)
         self.assertEqual([x['start'] for x in release.rows(self.c)['events']],['2099-06-11'])
+
+    def test_multi_day_and_button_evidence(self):
+        from bs4 import BeautifulSoup
+        quote='Del 26 al 28 de febrero de 2027'
+        soup=BeautifulSoup(quote+' <a href="/registro">Inscribirse</a>','html.parser')
+        links=evidencia.registration_links(soup,self.url)
+        result=dict(start=dict(value='2027-02-26',quote=quote),end=dict(value='2027-02-28',quote=quote),
+                    registration=dict(value=self.url+'registro',quote='Inscribirse'))
+        with patch.dict(os.environ,OSIX_LLM_URL=self.url),patch.object(evidencia,'_request',return_value=result):
+            text=student.plain(soup)
+            self.assertEqual(evidencia.analyze(self.c,text,'event',links),result)
+            self.assertNotIn('registration',evidencia.analyze(self.c,text,'event'))
+            result['end']['value']='2027-02-27'
+            self.assertNotIn('start',evidencia.analyze(self.c,text+' otra edición','event'))
+
+    def test_general(self):
+        text='Jornada para directores financieros'
+        answer=dict(eligibility=dict(value='general',quote=text))
+        with patch.dict(os.environ,OSIX_LLM_URL=self.url),patch.object(evidencia,'_request',return_value=answer):
+            self.assertEqual(evidencia.analyze(self.c,text,'scope'),answer)
+
+    def test_municipalities(self):
+        for name,alias in [('Valencia','València'),('Alicante','Alacant'),('San Sebastián','Donostia'),('Vitoria','Vitoria-Gasteiz')]:
+            code=student.town(self.c,name)
+            self.assertTrue(code)
+            self.assertEqual(code,student.town(self.c,alias))
+        self.assertIsNone(student.town(self.c,'Municipio inventado'))
+
+    def test_verified_channel(self):
+        src=dict(name='Club',organization_id=self.group,id=student.key(self.group,self.url))
+        item={'url':self.url+'evento'}
+        self.assertFalse(student.organizer_matches(self.c,src,item))
+        student.channel(self.c,self.group,self.url,self.url)
+        self.assertTrue(student.organizer_matches(self.c,src,item))
+        self.assertFalse(student.organizer_matches(self.c,src,dict(item,organizer='Otra asociación')))
+        self.assertFalse(student.organizer_matches(self.c,src,dict(url='https://luma.com/otro')))
+
+    def test_calendar_single_fetch(self):
+        import conectores
+        url='https://www.meetup.com/test/'
+        student.channel(self.c,self.group,url,self.url)
+        with patch.object(conectores,'fetch',return_value=('BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR',url)) as fetch,patch.object(student,'document') as html:
+            student.channels(self.c,dict(events=[]))
+            html.assert_not_called()
+            fetch.assert_called_once_with(url+'events/ical/')
+
+    def test_expired_without_website(self):
+        self.c.execute('UPDATE startups SET website=NULL')
+        self.invite()
+        hygiene.maintain(self.c,self.time+timedelta(days=31))
+        self.assertEqual(self.c.execute('SELECT status_reason FROM startups').fetchone()[0],'expired_no_website')
+
+    def test_nonfatal_heartbeat(self):
+        import worker
+        with TemporaryDirectory() as temp,patch.dict(os.environ,OSIX_HEARTBEAT_URL=self.url),patch.object(
+                worker.subprocess,'run',side_effect=OSError),patch.object(release,'publish',return_value={'events':1}),patch.object(estilos,'fetch'):
+            warnings=[]
+            self.assertEqual(worker.cycle(self.c,'seed',Path(temp)/'public',warnings),{'events':1})
+            self.assertIn('Heartbeat',warnings[0])
+
+    def test_candidate_queued_once(self):
+        student.hold(self.c,'startup',self.url+'new','candidate',{'quote':'Startups premiadas'})
+        for _ in range(2):student.prepare_candidates(self.c)
+        self.assertEqual(self.c.execute('SELECT count(*) FROM submissions').fetchone()[0],1)
+
+    def test_dynamic_ranges_and_conflict_report(self):
+        import actualizar, seguimiento, worker
+        src=dict(id='demo',name='Demo',city='Madrid',quote='estudiantes',dateMode='range')
+        for dates in ['26–28 de febrero de 2099. 26 al 28 de febrero de 2099','12 al 13 de abril de 2099']:
+            student.event(self.c,src,(self.url,self.doc[1]+dates,None))
+        self.assertEqual(release.rows(self.c)['events'][0]['start'],'2099-02-26')
+        self.c.execute("INSERT INTO jobs VALUES('student_enabled','1')")
+        with TemporaryDirectory() as temp,patch.object(actualizar,'REPORT',Path(temp)/'report.json'),patch.object(
+                worker,'cycle',return_value={}),patch.dict(os.environ,OSIX_ALERT_HOOK=''):
+            actualizar.update(self.c,'tick')
+            report=json.loads(actualizar.REPORT.read_text())
+            self.assertEqual(report['conflictos'],['demo'])
+            self.assertNotIn('fuentes',report)
+            self.assertTrue(any('demo' in alert for alert in report['alertas']))
+
+    def test_filter_upm(self):
+        from bs4 import BeautifulSoup
+        html='Asociaciones de estudiantes'+''.join(
+            f'<div class="jet-listing-grid__item"><h3 class="jet-listing-dynamic-field__content">{title}</h3></div>'
+            for title in ('Club de lectura','Equipo de robótica'))
+        soup=BeautifulSoup(html,'html.parser')
+        student.directories(self.c,{'adapter':'upm'},(self.url,student.plain(soup),soup))
+        names=[r['name'] for r in release.rows(self.c)['organizations']]
+        self.assertIn('Equipo de robótica',names)
+        self.assertNotIn('Club de lectura',names)

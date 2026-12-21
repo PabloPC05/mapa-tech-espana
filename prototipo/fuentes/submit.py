@@ -61,16 +61,16 @@ def draft(url,kind):
         match=re.search(pattern,text,re.I)
         if match:out['fields'][field]=dict(value=match[0],quote=match[0])
     if not out['fields'].get('name'):raise ValueError('Sin título')
-    return out,text
+    return out,text,evidencia.registration_links(soup,final)
 
 
 def process(c,limit=5):
     rows=c.execute("SELECT * FROM submissions WHERE status='queued' ORDER BY created_at LIMIT ?",(limit,)).fetchall()
     for row in rows:
         try:
-            data,text=draft(row['url'],row['kind'])
+            data,text,links=draft(row['url'],row['kind'])
             if 'audience' not in data['fields']:data['scope']=evidencia.analyze(c,text,'scope')
-            if data['type']=='event' and 'startDate' not in data['fields']:data['suggestions']=evidencia.analyze(c,text,'event')
+            if data['type']=='event' and 'startDate' not in data['fields']:data['suggestions']=evidencia.analyze(c,text,'event',links)
             c.execute('INSERT OR IGNORE INTO documents VALUES(?,?)',(data['sha256'],text))
         except Exception as error:data=dict(source=row['url'],error=type(error).__name__)
         c.execute("UPDATE submissions SET status='quarantine',draft_json=? WHERE id=?",

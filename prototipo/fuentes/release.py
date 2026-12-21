@@ -15,6 +15,10 @@ def encoded(data):
     return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 
 
+def location_key(event):
+    return student.key(event['url'],event.get('city'),event.get('place'),event.get('start'))
+
+
 def rows(c):
     result={name:[] for name in FILES}
     for singular,table in student.TABLE.items():
@@ -37,6 +41,8 @@ def rows(c):
                 for field in ('place','registration'):
                     for k in ('url','source'):
                         if (item.get(field) or {}).get(k):estilos.host(item[field][k])
+                saved=c.execute('SELECT place FROM venue_points WHERE event_id=? AND signature=?',(ident,location_key(data))).fetchone()
+                if saved:item['place']=json.loads(saved[0])
                 item.update(territorio.lugar(data))
                 item.update(organizationId=r['organization_id'],organizationRoles=[],eligibility=r['eligibility'],
                     start=r['start'],end=r['end'],eventState=r['event_state'],timezone=r['timezone'],
@@ -154,14 +160,14 @@ def generate(stage,records,meta,assets,cancelled):
     (stage/'manifest.json').write_bytes(encoded(dict(**meta,files=manifest)))
 
 
-def publish(c,root,*,migrate=False):
+def publish(c,root,*,migrate=False,assets_override=None):
     data=rows(c)
     counts={k:len(v) for k,v in data.items()}
     active={e['id'] for e in data['events']}
     assets={}
     for name in ('marcas.json','paletas.json'):
         target=root/name
-        source=json.loads(target.read_text()) if target.exists() else {}
+        source=assets_override[name] if assets_override is not None else json.loads(target.read_text()) if target.exists() else {}
         assets[name]=encoded({k:{a:b for a,b in v.items() if a not in ('point','address','venue')} for k,v in source.items() if k in active})
     baseline=json.loads((root/'agenda.json').read_text()) if (root/'agenda.json').exists() else {}
     if baseline.get('schemaVersion')!=2:

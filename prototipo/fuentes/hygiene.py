@@ -69,8 +69,9 @@ def maintain(c,stamp,mail=None):
               AND sent_at IS NOT NULL ORDER BY sent_at DESC LIMIT 1""",(ident,)).fetchone()
         if invitation:
             if invitation['expires_at']<=when:
-                c.execute("""UPDATE startups SET status='archived',status_reason='expired_and_down'
-                    WHERE id=? AND http_strikes>=3 AND website IS NOT NULL""",(ident,))
+                c.execute("""UPDATE startups SET status='archived',status_reason=CASE WHEN website IS NULL
+                    THEN 'expired_no_website' ELSE 'expired_and_down' END
+                    WHERE id=? AND (website IS NULL OR http_strikes>=3)""",(ident,))
             continue
         if row['email'] and mail:
             token=secrets.token_urlsafe(32)
