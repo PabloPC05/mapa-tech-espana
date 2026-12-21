@@ -57,8 +57,12 @@ def _index():
 CITIES, CITY_KEYS, _POSTAL, _MATCHES, _INE = _index()
 
 
+def canonical_city(city):
+    return CITY_KEYS.get(_key(city))
+
+
 def municipality_id(city):
-    return _INE.get(CITY_KEYS.get(_key(city)))
+    return _INE.get(canonical_city(city))
 
 
 def _country(value):

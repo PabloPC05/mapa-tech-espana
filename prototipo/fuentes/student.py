@@ -94,7 +94,8 @@ def town(c,city):
 def destination(url):
     parts=urlsplit(url)
     domain=estilos.host(url).removeprefix('www.')
-    return ('luma.com' if domain=='lu.ma' else domain,parts.path.rstrip('/'))
+    platform={'lu.ma':'luma.com','eventbrite.es':'eventbrite.com'}.get(domain,domain)
+    return platform,parts.path.rstrip('/')
 
 def same_landing(channel,final):
     base,path=destination(channel)
@@ -105,7 +106,15 @@ def same_landing(channel,final):
     return not path and base not in campus.PLATFORMS and bool(re.fullmatch('/[a-z]{2}(?:-[a-zA-Z]{2})?',target))
 
 def abbreviated(name,actual):
-    # Las siglas deben ser visibles en ambos nombres. Evitar confundir clubes distintos.
+    # En enlaces directos se permiten variantes de la marca y sufijos de campus.
+    def variants(value):
+        full=estilos.norm(value)
+        names={full}
+        base=re.sub(r'\s+[A-Z]{2,6}$','',value.strip())
+        if len(estilos.norm(base))>=6:names.add(estilos.norm(base))
+        if full.startswith('hackers') and len(full)>9:names.add('hack'+full[7:])
+        return names
+    if estilos.norm(name) in variants(actual) or estilos.norm(actual) in variants(name):return True
     left=re.findall(r'\b[A-Z0-9]{3,}\b',name)
     right=re.findall(r'\b[A-Z0-9]{3,}\b',actual)
     return bool(left and right and left[0]==right[0] and (len(left)==1 or len(right)==1))
@@ -128,9 +137,13 @@ def organizer_matches(c,src,item):
     direct=src.get('direct')
     if direct and direct[0]==channel_url and direct[1]==src['url']:
         expected=destination(direct[1])
-        if expected[0] in campus.PLATFORMS and not (
-                expected==destination(src.get('final',direct[1]))==destination(item['url'])):
-            return False
+        if expected[0] in campus.PLATFORMS:
+            final=destination(src.get('final',direct[1]))
+            if final[0]!=expected[0] or not final[1] or final!=destination(item['url']):return False
+            if final[0]=='eventbrite.com':
+                # Un enlace corto puede ganar un título, pero conserva el ID.
+                short=re.fullmatch(r'/e/(\d+)',expected[1])
+                if short and not re.search(r'(?:/|-)' + short[1] + r'$',final[1]):return False
         if not shared and target.hostname.removeprefix('www.') in campus.PLATFORMS:
             scoped=True
             if not actual or exact or abbreviated(src['name'],item['organizer']):return True

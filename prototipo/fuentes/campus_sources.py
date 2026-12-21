@@ -199,11 +199,20 @@ MONTH_NUMBER={m:n for names in MONTH_NAMES for n,m in enumerate(names.split(),1)
 REGIONAL_DATE=re.compile(
     r"(?:se celebrará|se celebrarà|es celebrarà|tindrà lloc|celebrarase|terá lugar|cuándo|quan|cando)\s*:?\s*"
     r"(?:(?:simultáneamente en (?P<city1>\w+) y en (?P<city2>\w+) )?"
-    r"(?:(?:el día|el|o día|o|los días|el dia|els dies) )?"
+    r"(?:(?:el día|del|el|o día|o|los días|el dia|els dies) )?"
     r"(?:(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo|venres|dissabte|divendres),? )?)"
-    r"(?P<day>\d{1,2})(?: (?:y|i|e|al) (?P<last>\d{1,2}))? (?:de |d[’'])(?P<month>\w+) (?:de |del )?(?P<year>20\d\d)\b",re.I)
+    r"(?P<day>\d{1,2})(?:(?: (?:y|i|e|al) |\s*[-–—]\s*)(?P<last>\d{1,2}))? (?:de |d[’'])(?P<month>\w+) (?:de |del )?(?P<year>20\d\d)\b",re.I)
 BASQUE_DATE=re.compile(r'(?P<year>20\d\d)ko (?P<month>\w+?)(?:ren|ko) (?P<day>\d{1,2})(?:an|ean)\b',re.I)
 CITY_PHRASE=re.compile(r"(?:\b(?i:en|a|lugar|lloc|cidade|ciudad|ciutat|sede|tokia)\s*:?\s+|\()([A-ZÁÉÍÓÚÀÈÒÜÑ][\wÀ-ÿ’-]*(?: (?:de |del |da |dels )?[A-ZÁÉÍÓÚÀÈÒÜÑ][\wÀ-ÿ’-]*){0,4})")
+
+def clause_cities(c,clause,basque):
+    from student import town
+    names=[x[1] for x in CITY_PHRASE.finditer(clause)
+           if not re.search(r'(?:universidad|universitat|universidade)\s*$',clause[:x.start()],re.I)]
+    if basque:
+        names.extend(re.findall(r'\b([A-ZÁÉÍÓÚÑ]\w+?)(?:en|n)\b',clause))
+    return {geografia.canonical_city(name):name for name in names if town(c,name)}
+
 
 def regional_sessions(c,text,sites):
     from student import town
@@ -218,27 +227,25 @@ def regional_sessions(c,text,sites):
             if end<descubrir.today() or not 0<=(end-start).days<=3:continue
             if fields.get('city1'):
                 for city in (fields['city1'],fields['city2']):
-                    if town(c,city):yield city,None,start,end,m.group()
+                    if town(c,city):yield geografia.canonical_city(city),None,start,end,m.group(),city
                 continue
             before=text[max(0,m.start()-120):m.start()]
             after=text[m.end():m.end()+160]
             if pattern is BASQUE_DATE and not re.search(r'egingo da|izango da|ospatuko da|jokatuko da',before+after,re.I):continue
             nearby=before+m.group()+after
-            recognized=[(venue,city) for venue,city in sites if venue in nearby and city in text]
+            recognized=[(venue,city) for venue,city in sites if venue in nearby and city in text and town(c,city)]
             if len(recognized)==1:
                 venue,city=recognized[0]
-                yield city,venue,start,end,m.group()
+                yield geografia.canonical_city(city),venue,start,end,m.group(),city
                 continue
             # Solo localidades explícitas junto a la fecha. Evitar el nombre de la universidad.
-            clause=re.split(r'[.;!?]',after,1)[0]
-            if not clause.strip():
-                clause=re.split(r'[.;!?]',before)[-1]
-            cities={x[1] for x in CITY_PHRASE.finditer(clause) if town(c,x[1]) and
-                    not re.search(r'(?:universidad|universitat|universidade)\s*$',clause[:x.start()],re.I)}
-            if pattern is BASQUE_DATE:
-                for city in re.findall(r'\b([A-ZÁÉÍÓÚÑ]\w+?)(?:en|n)\b',clause):
-                    if town(c,city):cities.add(city)
-            if len(cities)==1:yield cities.pop(),None,start,end,m.group()
+            for clause in (re.split(r'[.;!?]',after,1)[0],re.split(r'[.;!?]',before)[-1]):
+                cities=clause_cities(c,clause,pattern is BASQUE_DATE)
+                if len(cities)==1:
+                    city,quote=cities.popitem()
+                    yield city,None,start,end,m.group(),quote
+                    break
+                if cities:break  # No sustituir una sede ambigua por otra anterior.
 
 def regional(c,src,doc):
     from student import document,hold,save_event,key
@@ -266,10 +273,10 @@ def regional(c,src,doc):
     if not sessions or src['name'] not in text:
         hold(c,'event',url,'regional_unconfirmed',dict(name=src['name'],index=src['index']))
         return
-    for city,venue,a,b,dates in sessions:
+    for city,venue,a,b,dates,locality in sessions:
         title=src['name']
         record=dict(name=title,url=url,type='Competiciones',start=str(a),end=str(b),city=city,listingUrl=src['index'])
-        fields=dict(name=(title,title),start=(str(a),dates),end=(str(b),dates),city=(city,city))
+        fields=dict(name=(title,title),start=(str(a),dates),end=(str(b),dates),city=(city,locality))
         if venue:
             record['place']=dict(venue=venue,source=url)
             fields['place.venue']=(venue,venue)

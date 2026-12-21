@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
-import actualidad
+import actualidad,geografia
 import agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -44,7 +44,10 @@ def rows(c):
                         if (item.get(field) or {}).get(k):estilos.host(item[field][k])
                 saved=c.execute('SELECT place FROM venue_points WHERE event_id=? AND signature=?',(ident,location_key(data))).fetchone()
                 if saved:item['place']=json.loads(saved[0])
-                item.update(territorio.lugar(data))
+                # Cubrir también registros de SQLite anteriores a la normalización.
+                if data.get('city'):
+                    item['city']=geografia.canonical_city(data['city']) or data['city']
+                item.update(territorio.lugar(item))
                 item.update(organizationId=r['organization_id'],organizationRoles=[],eligibility=r['eligibility'],
                     start=r['start'],end=r['end'],eventState=r['event_state'],timezone=r['timezone'],
                     seriesId=r['series_id'],modality=r['modality'],news=dict(at=r['verified_at'],labels=['Verificado']))
@@ -160,7 +163,7 @@ def generate(stage,records,meta,assets,cancelled,news,community):
     for name,value in paths.items():
         file=stage/name
         file.write_bytes(value)
-        manifest[name]=dict(path='versiones/'+meta['revision']+'/'+name,sha256=sha256(value).hexdigest(),
+        manifest[name]=dict(path=name,sha256=sha256(value).hexdigest(),
                             size=len(value),mtimeMs=file.stat().st_mtime_ns//1000000)
     (stage/'manifest.json').write_bytes(encoded(dict(**meta,files=manifest)))
 
@@ -188,7 +191,9 @@ def publish(c,root,*,migrate=False,assets_override=None):
     if baseline.get('revision')==revision and (root/'manifest.json').exists():
         current=json.loads((root/'manifest.json').read_text())
         if (current.get('revision')==revision and all((root/f/'index.html').is_file() for f in ('agenda',*BASES.values()))
-            and all((root/'versiones'/revision/n).is_file() for n in (*FILES.values(),*assets))):
+            and all(current.get('files',{}).get(n,{}).get('path')==n and (root/n).is_file()
+                    and sha256((root/n).read_bytes()).hexdigest()==current['files'][n].get('sha256')
+                    for n in (*FILES.values(),*assets))):
             return counts
     meta=dict(schemaVersion=2,scope='student',updatedAt=student.now(),asOf=str(student.descubrir.today()),revision=revision)
     with TemporaryDirectory() as tmp:
@@ -202,7 +207,8 @@ def publish(c,root,*,migrate=False,assets_override=None):
         for name,info in manifest['files'].items():
             value=(stage/name).read_bytes()
             if sha256(value).hexdigest()!=info['sha256']:raise ValueError(name)
-            publicacion.atomic(root/info['path'],value)
+        for name in manifest['files']:
+            publicacion.atomic(root/'versiones'/revision/name,(stage/name).read_bytes())
         for file in stage.rglob('*'):
             if not file.is_file() or file.name=='manifest.json' or file.parent==stage and file.name.endswith('.html'):continue
             publicacion.atomic(root/file.relative_to(stage),file.read_bytes())

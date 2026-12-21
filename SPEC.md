@@ -99,7 +99,7 @@ Cada archivo de entidades contiene `schemaVersion: 2`, `revision` común, `scope
 | `organizaciones.json` | `organizations[]` con `kind, university, parentId, city, province, region, website, channels[{kind,url}], lastActivityAt`. |
 | `agenda.json` | `events[]` con `organizationId, organizer, organizationRoles[], eligibility, type, seriesId, eventState, start, end, startAt, endAt, timezone, modality, city, province, region, coords, place, registration, expected, news`. Se mantienen `url`, identidad gráfica, enlaces y patrocinadores verificados. `place` incluye sede, dirección, punto y fuente. `registration` incluye URL, apertura, cierre, estado y fuente. |
 | `startups.json` | `startups[]` con `university, programOrHackathon, originEventId, stage, website, lastConfirmedAt, organizationIds[]`. |
-| `manifest.json` | `schemaVersion, revision, files` con ruta de versión, SHA-256 y tamaño en bytes por archivo, incluidas paletas y marcas. Conservar `mtimeMs` durante la transición. |
+| `manifest.json` | `schemaVersion, revision, files` con ruta relativa al JSON de la raíz pública, SHA-256 y tamaño en bytes por archivo, incluidas paletas y marcas. Conservar `mtimeMs` durante la transición. |
 
 Cada ficha incluye `id, name, status, sourceUrl, checkedAt, verifiedAt, sources[]`. Cada fuente pública indica URL y campos respaldados. `university` es un objeto con ID y nombre o nulo. Coordenadas en orden longitud, latitud. `coords` representa el municipio y `place.point` la sede. Toda relación publicada debe resolverse dentro de la versión. Un evento histórico de origen puede citarse mediante URL aunque su ID público sea nulo.
 

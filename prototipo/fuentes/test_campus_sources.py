@@ -166,9 +166,9 @@ class Discovery(TestCase):
 
     def test_multilingual_regional(self):
         for phrase,city in [('es celebrarà el 5 de febrer de 2099 a Barcelona','Barcelona'),
-                            ('tindrà lloc el 5 de febrer del 2099 a València','València'),
+                            ('tindrà lloc el 5 de febrer del 2099 a València','Valencia'),
                             ('celebrarase o 5 de febreiro de 2099 en Ourense','Ourense'),
-                            ('2099ko otsailaren 5ean Bilbon izango da','Bilbo')]:
+                            ('2099ko otsailaren 5ean Bilbon izango da','Bilbao')]:
             found=list(campus.regional_sessions(self.c,phrase,[]))
             self.assertEqual([(r[0],r[2]) for r in found],[(city,date(2099,2,5))])
         for bad in ['Se celebrará el 5 de febrero de 2099 en la Universidad de Vigo',
@@ -198,3 +198,30 @@ class Discovery(TestCase):
         html=''.join('<div class="contenido_vcard"><h2>'+name+'</h2></div>' for name in ['Club de Robótica Nova','Tuna de Informática'])
         campus.faculty(self.c,src,page(self.site,html))
         self.assertEqual([r[0] for r in self.c.execute("SELECT name FROM organizations WHERE id<>?",(self.org,))],['Club de Robótica Nova'])
+
+    def test_city_before_time_and_date_ranges(self):
+        for phrase,city,quote,last in [
+            ('En Barcelona se celebrará el 5 de febrero de 2099 a las 10:00.','Barcelona','Barcelona',5),
+            ('Se celebrará del 5 al 6 de febrero de 2099 en València','Valencia','València',6),
+            ('En La Coruña se celebrará el 5-6 de febrero de 2099 a las 10:00.','A Coruña','La Coruña',6),
+            ('Es celebrarà el 5–6 de febrer de 2099 a Alacant','Alicante','Alacant',6),
+            ('2099ko otsailaren 5ean Bilbon izango da','Bilbao','Bilbo',5)]:
+            with self.subTest(phrase=phrase):
+                [row]=campus.regional_sessions(self.c,phrase,[])
+                self.assertEqual((row[0],row[5],row[3]),(city,quote,date(2099,2,last)))
+        bad='En Barcelona se celebrará el 5 de febrero de 2099 en Madrid y en Sevilla.'
+        self.assertFalse(list(campus.regional_sessions(self.c,bad,[])))
+
+    def test_changed_platform_paths_require_verified_final_url(self):
+        for short,final,club,alias in [
+            ('https://lu.ma/event/evt-test','https://luma.com/rust','Hackers@UPC','HackUPC'),
+            ('https://eventbrite.es/e/12345','https://www.eventbrite.es/e/curso-tickets-12345','Core Dumped','Core Dumped UPM'),
+            ('https://luma.com/event/evt-test','https://luma.com/taller','Libre Lab UCM','LibreLab')]:
+            src=dict(id=student.key(self.org,self.site),organization_id=self.org,name=club,
+                     url=short,final=final,direct=(self.site,short))
+            item=dict(url=final+'/',organizer=alias)
+            self.assertTrue(student.organizer_matches(self.c,src,item))
+            self.assertFalse(student.organizer_matches(self.c,src,dict(item,organizer='Otro club')))
+            self.assertFalse(student.organizer_matches(self.c,src,dict(item,url=final+'2')))
+            self.assertFalse(student.organizer_matches(self.c,dict(src,final='https://other.example.org/'),item))
+        self.assertFalse(student.abbreviated('ACM UPM','ACM UCM'))

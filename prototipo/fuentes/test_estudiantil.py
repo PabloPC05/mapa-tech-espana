@@ -244,3 +244,26 @@ class Catalog(TestCase):
         names=[r['name'] for r in release.rows(self.c)['organizations']]
         self.assertIn('Equipo de robótica',names)
         self.assertNotIn('Club de lectura',names)
+
+    def test_aliases_one_city_and_literal_evidence(self):
+        import campus_sources
+        from bs4 import BeautifulSoup
+        student.event(self.c,dict(id='demo',name='Demo',city='Valencia',quote='estudiantes',organization=self.group),
+                      (self.url,'Demo para estudiantes en Valencia',None))
+        url=self.url+'regional/'
+        text='Final regional. Se celebrará del 5 al 6 de febrero de 2099 en València.'
+        src=dict(name='Final regional',url=url,index=url,audience=(url,'Estudiantes','Estudiantes'))
+        campus_sources.regional(self.c,src,(url,text,BeautifulSoup(text,'html.parser')))
+        row=self.c.execute("SELECT value_json,quote FROM evidence WHERE field_path='city' AND source_url=?",(url,)).fetchone()
+        self.assertEqual((json.loads(row[0]),row[1]),('Valencia','València'))
+        with TemporaryDirectory() as temp:
+            root=Path(temp)
+            (root/'index.html').write_text('<a href="agenda/">Agenda</a>')
+            counts=release.publish(self.c,root,migrate=True)
+            self.assertEqual(counts['events'],2)
+            self.assertEqual([x.name for x in (root/'agenda/ciudades').iterdir()],['valencia'])
+            manifest=root/'manifest.json'
+            before=manifest.read_bytes()
+            for name,info in json.loads(before)['files'].items():self.assertEqual(name,info['path'])
+            release.publish(self.c,root)
+            self.assertEqual(manifest.read_bytes(),before)
