@@ -66,13 +66,13 @@ def directory(c,src,doc):
             line=plain(block)
             match=TECH.search(line)
             if not match or name.upper()=='MAD FORMULA TEAM':continue
-            links=[]
-            for a in block.select('a[href^="https://"]'):
-                link=a['href'].strip()
-                try:domain=estilos.host(link).removeprefix('www.')
-                except ValueError:continue
-                if domain.endswith('.uc3m.es') or domain in ('instagram.com','github.com') or 'uc3m' in domain:links.append(link)
-            organization(c,doc,name,'Asociación estudiantil',line[:match.end()],'Universidad Carlos III de Madrid',links=links)
+            from campus_sources import websites
+            links=list(websites(block.select('a[href]')))
+            marker=block.find_previous('a',class_='noEnlace')
+            city=plain(marker) if marker else None
+            if city not in ('Leganés','Getafe','Colmenarejo'):city=None
+            ident=organization(c,doc,name,'Asociación estudiantil',line[:match.end()],'Universidad Carlos III de Madrid',city,links)
+            if city:proof(c,'organization',ident,doc,'city',city,city)
             count+=1
     if not count:raise ValueError('Directorio sin resultados')
 

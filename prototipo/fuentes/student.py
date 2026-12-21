@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
-import actualidad
+import actualidad,campus_sources as campus
 import estilos, geografia, db, descubrir
 
 ROOT=Path(__file__).parent
@@ -64,8 +64,8 @@ def proof(c,kind,ident,doc,field,value,quote):
         VALUES(?,?,?,?,?,?,?,?,?)''',(ident,field,data,url,now(),digest,
         'structured' if structured else 'literal',None if structured else quote,selector if structured else None)).lastrowid
 
-def verify(c,kind,ident,doc,fields):
-    ids=[proof(c,kind,ident,doc,field,value,quote) for field,(value,quote) in fields.items()]
+def verify(c,kind,ident,doc,fields,extra=()):
+    ids=list(extra)+[proof(c,kind,ident,doc,field,value,quote) for field,(value,quote) in fields.items()]
     t=now()
     checked='checked' if kind=='event' else 'checked_at'
     table=TABLE[kind]
@@ -94,22 +94,29 @@ def town(c,city):
 def organizer_matches(c,src,item):
     # La URL de detalle nunca sustituye al canal acreditado.
     actual=estilos.norm(item.get('organizer') or '')
-    if actual and actual==estilos.norm(src['name']):return True
+    exact=actual and actual==estilos.norm(src['name'])
     row=c.execute("""SELECT url,kind FROM organization_channels WHERE id=? AND organization_id=?
         AND enabled=1 AND verified_at IS NOT NULL""",(src.get('id'),src['organization_id'])).fetchone()
-    if not row:return False
+    if not row:return bool(exact and not src.get('id'))
     channel_url,kind=row
     base,target=urlsplit(channel_url),urlsplit(item['url'])
     domain=base.hostname.removeprefix('www.')
     scoped=target.hostname.removeprefix('www.')==domain
     shared=domain in {'gdg.community.dev','luma.com','lu.ma','eventbrite.com','eventbrite.es','meetup.com','mlh.io','mlh.com'}
+    if domain=='gdg.community.dev':
+        slug=base.path.strip('/')
+        return scoped and slug.startswith('gdg-on-campus-') and target.path.startswith('/events/details/google-'+slug+'-presents-')
+    direct=src.get('direct')
+    if direct and direct[0]==channel_url and direct[1]==item['url']==src['url']:
+        if not shared and target.hostname.removeprefix('www.') in campus.PLATFORMS:
+            scoped=True
+            if not actual or exact:return True
+        if domain in ('luma.com','lu.ma') and channel_url.rstrip('/') in src.get('owners',[]):return True
+    if exact:return True
     if shared:
         slug=base.path.strip('/').split('/')[0]
         if not scoped or not slug:return False
-        if domain=='gdg.community.dev':
-            scoped=slug.startswith('gdg-on-campus-') and target.path.startswith('/events/details/'+slug+'-')
-        else:
-            scoped=target.path.startswith('/'+slug+'/') and slug not in ('e','o','event','events','calendar')
+        scoped=target.path.startswith('/'+slug+'/') and slug not in ('e','o','event','events','calendar')
     elif base.path.strip('/') and src.get('adapter')!='tribe' and kind!='ical':
         scoped=scoped and (target.path==base.path or target.path.startswith(base.path.rstrip('/')+'/'))
     if not scoped:return False
@@ -138,7 +145,7 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
     uid=university(c,uni)
     site=next((x for x in links if x.startswith('https://') and not re.search(r'instagram.com|github.com',x)),None)
     c.execute('''INSERT INTO organizations(id,name,kind,university_id,municipality_id,source_url,website)
-        VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET website=excluded.website,municipality_id=excluded.municipality_id,
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET website=coalesce(excluded.website,organizations.website),municipality_id=excluded.municipality_id,
         name=excluded.name,university_id=excluded.university_id,source_url=excluded.source_url''',
         (ident,name,kind,uid,town(c,city),url,site))
     verify(c,'organization',ident,doc,{'eligibility':(kind,quote),'name':(name,quote)})
@@ -148,6 +155,7 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
 def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
+    if kind in campus.FACULTIES:return campus.faculty(c,src,doc)
     if kind in ('formula','uc3m'):return actualidad.directory(c,src,doc)
     if kind=='ieee':
         if 'Ramas de Estudiantes' not in text:raise ValueError('Índice IEEE desconocido')
@@ -212,13 +220,13 @@ def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
     try:
-        if src['adapter']=='rss':
+        if src['adapter'] in ('rss','school_calendar'):
             raw,url=estilos.fetch(src['url'],binary=True)
             return url,raw,None
         return document(src['url'])
     except Exception as exc:return exc
 
-def each(c,sources,process):
+def each(c,sources,process,*,nested=False):
     with ThreadPoolExecutor(5) as pool:
         for src,doc in zip(sources,pool.map(read,sources)):
             if not isinstance(doc,Exception):
@@ -230,7 +238,7 @@ def each(c,sources,process):
                     hold(c,'source',src['url'],type(exc).__name__,{'adapter':src['adapter']})
                 finally:c.execute('RELEASE one_source')
             monitored(c,src,doc)
-            c.commit()
+            if not nested:c.commit()
             if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
 
 
@@ -261,7 +269,7 @@ def startup(c,src,doc):
     proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
     verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
 
-def save_event(c,ident,item,org,doc,fields):
+def save_event(c,ident,item,org,doc,fields,eligibility_doc=None):
     import seguimiento
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
     if old and old['status']=='archived':return
@@ -284,7 +292,11 @@ def save_event(c,ident,item,org,doc,fields):
     c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=? WHERE id=?',
               ('organizer' if org else 'audience',org,town(c,item['city']),ident))
     c.execute("UPDATE events SET timezone=CASE WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife') THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?",(ident,))
-    verify(c,'event',ident,doc,fields)
+    extra=[]
+    if eligibility_doc:
+        parent,body,quote=eligibility_doc
+        extra.append(proof(c,'event',ident,(parent,body,None),'eligibility','audience',quote))
+    verify(c,'event',ident,doc,fields,extra)
     if org and item.get('start'):
         c.execute('INSERT OR REPLACE INTO activity VALUES(?,?,?)',(org,ident,item['start']))
 
@@ -402,9 +414,16 @@ def structured(c,src,doc):
             if state in ('EventCancelled','EventPostponed'):
                 change(c,org,target,row,state,(url,str(raw),'JSON-LD Event.eventStatus'))
                 continue
+            if estilos.host(url)=='gpul.org' and isinstance(row.get('location'),dict):
+                venue=row['location']
+                if not venue.get('address') and 'Facultade de Informática' in str(venue.get('name')) and 'Campus de Elviña' in text and 'A Coruña' in text:
+                    row=dict(row,location=dict(venue,address=dict(addressLocality='A Coruña',addressCountry='ES')))
             item=panorama.session(row,target,dict(kind=src['kind'],url=url))
             if not item:continue
-            if not organizer_matches(c,src,item):
+            owners=row.get('organizer') or []
+            if isinstance(owners,dict):owners=[owners]
+            links=[str(o.get('url') or '').rstrip('/') for o in owners if isinstance(o,dict)]
+            if not organizer_matches(c,dict(src,owners=links),item):
                 hold(c,'event',target,'organizer_mismatch',item)
                 continue
             previous=c.execute("SELECT id FROM events WHERE source_url=? AND start=? AND status='active'",(target,item['start'])).fetchone()
@@ -412,6 +431,9 @@ def structured(c,src,doc):
             ident=key(org,target,item['start'])
             body=str(raw)
             save_event(c,ident,item,org,(url,body,'JSON-LD Event '+item['name']),{k:(v,body) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()})
+            if src.get('anchor'):
+                proof(c,'event',ident,(src['direct'][0],src['anchor'],'a[href]'),'channelLink',target,src['anchor'])
+    if not found and campus.plain_session(c,src,doc):return
     if not found and re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I):
         result=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
         if result:hold(c,'event',url,'model_review',result)
@@ -437,8 +459,23 @@ def channels(c,config):
     sources=[dict(r) for r in c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
        WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
-       ORDER BY ch.next_check_at LIMIT 60""") if r['url'] not in known]
+       ORDER BY ch.next_check_at,ch.id""") if r['url'] not in known]
     details={}
+    year=descubrir.today().year
+    past={r[0] for r in c.execute("SELECT source_url FROM events WHERE end<?",(str(descubrir.today()),))}
+    def queue(src,target,anchor=None):
+        org=src['organization_id']
+        if target in known or target in past:return
+        years=[int(v) for v in re.findall(r'(?<!\d)20\d{2}(?!\d)',target)]
+        if years and max(years)<year:return
+        link=dict(src,url=target,adapter='detail')
+        if anchor:
+            link['direct']=(src['url'],target)
+            link['anchor']=str(anchor)
+        if estilos.host(target) in ('lu.ma','luma.com'):link['kind']='luma'
+        details.setdefault(org,{})[target]=(0 if year in years or year+1 in years else 1,link)
+    for src,target in campus.gdg_links(c,sources):queue(src,target)
+    sources=[s for s in sources if estilos.host(s['url'])!='gdg.community.dev']
     def parse(c,src,doc):
         url=src['url']
         if src['adapter'] in ('ical','tribe') or src['kind']=='meetup':
@@ -457,19 +494,32 @@ def channels(c,config):
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
             for a in doc[2].select('a[href]'):
+                when=a.select_one('time[datetime]')
+                if when:
+                    day=descubrir.iso_day(when['datetime'])
+                    if day and day<str(descubrir.today()):continue
                 target=descubrir.public_url(a['href'],doc[0])
                 if not target or target in known or target==doc[0]:continue
                 host=estilos.host(target).removeprefix('www.')
-                if host!=estilos.host(doc[0]).removeprefix('www.') and host not in ('luma.com','lu.ma','eventbrite.es','eventbrite.com','meetup.com'):continue
-                if not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
-                if len(details)<40:details.setdefault(target,dict(src,url=target,adapter='detail',kind='luma' if host in ('lu.ma','luma.com') else src['kind']))
+                if host!=estilos.host(doc[0]).removeprefix('www.') and host not in campus.PLATFORMS:continue
+                if host not in campus.PLATFORMS and not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
+                if urlsplit(target).path in ('','/'):continue
+                queue(src,target,a if doc[0].rstrip('/')==src['url'].rstrip('/') else None)
         c.execute("UPDATE organization_channels SET last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     each(c,sources,parse)
-    each(c,list(details.values()),structured)
+    batch=[link for group in details.values() for _,link in sorted(group.values(),key=lambda x:x[0])[:6]]
+    each(c,batch,structured)
 
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
+    if src['adapter']=='association_calendar':
+        if src['quote'] not in text or url!=src['url']:raise ValueError('Agenda sin acreditación')
+        channel(c,src['organization'],url,url)
+        return
+    if src['adapter']=='school_calendar':return campus.school_calendar(c,src,doc)
+    if src['adapter']=='olympiads':return campus.regional_index(c,src,doc)
+    if src['adapter']=='mlh':return campus.mlh(c,doc)
     if src['adapter']=='student_calendar':return actualidad.community(c,src,doc)
     if src['adapter']=='rss':links=actualidad.feed(c,src,text,url)
     else:links=[(plain(a),a['href']) for a in soup.select('a[href]')]
@@ -490,6 +540,8 @@ def refresh(c):
     for name,handler in [('directories',directories),('events',event),('startups',startup),('watch',watch)]:
         each(c,config[name],handler)
         c.commit()
+    profiles=[dict(url=r[1],team=r[0],adapter='team-profile') for r in c.execute('''SELECT DISTINCT e.organization_id,json_extract(e.value_json,'$') FROM evidence e JOIN organizations o ON o.id=e.organization_id WHERE field_path='profile' AND o.kind='Formula Student' AND o.status='active' ''')]
+    each(c,profiles,campus.profile)
     channels(c,config)
     prepare_candidates(c)
     c.commit()
@@ -511,3 +563,9 @@ def prepare_candidates(c,limit=4):
     for row in rows:
         try:submit.enqueue(c,row[0],'startup')
         except ValueError:continue
+
+
+def discovery_counts(c):
+    seeds={e['id'] for e in json.loads(CONFIG.read_text())['events']}
+    published={r[0] for r in c.execute("SELECT id FROM events WHERE status='active' AND state IN ('confirmed','pending')")}
+    return dict(eventos_manuales=len(published & seeds),eventos_descubiertos=len(published-seeds))

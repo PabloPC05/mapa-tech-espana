@@ -145,6 +145,66 @@
       "links": [
         "https://etsiidia.asociacioniacus.es/programa/"
       ]
+    },
+    {
+      "adapter": "fib",
+      "url": "https://www.fib.upc.edu/ca/la-fib/vida-universitaria/associacions",
+      "city": "Barcelona",
+      "university": "Universitat Politècnica de Catalunya"
+    },
+    {
+      "adapter": "telecos",
+      "url": "https://telecos.upc.edu/ca/escola/associacions",
+      "city": "Barcelona",
+      "university": "Universitat Politècnica de Catalunya"
+    },
+    {
+      "adapter": "etsisi",
+      "url": "https://www.etsisi.upm.es/vida-universitaria/",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "fdi",
+      "url": "https://informatica.ucm.es/delegacion-y-asociaciones",
+      "city": "Madrid",
+      "university": "Universidad Complutense de Madrid"
+    },
+    {
+      "adapter": "uam",
+      "url": "https://www.uam.es/eps/estudiantes/representacion/asociaciones-estudiantes",
+      "university": "Universidad Autónoma de Madrid",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "uab",
+      "url": "https://www.uab.cat/ca/enginyeria/estudiantat",
+      "university": "Universitat Autònoma de Barcelona",
+      "city": "Cerdanyola del Vallès"
+    },
+    {
+      "adapter": "etsiinf",
+      "url": "https://etsiinf.da.upm.es/asociaciones/",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "etsit",
+      "url": "https://www.etsit.upm.es/estudiantes/asociaciones-de-estudiantes/asociaciones-de-estudiantes.html",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "urjc",
+      "url": "https://www.urjc.es/estudiantes-etsii/asociaciones-etsii",
+      "city": "Móstoles",
+      "university": "Universidad Rey Juan Carlos"
+    },
+    {
+      "adapter": "ub",
+      "url": "https://web.ub.edu/ca/web/associacions-estudiants/grups",
+      "university": "Universitat de Barcelona",
+      "city": "Barcelona"
     }
   ],
   "events": [
@@ -353,12 +413,14 @@
       "url": "https://www.upv.es/entidades/ideas/informacion-challenge-campus-gandia/"
     },
     {
-      "adapter": "program",
+      "adapter": "mlh",
       "url": "https://www.mlh.com/seasons/2027/events"
     },
     {
-      "adapter": "program",
-      "url": "https://gpul.org/"
+      "adapter": "association_calendar",
+      "url": "https://gpul.org/eventos/",
+      "quote": "Eventos GPUL",
+      "organization": "gpul"
     },
     {
       "adapter": "rss",
@@ -390,6 +452,35 @@
       "publisher": "Expresso",
       "url": "https://luma.com/expresso",
       "quote": "Con GPUL y The Exponential Fellowship."
+    },
+    {
+      "adapter": "school_calendar",
+      "url": "https://www.fib.upc.edu/ca/agenda/ical",
+      "university": "Universitat Politècnica de Catalunya",
+      "city": "Barcelona",
+      "venues": [
+        "Plaça de les Constel·lacions",
+        "Plaça de la FIB",
+        "Auditori de l’edifici Vèrtex"
+      ]
+    },
+    {
+      "adapter": "olympiads",
+      "url": "https://olimpiada-informatica.org/participa/",
+      "venues": [
+        [
+          "Escuela Politécnica Superior (Río Vena) de la Universidad de Burgos",
+          "Burgos"
+        ],
+        [
+          "Facultad de Informática de la Universidad Complutense de Madrid",
+          "Madrid"
+        ],
+        [
+          "Facultad de Ciencias",
+          "Santander"
+        ]
+      ]
     }
   ]
 }

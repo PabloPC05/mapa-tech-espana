@@ -1,0 +1,251 @@
+"""Directorios de escuelas y calendarios con identidad de canal verificable."""
+from datetime import datetime
+import json,re
+from urllib.parse import urljoin,urlsplit
+from zoneinfo import ZoneInfo
+import descubrir,estilos,geografia
+
+PLATFORMS={'luma.com','lu.ma','eventbrite.es','eventbrite.com','meetup.com'}
+FACULTIES={
+    'ub':('.collapse-container','button','a[href]',r'Associació de Robòtica i Electrònica.*|Associació d.Estudiants Ennova UB'),
+    'etsiinf':('a.da-card','h3',None,r'ACM Capítulo de Estudiantes|Delegación de Alumnos'),
+    'etsit':('ul.list-normal li','a[href]','a[href]',r'EURIELEC|Teleco Emprende|Satelec|Radio-Club EIT|Asociación de Estudiantes para el Impulso de las Tecnologías de Defensa'),
+    'urjc':('.item-page h2',None,'a[href]',r'SeekNHack|Virtual Soul|GameScholars'),
+    'uam':('p','a[href^="mailto:"]','a[href^="https://"]',r'Seguridad informática.*|Desarrollo de videojuegos|Club robótica-mecatrónica|UAM Competitive Programming Association.*|Laboratorio de Informática y Matemáticas.*'),
+    'uab':('p,li','strong','a[href]',r"Associació Tecno UAB|Club d.Emprenedors"),
+    'fib':('div.row[id]','h2','.field--name-field-enllas a[href]',r'FIB Visiona|GreyHat UPC|Tecnologia per a Tothom|Linux UPC|Jedi|Delegació d.Estudiants.*|Video Games Association.*'),
+    'telecos':('.card-body','h4','h4 a[href]',r'AESS Estudiants|GreyHat UPC|Linux UPC'),
+    'etsisi':('.et_pb_blurb_container','h4','a[href]',r'Core Dumped|DA-ETSISI'),
+    'fdi':('.contenido_vcard','h2','a[href]',r'Libre Lab UCM|ASCII|FDIst|RadioHacking FDI|Delegación de estudiantes'),
+}
+
+def websites(anchors):
+    for a in anchors:
+        href=a['href'].strip()
+        if href.startswith('http://'):href='https://'+href[7:]
+        if not href.startswith('https://') or re.search(r'[\s@]',href):continue
+        try:domain=estilos.host(href).removeprefix('www.')
+        except ValueError:continue
+        if domain not in {'x.com','twitter.com','youtube.com','linkedin.com','facebook.com','t.me','allmylinks.com','discord.gg'}:
+            yield href
+
+def faculty(c,src,doc):
+    from student import plain,organization,proof
+    selector,heading,links,pattern=FACULTIES[src['adapter']]
+    count=0
+    for card in doc[2].select(selector):
+        title=card.select_one(heading) if heading else card
+        if not title:continue
+        name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
+        name=name.rstrip('→ ').strip()
+        if not re.fullmatch(pattern,name,re.I):continue
+        city=src['city']
+        if src['adapter']=='urjc':
+            from bs4 import BeautifulSoup
+            nodes=[]
+            for sibling in card.next_siblings:
+                if sibling.name=='h2':break
+                nodes.append(str(sibling))
+            card=BeautifulSoup(str(card)+''.join(nodes),'html.parser')
+            if 'de Quintana' in plain(card):city='Madrid'
+            elif 'de Móstoles' not in plain(card):city=None
+        if src['adapter']=='fib':card=card.parent
+        sites=list(websites(card.select(links) if links else [card]))
+        ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites)
+        proof(c,'organization',ident,(doc[0],str(card),selector),'channels',sites,str(card))
+        count+=1
+    if not count:raise ValueError('Directorio de escuela sin asociaciones reconocidas')
+
+def profile(c,src,doc):
+    from student import plain,proof,channel
+    url,_,page=doc
+    if url!=src['url']:raise ValueError('Cambio de perfil')
+    for a in page.select('a[href]'):
+        if 'Web oficial' not in plain(a):continue
+        for site in websites([a]):
+            ident=src['team']
+            proof(c,'organization',ident,(url,str(a),'a[href] Web oficial'),'website',site,str(a))
+            channel(c,ident,site,url)
+            c.execute('UPDATE organizations SET website=? WHERE id=?',(site,ident))
+            return
+
+def gdg_links(c,sources):
+    from student import monitored
+    chapters={urlsplit(s['url']).path.strip('/'):s for s in sources
+              if urlsplit(s['url']).hostname=='gdg.community.dev' and '/gdg-on-campus-' in s['url']}
+    if not chapters:return
+    day=descubrir.today()
+    for delta in (1,2,0):
+        y,m=divmod(day.month-1+delta,12)
+        url=f'https://gdg.community.dev/sitemap-events-{day.year+y}-{m+1:02}.xml'
+        index=dict(url=url,adapter='gdg-index')
+        try:
+            xml=estilos.fetch(url)[0]
+            if '<urlset' not in xml:raise ValueError('Sitemap no reconocido')
+        except Exception as exc:
+            monitored(c,index,exc)
+            continue
+        monitored(c,index,None)
+        for link,slug in re.findall(r'<loc>(https://gdg\.community\.dev/events/details/google-([\w-]+?)-presents-[\w-]+/?)</loc>',xml):
+            if slug in chapters:yield chapters[slug],link
+
+def mlh(c,doc):
+    from student import hold,key,save_event
+    url,_,soup=doc
+    node=soup.select_one('script[data-page="app"]')
+    if not node:raise ValueError('MLH sin calendario estructurado')
+    rows=json.loads(node.string)['props']['upcomingEvents']
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get('venueAddress'),dict):continue
+        address=row['venueAddress']
+        if address.get('country')!='ES' or row.get('formatType')!='physical':continue
+        try:
+            city=geografia.CITY_KEYS.get(estilos.norm(address.get('city') or row['location'].split(',')[0]))
+            target=descubrir.public_url(row.get('websiteUrl') or row.get('url'),url)
+            if not city or not target or not row.get('name'):raise ValueError()
+            point=geografia.coords(city,{})
+            if not point:raise ValueError()
+            zone=ZoneInfo('Atlantic/Canary' if point[1]<30 else 'Europe/Madrid')
+            a,b=[datetime.fromisoformat(row[k].replace('Z','+00:00')).astimezone(zone).date() for k in ('startsAt','endsAt')]
+            if b<descubrir.today() or not 0<=(b-a).days<=14:continue
+            if row.get('status') not in ('active','pending','upcoming','live'):raise ValueError()
+            if not row.get('id'):raise ValueError()
+            ident=key('mlh',row['id'])
+        except (KeyError,ValueError,TypeError,AttributeError):
+            hold(c,'event',url,'mlh_incomplete',row)
+            continue
+        if c.execute("SELECT 1 FROM events WHERE status='active' AND id<>? AND (source_url=? OR (name=? AND start=?))",(ident,target,row['name'],str(a))).fetchone():continue
+        item=dict(url=target,city=city,name=row['name'],type='Hackathons',start=str(a),end=str(b),listingUrl=url)
+        raw=str(node.string)
+        save_event(c,ident,item,None,(url,raw,'props.upcomingEvents '+str(row['id'])),
+                   {'eligibility':('audience',raw),'session':(item,raw)})
+
+def school_calendar(c,src,doc):
+    """El calendario de la escuela no acredita por sí solo a un organizador."""
+    from icalendar import Calendar
+    from bs4 import BeautifulSoup
+    from student import save_event,key,change
+    import panorama
+    url,raw,_=doc
+    groups={}
+    for r in c.execute("""SELECT o.name,o.id,ch.url FROM organizations o JOIN organization_channels ch
+        ON o.id=ch.organization_id JOIN universities u ON o.university_id=u.id WHERE u.name=?
+        AND o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(src['university'],)):
+        groups[estilos.host(r[2]).removeprefix('www.'),estilos.norm(r[0])]=r[1]
+    for e in Calendar.from_ical(raw).walk('VEVENT'):
+        if 'DTSTART' not in e or str(e.get('CLASS','PUBLIC'))!='PUBLIC':continue
+        start=e.decoded('DTSTART')
+        end=e.decoded('DTEND') if 'DTEND' in e else start
+        if not isinstance(start,datetime) or not isinstance(end,datetime):continue
+        if end<start or end.date()<descubrir.today():continue
+        title=str(e.get('SUMMARY') or '').strip()
+        name=estilos.norm(re.sub(r'\b20\d\d\b','',title))
+        venue=str(e.get('LOCATION') or '').strip()
+        if venue not in src['venues']:continue
+        body=BeautifulSoup(str(e.get('DESCRIPTION','')),'html.parser')
+        for a in body.select('a[href]'):
+            target=descubrir.public_url(a['href'],url)
+            if not target:continue
+            org=groups.get((estilos.host(target).removeprefix('www.'),name))
+            if not org:continue
+            data=e.to_ical().decode()
+            evidence=(url,data,'VEVENT '+str(e.get('UID')))
+            if e.get('STATUS')=='CANCELLED':
+                change(c,org,target,dict(name=title,startDate=str(start.date())),'EventCancelled',evidence)
+                break
+            if e.get('STATUS','CONFIRMED')!='CONFIRMED':continue
+            record=dict(name=title,city=src['city'],type=panorama.category(title),url=target,listingUrl=url,
+                        place=dict(venue=venue,source=url),start=str(start.date()),end=str(end.date()),
+                        startAt=start.isoformat(),endAt=end.isoformat())
+            save_event(c,key(org,target,str(start.date())),record,org,evidence,
+                       {'eligibility':('organizer',data),'session':(record,data)})
+            break
+
+def regional_index(c,src,doc):
+    """Descubrir las fases clasificatorias desde el listado oficial de la OIE."""
+    from student import plain,document,each
+    parent=document(urljoin(doc[0],'/'))
+    audience=re.search(r'concurso individual de programación algorítmica para alumnos.{0,90}grado medio',parent[1],re.I)
+    if not audience or 'olimpiadas informáticas regionales' not in doc[1]:raise ValueError('Ámbito de la OIE sin confirmar')
+    pages=[]
+    for a in doc[2].select('strong a[href]'):
+        title=plain(a)
+        url=descubrir.public_url(a['href'],doc[0])
+        if url and re.match(r'Olimp[ií]ada.*Inform',title,re.I):
+            pages.append(dict(adapter='regional',name=title,url=url,index=doc[0],venues=src.get('venues',[]),audience=(parent[0],parent[1],audience.group())))
+    if not pages:raise ValueError('Sin fases regionales')
+    each(c,pages,regional,nested=True)
+
+def regional(c,src,doc):
+    from student import document,hold,save_event,key,town
+    import evidencia
+    url,text,soup=doc
+    if estilos.host(url).removeprefix('www.')!=estilos.host(src['url']).removeprefix('www.'):return
+    for a in soup.select('a[href]'):
+        if re.fullmatch('/20[0-9]{2}/?',a['href']) and int(a['href'].strip('/')) in (descubrir.today().year,descubrir.today().year+1):
+            sub=document(urljoin(url,a['href'].rstrip('/')+'/'))
+            if estilos.host(sub[0])==estilos.host(url) and 'se celebrará' in sub[1]:
+                url,text,soup=sub
+                break
+    # La ciudad de una universidad no siempre coincide con la sede de su campus.
+    # Exigir la combinación acreditada de recinto y localidad.
+    sites=src.get('venues',[])
+    sessions=[]
+    for m in re.finditer(r'(?:se celebrará|Cuándo)\s+(?:simultáneamente en ([\wáéíóú]+) y en ([\wáéíóú]+) )?(?:(?:el día|el|los días) )?(\d{1,2}(?: y \d{1,2})? de \w+ de 20\d\d)',text,re.I):
+        try:a,b=evidencia.interval(m[3].replace(' y ',' al '))
+        except ValueError:continue
+        if b<descubrir.today() or not 0<=(b-a).days<=3:continue
+        if m[1]:
+            sessions.extend((city,None,a,b,m.group()) for city in m.group(1,2) if town(c,city))
+        else:
+            for venue,city in sites:
+                if city in text and (text[m.end():].startswith(' en la '+venue) or text[:m.start()].rstrip(' .').endswith(venue)):
+                    sessions.append((city,venue,a,b,m.group()))
+    if not sessions:
+        hold(c,'event',url,'regional_unconfirmed',dict(name=src['name'],index=src['index']))
+        return
+    for city,venue,a,b,dates in sessions:
+        title=src['name']
+        if title not in text:continue
+        record=dict(name=title,url=url,type='Competiciones',start=str(a),end=str(b),city=city,listingUrl=src['index'])
+        fields=dict(name=(title,title),start=(str(a),dates),end=(str(b),dates),city=(city,city))
+        if venue:
+            record['place']=dict(venue=venue,source=url)
+            fields['place.venue']=(venue,venue)
+        ident=key('regional',title,city,a.year)
+        # La acreditación de alumnado procede de la OIE, la fecha y sede de la fase local.
+        save_event(c,ident,record,None,(url,text,None),fields,eligibility_doc=src['audience'])
+
+def plain_session(c,src,doc):
+    """Fichas sin Schema.org con etiquetas explícitas. Nunca usar la ciudad del club como sede."""
+    import evidencia,panorama
+    from student import plain,organizer_matches,save_event,key
+    url,text,soup=doc
+    if src.get('adapter')!='detail' or len(soup.select('h1'))!=1:return
+    if re.search(r'cancelad|aplazad|pospuest|online|en línea|inscripci[oó]n cerrada',text,re.I):return
+    title=plain(soup.h1)
+    if not 5<len(title)<180 or not re.search(r'hackath|hackató|taller|charla|meetup|\bCTF\b|game jam|workshop',title,re.I):return
+    fields={}
+    for node in soup.select('p,li,dd'):
+        label,_,value=plain(node).partition(':')
+        name=estilos.norm(label)
+        if name in ('fecha','data','ciudad','municipio','ciutat','organiza','organizador') and value.strip():
+            fields.setdefault(name,set()).add(value.strip())
+    def single(*names):
+        values=set().union(*(fields.get(n,set()) for n in names))
+        if len(values)==1:return values.pop()
+    stamp=single('fecha','data')
+    locality=single('ciudad','municipio','ciutat')
+    owner=single('organiza','organizador')
+    if not stamp or not locality or not owner:return
+    city=geografia.CITY_KEYS.get(estilos.norm(locality))
+    if not city or not any(p.fullmatch(stamp) for p in evidencia.DATES):return
+    try:a,b=evidencia.interval(stamp)
+    except ValueError:return
+    if b<descubrir.today() or not 0<=(b-a).days<=14:return
+    item=dict(name=title,url=url,city=city,organizer=owner,type=panorama.category(title),start=str(a),end=str(b))
+    if not organizer_matches(c,src,item):return
+    org=src['organization_id']
+    save_event(c,key(org,url,str(a)),item,org,doc,dict(name=(title,title),eligibility=('organizer',owner),
+               start=(str(a),stamp),end=(str(b),stamp),city=(city,locality)))
+    return True

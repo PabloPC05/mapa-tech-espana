@@ -1,5 +1,19 @@
 # Medición de la agenda
 
+## Descubrimiento estudiantil · 21 de diciembre de 2026
+
+Comparación con `2abeeea`. Se conservan las 13 entradas editoriales de `student.json.events`. El rastreo aporta seis fichas en cinco convocatorias distintas, hasta 19 fichas en 15 ciudades. La fase de Extremadura tiene dos sedes. El segundo rastreo conserva los mismos identificadores.
+
+| Fuente | Fichas nuevas | Comprobación |
+| --- | ---: | --- |
+| [Agenda iCal FIB](https://www.fib.upc.edu/ca/agenda/ical) | 1 | FIB Visiona, Barcelona. Coinciden título y dominio del colectivo en el directorio. |
+| [Fases de la OIE](https://olimpiada-informatica.org/participa/) | 5 | [Mérida y Cáceres](https://oiex.unex.es), [Madrid](https://olimpiada-informatica.madrid/2027/), [Burgos](https://oicyl.es) y [Santander](https://olimpiadainformatica.unican.es/). El criterio es la convocatoria explícita a estudiantes, incluidos ESO, bachillerato y FP. |
+| GDG on Campus y MLH | 0 | Sin nuevas fichas españolas futuras verificadas en la muestra. HackUPC mostraba abril de 2026. |
+
+El directorio pasa de 65 a 99 organizaciones. De ellas, 66 tienen al menos un canal habilitado distinto de Instagram o GitHub, frente a 22 antes. La presencia de un canal no garantiza que responda. En la comprobación local quedaron 14 URL con error de red, política de rastreo o HTTP. La UPF devolvió 403 en la exploración previa y queda fuera de esta medición.
+
+Para reproducir el recuento, ejecutar `python prototipo/fuentes/actualizar.py --full` y leer `eventos_manuales` y `eventos_descubiertos` en el informe privado. Los contadores miden las fichas activas por procedencia, no las altas netas de cada ejecución. Se puede contrastar la cifra comparando los identificadores de `agenda.json.events` y `student.json.events`.
+
 ## Portada de la comunidad · 21 de diciembre de 2026
 
 La comparación se hace con la propuesta de revisión del catálogo v2. La agenda pasa de 9 a 13 eventos por cuatro fuentes seleccionadas y verificadas. Los nuevos directorios incorporan 23 equipos de Formula Student y 9 asociaciones UC3M. Con IACUS se llega a 65 organizaciones, 12 comunidades autónomas con al menos una localización y un proyecto. La captura de los canales devuelve 20 noticias de cinco fuentes y una convocatoria asociada de Expresso. Estos dos últimos grupos se cuentan aparte.

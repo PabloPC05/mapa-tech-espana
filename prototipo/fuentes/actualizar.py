@@ -175,6 +175,7 @@ def update(c,mode):
                 if key in previous:report.setdefault(key,previous[key])
         report['ultimaEjecucion']=tracker.now().isoformat()
         if report.get('scope')=='student':
+            report.update(student.discovery_counts(c))
             report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored')]
             report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion'] if r['failures']>=3)
             report['catalogo']={t:dict(c.execute(f'SELECT status,count(*) FROM {t} GROUP BY status')) for t in student.TABLE.values()}
