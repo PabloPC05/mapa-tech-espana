@@ -52,8 +52,11 @@ function install({data,colors,logos,revision}){
   }
 }
 const snapshotKey='osix-agenda-student-v2'
-async function resource(name){
-  const response=await fetch(name,{cache:'no-store'})
+async function resource(name,fallback){
+  let response=await fetch(name,{cache:'no-store'})
+  if(response.status===404 && fallback && name.startsWith('versiones/')){
+    response=await fetch(fallback,{cache:'no-store'})
+  }
   if(!response.ok)throw new Error(name+' HTTP '+response.status)
   return response
 }
@@ -66,7 +69,7 @@ async function updateFeed(){
     const revision=names.map(name=>files[name].sha256).join('-')
     if(stamp===revision)return
     const [data,colors,logos]=await Promise.all(names.map(async name=>{
-      const bytes=await (await resource(files[name].path||name)).arrayBuffer()
+      const bytes=await (await resource(files[name].path||name,name)).arrayBuffer()
       if(globalThis.crypto?.subtle){
         const digest=await crypto.subtle.digest('SHA-256',bytes)
         const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')

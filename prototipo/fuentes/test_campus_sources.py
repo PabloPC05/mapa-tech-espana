@@ -122,3 +122,79 @@ class Discovery(TestCase):
         campus.profile(self.c,dict(team=self.org,url=url),doc)
         self.assertEqual(self.c.execute('SELECT url FROM organization_channels WHERE source_url=?',(url,)).fetchall()[0][0],'https://team.example.org/')
         self.assertEqual(self.c.execute('SELECT count(*) FROM organization_channels WHERE source_url=?',(url,)).fetchone()[0],1)
+
+    def test_calendar_unique_verified_domain_without_title_match(self):
+        src=dict(university='UPC',city='Barcelona',venues=['Edificio A'])
+        body=b'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:1\nDTSTART:20990101T080000\nDTEND:20990101T120000\nSUMMARY:Taller de Rust\nLOCATION:Edificio A\nURL:https://www.club.example.org/rust\nEND:VEVENT\nEND:VCALENDAR'
+        doc=('https://example.org/agenda',body,None)
+        self.c.execute('UPDATE organization_channels SET enabled=0,verified_at=NULL')
+        campus.school_calendar(self.c,src,doc)
+        self.assertFalse(self.events())
+        self.c.execute("UPDATE organization_channels SET enabled=1,verified_at='2026-01-01'")
+        other=student.organization(self.c,(self.site,'Otro',None),'Otro','Club','Otro','UPC','Barcelona',[self.site+'otro'])
+        campus.school_calendar(self.c,src,doc)
+        self.assertFalse(self.events())
+        self.c.execute('UPDATE organization_channels SET enabled=0 WHERE organization_id=?',(other,))
+        campus.school_calendar(self.c,src,doc)
+        self.assertEqual(self.events()[0]['organizationId'],self.org)
+
+    def test_redirected_club_and_short_name(self):
+        self.c.execute("UPDATE organizations SET name='ACM Capítulo de Estudiantes' WHERE id=?",(self.org,))
+        short='https://lu.ma/test'
+        final='https://luma.com/test/'
+        def get(target):
+            if target==self.site:return page('https://www.club.example.org/es/',f'<a href="{short}">Ver</a>')
+            row=dict(name='Taller de Linux',url=final.rstrip('/'),startDate='2099-01-03',endDate='2099-01-03',
+                     organizer=dict(name='ACM UPM'),location=dict(address=dict(addressLocality='Madrid',addressCountry='ES')))
+            row['@type']='Event'
+            return page(final,'<script type="application/ld+json">'+json.dumps(row)+'</script>')
+        with patch.object(student,'document',side_effect=get):
+            student.channels(self.c,dict(events=[]))
+        self.assertEqual([x['organizationId'] for x in self.events()],[self.org])
+        self.assertFalse(student.same_landing(self.site,'https://other.example.org/es/'))
+        self.assertFalse(student.same_landing(self.site,'https://club.example.org/other-club/'))
+
+    def test_modality_metadata_only(self):
+        url=self.site+'events/test'
+        src=dict(id=student.key(self.org,self.site),organization_id=self.org,adapter='detail',name='Club',kind='website')
+        html='<h1>Taller de robótica</h1><p>Fecha: 5 de marzo de 2099</p><p>Organiza: Club</p><p>Ciudad: Madrid</p>'
+        for suffix in ['<p>Modalidad: Online</p>','<dl><dt>Estado</dt><dd>Aplazado</dd></dl>']:
+            student.structured(self.c,src,page(url,html+suffix))
+        self.assertFalse(self.events())
+        student.structured(self.c,src,page(url,html+'<p>Inscripción online</p><footer>¿Se puede participar online? No.</footer>'))
+        self.assertEqual(len(self.events()),1)
+
+    def test_multilingual_regional(self):
+        for phrase,city in [('es celebrarà el 5 de febrer de 2099 a Barcelona','Barcelona'),
+                            ('tindrà lloc el 5 de febrer del 2099 a València','València'),
+                            ('celebrarase o 5 de febreiro de 2099 en Ourense','Ourense'),
+                            ('2099ko otsailaren 5ean Bilbon izango da','Bilbo')]:
+            found=list(campus.regional_sessions(self.c,phrase,[]))
+            self.assertEqual([(r[0],r[2]) for r in found],[(city,date(2099,2,5))])
+        for bad in ['Se celebrará el 5 de febrero de 2099 en la Universidad de Vigo',
+                    'Se celebrará el 5 de febrero de 2099 en Madrid y en Sevilla']:
+            self.assertFalse(list(campus.regional_sessions(self.c,bad,[])))
+
+    def test_absolute_edition_must_belong_to_region(self):
+        title='Olimpíada Informàtica Catalana'
+        url='https://region.example.org/'
+        home=page(url,'<a href="https://other.example.org/2027/">Otra</a><a href="'+url+'2027/">Final</a>')
+        src=dict(name=title,url=url,index=url,audience=(url,'Estudiantes','Estudiantes'))
+        with patch.object(student,'document',return_value=page(url+'2027/',title+' se celebrarà el 5 de febrer de 2027 a Barcelona')) as fetch:
+            campus.regional(self.c,src,home)
+            fetch.assert_called_once_with(url+'2027/')
+        self.assertEqual(self.events()[0]['city'],'Barcelona')
+
+    def test_profile_only_until_official_site_is_known(self):
+        url='https://directory.example.org/equipo/test'
+        team=student.organization(self.c,(self.site,'Team',None),'Team','Formula Student','Team')
+        student.proof(self.c,'organization',team,(self.site,url,'a'),'profile',url,url)
+        self.assertEqual(len(student.missing_profiles(self.c)),1)
+        campus.profile(self.c,student.missing_profiles(self.c)[0],page(url,'<a href="https://team.example.org/">Web oficial</a>'))
+        self.assertEqual(student.missing_profiles(self.c),[])
+
+    def test_new_tech_club_with_unknown_name(self):
+        src=dict(adapter='fdi',university='UCM',city='Madrid')
+        html=''.join('<div class="contenido_vcard"><h2>'+name+'</h2></div>' for name in ['Club de Robótica Nova','Tuna de Informática'])
+        campus.faculty(self.c,src,page(self.site,html))
+        self.assertEqual([r[0] for r in self.c.execute("SELECT name FROM organizations WHERE id<>?",(self.org,))],['Club de Robótica Nova'])

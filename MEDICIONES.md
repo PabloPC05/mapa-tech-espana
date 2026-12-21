@@ -1,5 +1,9 @@
 # Medición de la agenda
 
+## Revisión de canales · 21 de diciembre de 2026
+
+El ensayo aislado de directorios y calendarios recuperó las seis fichas automáticas. Fallaron las consultas a Telecos UPC y a la fase de Murcia. El filtro temático incorporó la [asociación de programación competitiva de la UCM](https://informatica.ucm.es/delegacion-y-asociaciones). El directorio pasa de 99 a 100 organizaciones. De los 23 perfiles de Formula Student, solo uno carecía de web oficial y seguía en la cola. Las nuevas reglas lingüísticas se comprobaron con casos de prueba. No se contabilizan nuevas fases sin fecha y localidad verificadas.
+
 ## Descubrimiento estudiantil · 21 de diciembre de 2026
 
 Comparación con `2abeeea`. Se conservan las 13 entradas editoriales de `student.json.events`. El rastreo aporta seis fichas en cinco convocatorias distintas, hasta 19 fichas en 15 ciudades. La fase de Extremadura tiene dos sedes. El segundo rastreo conserva los mismos identificadores.

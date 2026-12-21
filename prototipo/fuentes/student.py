@@ -91,6 +91,25 @@ def town(c,city):
     return code if c.execute('SELECT 1 FROM municipalities WHERE id=?',(code,)).fetchone() else None
 
 
+def destination(url):
+    parts=urlsplit(url)
+    domain=estilos.host(url).removeprefix('www.')
+    return ('luma.com' if domain=='lu.ma' else domain,parts.path.rstrip('/'))
+
+def same_landing(channel,final):
+    base,path=destination(channel)
+    host,target=destination(final)
+    if base!=host:return False
+    if path==target:return True
+    # Admitir la portada localizada, sin delegar la identidad a otra cuenta.
+    return not path and base not in campus.PLATFORMS and bool(re.fullmatch('/[a-z]{2}(?:-[a-zA-Z]{2})?',target))
+
+def abbreviated(name,actual):
+    # Las siglas deben ser visibles en ambos nombres. Evitar confundir clubes distintos.
+    left=re.findall(r'\b[A-Z0-9]{3,}\b',name)
+    right=re.findall(r'\b[A-Z0-9]{3,}\b',actual)
+    return bool(left and right and left[0]==right[0] and (len(left)==1 or len(right)==1))
+
 def organizer_matches(c,src,item):
     # La URL de detalle nunca sustituye al canal acreditado.
     actual=estilos.norm(item.get('organizer') or '')
@@ -107,10 +126,14 @@ def organizer_matches(c,src,item):
         slug=base.path.strip('/')
         return scoped and slug.startswith('gdg-on-campus-') and target.path.startswith('/events/details/google-'+slug+'-presents-')
     direct=src.get('direct')
-    if direct and direct[0]==channel_url and direct[1]==item['url']==src['url']:
+    if direct and direct[0]==channel_url and direct[1]==src['url']:
+        expected=destination(direct[1])
+        if expected[0] in campus.PLATFORMS and not (
+                expected==destination(src.get('final',direct[1]))==destination(item['url'])):
+            return False
         if not shared and target.hostname.removeprefix('www.') in campus.PLATFORMS:
             scoped=True
-            if not actual or exact:return True
+            if not actual or exact or abbreviated(src['name'],item['organizer']):return True
         if domain in ('luma.com','lu.ma') and channel_url.rstrip('/') in src.get('owners',[]):return True
     if exact:return True
     if shared:
@@ -390,6 +413,7 @@ def structured(c,src,doc):
     import panorama,evidencia
     url,text,soup=doc
     org=src['organization_id']
+    src=dict(src,final=url)
     found=False
     if estilos.host(url)=='gdg.community.dev' and '/events/details/' in url:
         node=soup.find('script',id='__NEXT_DATA__')
@@ -504,7 +528,7 @@ def channels(c,config):
                 if host!=estilos.host(doc[0]).removeprefix('www.') and host not in campus.PLATFORMS:continue
                 if host not in campus.PLATFORMS and not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
                 if urlsplit(target).path in ('','/'):continue
-                queue(src,target,a if doc[0].rstrip('/')==src['url'].rstrip('/') else None)
+                queue(src,target,a if same_landing(src['url'],doc[0]) else None)
         c.execute("UPDATE organization_channels SET last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     each(c,sources,parse)
     batch=[link for group in details.values() for _,link in sorted(group.values(),key=lambda x:x[0])[:6]]
@@ -532,6 +556,15 @@ def watch(c,src,doc):
             count+=1
         if count>=15:break
 
+def missing_profiles(c):
+    return [dict(url=r[1],team=r[0],adapter='team-profile') for r in c.execute('''
+        SELECT e.organization_id,json_extract(e.value_json,'$') FROM evidence e
+        JOIN organizations o ON o.id=e.organization_id
+        WHERE field_path='profile' AND o.kind='Formula Student'
+        AND o.status='active' AND o.website IS NULL
+        AND e.id=(SELECT max(p.id) FROM evidence p WHERE p.organization_id=o.id AND p.field_path='profile')
+    ''')]
+
 def refresh(c):
     config=json.loads(CONFIG.read_text())
     for source in config['watch']:
@@ -540,8 +573,7 @@ def refresh(c):
     for name,handler in [('directories',directories),('events',event),('startups',startup),('watch',watch)]:
         each(c,config[name],handler)
         c.commit()
-    profiles=[dict(url=r[1],team=r[0],adapter='team-profile') for r in c.execute('''SELECT DISTINCT e.organization_id,json_extract(e.value_json,'$') FROM evidence e JOIN organizations o ON o.id=e.organization_id WHERE field_path='profile' AND o.kind='Formula Student' AND o.status='active' ''')]
-    each(c,profiles,campus.profile)
+    each(c,missing_profiles(c),campus.profile)
     channels(c,config)
     prepare_candidates(c)
     c.commit()

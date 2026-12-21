@@ -159,8 +159,11 @@
   }
   $('#moreEvents').onclick=()=>{limit+=6;render()}
   $('#moreNews').onclick=()=>{newsLimit+=4;render()}
-  async function get(url){
-    const response=await fetch(url,{cache:'no-cache'})
+  async function get(url,fallback){
+    let response=await fetch(url,{cache:'no-cache'})
+    if(response.status===404 && fallback && url.startsWith('versiones/')){
+      response=await fetch(fallback,{cache:'no-cache'})
+    }
     if(!response.ok)throw Error('Datos no disponibles')
     return response.json()
   }
@@ -171,7 +174,7 @@
       const meta=await get('manifest.json')
       const key=meta.revision+today()
       if(revision===key)return
-      const [agenda,brands,orgs,startups]=await Promise.all(['agenda','marcas','organizaciones','startups'].map(name=>get(meta.files[name+'.json'].path)))
+      const [agenda,brands,orgs,startups]=await Promise.all(['agenda','marcas','organizaciones','startups'].map(name=>get(meta.files[name+'.json'].path,name+'.json')))
       if([agenda,orgs,startups].some(x=>x.revision!==meta.revision))throw Error('Actualización en curso')
       data={agenda,brands,orgs,startups}
       const own=agenda.events.filter(e=>e.osixAction&&(!e.end||e.end>=today()))

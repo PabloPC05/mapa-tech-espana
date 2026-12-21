@@ -29,6 +29,9 @@ def websites(anchors):
         if domain not in {'x.com','twitter.com','youtube.com','linkedin.com','facebook.com','t.me','allmylinks.com','discord.gg'}:
             yield href
 
+TECH_GROUP=re.compile(r'\b(?:ciberseguridad|ciberseguretat|programaci[oó]n?|software|rob[oòó]tica|hackers?|coding|linux|informática|machine learning|inteligencia artificial|intel·ligència artificial|electr[oòó]nica|dr[oó]nes|blockchain|CTF|open source)\b',re.I)
+OUTSIDE=re.compile(r'\b(?:tuna|teatr[oe]|deportiv\w*|esportiu|lectura|ajedrez|alumni|antiguos|rugby|música)\b',re.I)
+
 def faculty(c,src,doc):
     from student import plain,organization,proof
     selector,heading,links,pattern=FACULTIES[src['adapter']]
@@ -38,7 +41,8 @@ def faculty(c,src,doc):
         if not title:continue
         name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
         name=name.rstrip('→ ').strip()
-        if not re.fullmatch(pattern,name,re.I):continue
+        if not re.fullmatch(pattern,name,re.I):
+            if not TECH_GROUP.search(name) or OUTSIDE.search(name):continue
         city=src['city']
         if src['adapter']=='urjc':
             from bs4 import BeautifulSoup
@@ -128,10 +132,12 @@ def school_calendar(c,src,doc):
     import panorama
     url,raw,_=doc
     groups={}
-    for r in c.execute("""SELECT o.name,o.id,ch.url FROM organizations o JOIN organization_channels ch
+    for r in c.execute("""SELECT o.id,ch.url FROM organizations o JOIN organization_channels ch
         ON o.id=ch.organization_id JOIN universities u ON o.university_id=u.id WHERE u.name=?
         AND o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(src['university'],)):
-        groups[estilos.host(r[2]).removeprefix('www.'),estilos.norm(r[0])]=r[1]
+        domain=estilos.host(r[1]).removeprefix('www.')
+        if domain in PLATFORMS or domain in {'gdg.community.dev','sites.google.com','github.com'}:continue
+        groups.setdefault(domain,set()).add(r[0])
     for e in Calendar.from_ical(raw).walk('VEVENT'):
         if 'DTSTART' not in e or str(e.get('CLASS','PUBLIC'))!='PUBLIC':continue
         start=e.decoded('DTSTART')
@@ -139,27 +145,35 @@ def school_calendar(c,src,doc):
         if not isinstance(start,datetime) or not isinstance(end,datetime):continue
         if end<start or end.date()<descubrir.today():continue
         title=str(e.get('SUMMARY') or '').strip()
-        name=estilos.norm(re.sub(r'\b20\d\d\b','',title))
+        if not title:continue
         venue=str(e.get('LOCATION') or '').strip()
-        if venue not in src['venues']:continue
+        if venue not in src.get('venues',[]) and not venue.endswith(', '+src['city']):continue
         body=BeautifulSoup(str(e.get('DESCRIPTION','')),'html.parser')
-        for a in body.select('a[href]'):
-            target=descubrir.public_url(a['href'],url)
+        links=[str(e.get('URL') or '')]+[a['href'] for a in body.select('a[href]')]
+        links.extend(re.findall(r'https://[^\s<>"\x27]+',body.get_text()))
+        matches={}
+        for link in links:
+            target=descubrir.public_url(link,url)
             if not target:continue
-            org=groups.get((estilos.host(target).removeprefix('www.'),name))
-            if not org:continue
+            for org in groups.get(estilos.host(target).removeprefix('www.'),()):
+                matches.setdefault(org,target)
+        if len(matches)==1:
+            org,target=next(iter(matches.items()))
             data=e.to_ical().decode()
             evidence=(url,data,'VEVENT '+str(e.get('UID')))
             if e.get('STATUS')=='CANCELLED':
                 change(c,org,target,dict(name=title,startDate=str(start.date())),'EventCancelled',evidence)
-                break
+                continue
             if e.get('STATUS','CONFIRMED')!='CONFIRMED':continue
             record=dict(name=title,city=src['city'],type=panorama.category(title),url=target,listingUrl=url,
                         place=dict(venue=venue,source=url),start=str(start.date()),end=str(end.date()),
                         startAt=start.isoformat(),endAt=end.isoformat())
-            save_event(c,key(org,target,str(start.date())),record,org,evidence,
+            ident=key(org,target,str(start.date()))
+            old=c.execute('SELECT name FROM events WHERE id=?',(ident,)).fetchone()
+            if old and old[0]!=title:
+                ident=key(org,target,str(start.date()),str(e.get('UID') or title))
+            save_event(c,ident,record,org,evidence,
                        {'eligibility':('organizer',data),'session':(record,data)})
-            break
 
 def regional_index(c,src,doc):
     """Descubrir las fases clasificatorias desde el listado oficial de la OIE."""
@@ -176,37 +190,84 @@ def regional_index(c,src,doc):
     if not pages:raise ValueError('Sin fases regionales')
     each(c,pages,regional,nested=True)
 
+MONTH_NAMES=[
+    'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre',
+    'gener febrer març abril maig juny juliol agost setembre octubre novembre desembre',
+    'xaneiro febreiro marzo abril maio xuño xullo agosto setembro outubro novembro decembro',
+    'urtarrila otsaila martxoa apirila maiatza ekaina uztaila abuztua iraila urria azaroa abendua']
+MONTH_NUMBER={m:n for names in MONTH_NAMES for n,m in enumerate(names.split(),1)}
+REGIONAL_DATE=re.compile(
+    r"(?:se celebrará|se celebrarà|es celebrarà|tindrà lloc|celebrarase|terá lugar|cuándo|quan|cando)\s*:?\s*"
+    r"(?:(?:simultáneamente en (?P<city1>\w+) y en (?P<city2>\w+) )?"
+    r"(?:(?:el día|el|o día|o|los días|el dia|els dies) )?"
+    r"(?:(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo|venres|dissabte|divendres),? )?)"
+    r"(?P<day>\d{1,2})(?: (?:y|i|e|al) (?P<last>\d{1,2}))? (?:de |d[’'])(?P<month>\w+) (?:de |del )?(?P<year>20\d\d)\b",re.I)
+BASQUE_DATE=re.compile(r'(?P<year>20\d\d)ko (?P<month>\w+?)(?:ren|ko) (?P<day>\d{1,2})(?:an|ean)\b',re.I)
+CITY_PHRASE=re.compile(r"(?:\b(?i:en|a|lugar|lloc|cidade|ciudad|ciutat|sede|tokia)\s*:?\s+|\()([A-ZÁÉÍÓÚÀÈÒÜÑ][\wÀ-ÿ’-]*(?: (?:de |del |da |dels )?[A-ZÁÉÍÓÚÀÈÒÜÑ][\wÀ-ÿ’-]*){0,4})")
+
+def regional_sessions(c,text,sites):
+    from student import town
+    for pattern in (REGIONAL_DATE,BASQUE_DATE):
+        for m in pattern.finditer(text):
+            fields=m.groupdict()
+            try:
+                month=MONTH_NUMBER[fields['month'].lower()]
+                start=datetime(int(fields['year']),month,int(fields['day'])).date()
+                end=start.replace(day=int(fields.get('last') or fields['day']))
+            except (KeyError,ValueError):continue
+            if end<descubrir.today() or not 0<=(end-start).days<=3:continue
+            if fields.get('city1'):
+                for city in (fields['city1'],fields['city2']):
+                    if town(c,city):yield city,None,start,end,m.group()
+                continue
+            before=text[max(0,m.start()-120):m.start()]
+            after=text[m.end():m.end()+160]
+            if pattern is BASQUE_DATE and not re.search(r'egingo da|izango da|ospatuko da|jokatuko da',before+after,re.I):continue
+            nearby=before+m.group()+after
+            recognized=[(venue,city) for venue,city in sites if venue in nearby and city in text]
+            if len(recognized)==1:
+                venue,city=recognized[0]
+                yield city,venue,start,end,m.group()
+                continue
+            # Solo localidades explícitas junto a la fecha. Evitar el nombre de la universidad.
+            clause=re.split(r'[.;!?]',after,1)[0]
+            if not clause.strip():
+                clause=re.split(r'[.;!?]',before)[-1]
+            cities={x[1] for x in CITY_PHRASE.finditer(clause) if town(c,x[1]) and
+                    not re.search(r'(?:universidad|universitat|universidade)\s*$',clause[:x.start()],re.I)}
+            if pattern is BASQUE_DATE:
+                for city in re.findall(r'\b([A-ZÁÉÍÓÚÑ]\w+?)(?:en|n)\b',clause):
+                    if town(c,city):cities.add(city)
+            if len(cities)==1:yield cities.pop(),None,start,end,m.group()
+
 def regional(c,src,doc):
-    from student import document,hold,save_event,key,town
-    import evidencia
+    from student import document,hold,save_event,key
     url,text,soup=doc
-    if estilos.host(url).removeprefix('www.')!=estilos.host(src['url']).removeprefix('www.'):return
-    for a in soup.select('a[href]'):
-        if re.fullmatch('/20[0-9]{2}/?',a['href']) and int(a['href'].strip('/')) in (descubrir.today().year,descubrir.today().year+1):
-            sub=document(urljoin(url,a['href'].rstrip('/')+'/'))
-            if estilos.host(sub[0])==estilos.host(url) and 'se celebrará' in sub[1]:
-                url,text,soup=sub
-                break
-    # La ciudad de una universidad no siempre coincide con la sede de su campus.
-    # Exigir la combinación acreditada de recinto y localidad.
+    domain=estilos.host(src['url']).removeprefix('www.')
+    if estilos.host(url).removeprefix('www.')!=domain:return
     sites=src.get('venues',[])
-    sessions=[]
-    for m in re.finditer(r'(?:se celebrará|Cuándo)\s+(?:simultáneamente en ([\wáéíóú]+) y en ([\wáéíóú]+) )?(?:(?:el día|el|los días) )?(\d{1,2}(?: y \d{1,2})? de \w+ de 20\d\d)',text,re.I):
-        try:a,b=evidencia.interval(m[3].replace(' y ',' al '))
-        except ValueError:continue
-        if b<descubrir.today() or not 0<=(b-a).days<=3:continue
-        if m[1]:
-            sessions.extend((city,None,a,b,m.group()) for city in m.group(1,2) if town(c,city))
-        else:
-            for venue,city in sites:
-                if city in text and (text[m.end():].startswith(' en la '+venue) or text[:m.start()].rstrip(' .').endswith(venue)):
-                    sessions.append((city,venue,a,b,m.group()))
-    if not sessions:
+    sessions=list(regional_sessions(c,text,sites))
+    for a in soup.select('a[href]'):
+        target=descubrir.public_url(a['href'],url)
+        if not target or estilos.host(target).removeprefix('www.')!=domain:continue
+        path=urlsplit(target).path
+        if not re.fullmatch('/20[0-9]{2}/?',path) or int(path.strip('/')) not in (descubrir.today().year,descubrir.today().year+1):continue
+        if urlsplit(url).path.rstrip('/')==path.rstrip('/'):continue
+        try:sub=document(urljoin(url,path.rstrip('/')+'/'))
+        except Exception as exc:
+            hold(c,'event',target,'edition_unavailable',dict(error=type(exc).__name__))
+            continue
+        if estilos.host(sub[0]).removeprefix('www.')!=domain:continue
+        found=list(regional_sessions(c,sub[1],sites))
+        if found and src['name'] in sub[1]:
+            url,text,soup=sub
+            sessions=found
+            break
+    if not sessions or src['name'] not in text:
         hold(c,'event',url,'regional_unconfirmed',dict(name=src['name'],index=src['index']))
         return
     for city,venue,a,b,dates in sessions:
         title=src['name']
-        if title not in text:continue
         record=dict(name=title,url=url,type='Competiciones',start=str(a),end=str(b),city=city,listingUrl=src['index'])
         fields=dict(name=(title,title),start=(str(a),dates),end=(str(b),dates),city=(city,city))
         if venue:
@@ -222,13 +283,18 @@ def plain_session(c,src,doc):
     from student import plain,organizer_matches,save_event,key
     url,text,soup=doc
     if src.get('adapter')!='detail' or len(soup.select('h1'))!=1:return
-    if re.search(r'cancelad|aplazad|pospuest|online|en línea|inscripci[oó]n cerrada',text,re.I):return
     title=plain(soup.h1)
     if not 5<len(title)<180 or not re.search(r'hackath|hackató|taller|charla|meetup|\bCTF\b|game jam|workshop',title,re.I):return
+    excluded=re.compile(r'cancelad|aplazad|pospuest|\bonline\b|en línea|virtual|inscripci[oó]n cerrada',re.I)
+    if excluded.search(title):return
     fields={}
     for node in soup.select('p,li,dd'):
         label,_,value=plain(node).partition(':')
         name=estilos.norm(label)
+        if node.name=='dd' and node.find_previous_sibling('dt'):
+            name=estilos.norm(plain(node.find_previous_sibling('dt')))
+            value=plain(node)
+        if name in ('modalidad','formato','estado','modalitat','estat','status') and excluded.search(value):return
         if name in ('fecha','data','ciudad','municipio','ciutat','organiza','organizador') and value.strip():
             fields.setdefault(name,set()).add(value.strip())
     def single(*names):

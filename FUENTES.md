@@ -9,7 +9,9 @@ El registro vigente es `prototipo/fuentes/student.json`. IEEE España, asociacio
 - Los directorios de ETSIINF, ETSISI y ETSIT de la UPM, Informática UCM, EPS UAM, ETSII URJC, FIB y ETSETB de la UPC, Enginyeria UAB y UB se configuran en `student.json`. La UC3M identifica el campus por sección. Las fichas de Formula Student aportan el enlace rotulado como web oficial.
 - Se revisan hasta seis detalles por organización. Los enlaces a Luma, Meetup o Eventbrite conservan la referencia al canal de origen. Cuando la ficha identifica a un tercero incompatible se solicita revisión.
 - Para GDG on Campus se leen los índices del mes actual y los dos siguientes, limitados a los capítulos españoles verificados. [MLH](https://www.mlh.com/seasons/2027/events) se consulta por temporada y solo se procesan eventos presenciales futuros con país ES. [GPUL](https://gpul.org/eventos/) publica sus fichas mediante JSON-LD.
-- La [agenda FIB](https://www.fib.upc.edu/ca/agenda/ical) requiere una asociación del directorio con el mismo nombre y dominio, y una sede de campus reconocida. Las [fases regionales](https://olimpiada-informatica.org/participa/) se verifican en la web de cada fase, con la [OIE](https://olimpiada-informatica.org/) como evidencia de público estudiantil. El registro de recintos de estas fuentes no incluye ediciones ni fechas.
+- La [agenda FIB](https://www.fib.upc.edu/ca/agenda/ical) cruza los dominios enlazados en cada sesión con los canales verificados de la universidad. Exige una única asociación compatible y una ubicación acreditada. Las [fases regionales](https://olimpiada-informatica.org/participa/) se verifican en la web de cada fase, con la [OIE](https://olimpiada-informatica.org/) como evidencia de público estudiantil. El registro de recintos de estas fuentes no incluye ediciones ni fechas.
+
+Las páginas regionales admiten fechas en castellano, catalán, gallego y euskera cuando hay año y municipio verificables. Los enlaces de edición deben conservar el dominio regional. Los perfiles de Formula Student se consultan mientras falte la web oficial.
 
 ### Portada y actualidad
 
