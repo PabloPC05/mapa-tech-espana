@@ -273,20 +273,38 @@ function national(){
   fitScreen()
   if(home)map.easeTo({center:home.center,zoom:home.zoom,duration})
 }
-function unfold(){
-  collapsed=false
-  $('#list').hidden=false
-  $('#collapse').setAttribute('aria-expanded','true')
-  $('#collapse').setAttribute('aria-label','Plegar resultados')
+let foldMotion
+function foldResults(close){
+  if(collapsed===close)return
+  collapsed=close
+  const list=$('#list'),button=$('#collapse')
+  button.setAttribute('aria-expanded',String(!close))
+  button.setAttribute('aria-label',close?'Mostrar resultados':'Plegar resultados')
+  list.inert=close
+  list.hidden=false
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!list.animate){
+    foldMotion?.cancel()
+    foldMotion=null
+    list.hidden=close
+    return
+  }
+  if(foldMotion){
+    foldMotion.reverse()
+    return
+  }
+  const height=list.getBoundingClientRect().height
+  foldMotion=list.animate([
+    {height:height+'px',opacity:1},
+    {height:'0px',opacity:0}
+  ],{duration:280,easing:'cubic-bezier(.4,0,.2,1)',direction:close?'normal':'reverse',fill:'both'})
+  foldMotion.onfinish=()=>{
+    list.hidden=collapsed
+    foldMotion.cancel()
+    foldMotion=null
+  }
 }
-$('#collapse').onclick=()=>{
-  if(collapsed)return unfold()
-  collapsed=true
-  $('#list').hidden=true
-
-  $('#collapse').setAttribute('aria-expanded','false')
-  $('#collapse').setAttribute('aria-label','Mostrar resultados')
-}
+function unfold(){foldResults(false)}
+$('#collapse').onclick=()=>foldResults(!collapsed)
 function refresh(){
   map?.stop()
   unfold()

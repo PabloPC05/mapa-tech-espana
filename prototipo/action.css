@@ -159,3 +159,8 @@ main,.show-event main{height:calc(100dvh - 99px)}
 #filters button:focus-visible{outline:2px solid #777;outline-offset:1px}
 @media(hover:hover){.filter-row #filters button[aria-pressed=false]:hover{background:#e8e8e6}}
 @media(prefers-reduced-motion:reduce){.filter-row{transition:none}.filter-row #reset{animation:none}}
+@media(prefers-reduced-motion:no-preference){
+  #collapse svg{transition:transform 280ms cubic-bezier(.4,0,.2,1)}
+  #collapse{transition:background-color .18s,transform .15s}
+  #collapse:active{transform:scale(.94)}
+}
