@@ -181,16 +181,16 @@ html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
 #regions button[data-limit=true]{color:#888;cursor:default}
 /* El aviso escrito se reserva al lector de pantalla. */
 #zoomLimit{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
-#map[data-edge]::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;box-shadow:inset 0 0 56px 5px #ff403a72,inset 0 0 8px #ff403aa3;animation:edge-tint 540ms ease-out both}
-#regions:has([data-side=plus]) #plus,#regions:has([data-side=minus]) #minus{animation:edge-key 540ms ease-out both}
+#map[data-edge]::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;box-shadow:inset 0 0 36px 2px #ff433544,inset 0 0 3px #ff574965;animation:edge-tint 450ms ease-out both}
+#regions:has([data-side=plus]) #plus,#regions:has([data-side=minus]) #minus{animation:edge-key 450ms ease-out both}
 @keyframes edge-tint{0%,100%{opacity:0}20%{opacity:1}}
-@keyframes edge-key{18%,42%{background:#ffc9c6;color:#ae110b;box-shadow:inset 0 0 0 2px #df3228}}
+@keyframes edge-key{20%{background:#ffdfda;color:#b52617}}
 @media(prefers-reduced-motion:no-preference){
-  #map[data-edge]{animation:edge-stop 310ms ease-in-out}
+  #map[data-edge]{animation:edge-stop 245ms ease-in-out}
   @keyframes edge-stop{
     0%,100%{transform:none}
-    18%{transform:translate(4px,-1px)}
-    40%{transform:translate(-4px,2px)}
+    18%{transform:translate(2px,-1px)}
+    40%{transform:translate(-3px,1px)}
     62%{transform:translate(2px,0)}
     82%{transform:translate(-1px,0)}
   }
@@ -219,3 +219,12 @@ html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
 .favorite-flight{position:fixed;z-index:100;pointer-events:none;width:24px;height:24px;filter:drop-shadow(0 1px 3px #0004)}
 .favorite-flight svg{display:block;width:100%;height:100%;color:#925c00;fill:#ffd23d}
 @media(prefers-reduced-motion:reduce){.favorite-flight{display:none}}
+.show-event #searchbar{display:none}
+#ticket #poster>small{max-width:calc(100% - 48px);display:block}
+@media(min-width:801px){
+  .show-event #ticket{top:18px;bottom:32px;max-height:none;width:clamp(352px,30vw,430px)}
+}
+@media(max-width:800px){
+  .show-event #regions{top:14px}
+  .show-event #regions #fit{top:113px}
+}

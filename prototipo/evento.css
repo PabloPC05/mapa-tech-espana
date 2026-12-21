@@ -20,8 +20,10 @@
 #poster small{font-weight:bold;color:var(--accent)}
 #poster h2{font:900 14cqw/.85 "Arial Black",Arial,sans-serif;letter-spacing:-.95cqw;margin:3cqw 0 0;transform:skew(-6deg);text-shadow:0 4px var(--ink)}
 #poster i{font:italic bold 9cqw Georgia,serif;color:var(--accent);letter-spacing:-.6cqw}
-#close{position:absolute;z-index:1;right:14px;top:10px;border:1px solid #fff9;background:var(--ink);color:white;font-size:23px;padding:3px 10px;border-radius:50%}
-#close:hover{background:var(--accent);color:var(--ink)}
+#close{position:absolute;z-index:5;right:12px;top:12px;display:grid;place-items:center;appearance:none;width:40px;height:40px;border:1px solid #fff9;background:#101010;color:white;padding:0;margin:0;border-radius:50%;box-shadow:0 1px 5px #0002}
+#close svg.icon{display:block;width:21px;height:21px;stroke-width:2.5;pointer-events:none}
+#close:hover{background:#fff;color:#101010;border-color:#101010}
+#close:focus-visible{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 5px #111}
 #stub{padding:22px 6cqw}
 #stub time{display:flex;align-items:center;gap:14px}
 #stub time b{background:#ff9279;border-radius:14px;padding:8px 12px;font-size:36px;line-height:1;letter-spacing:-2px;transform:rotate(-4deg)}

@@ -7,7 +7,7 @@ function hackVigoCard(card){
   card.innerHTML=`
     <div id="poster">
       <small>HACK · BUILD · SHIP</small>
-      <button id="close" aria-label="Cerrar evento">×</button>
+      <button type="button" id="close" aria-label="Cerrar evento">${symbol('Cerrar')}</button>
       <h2 id="title" aria-label="HackVigo">${tiles}</h2>
       <svg class="rande" preserveAspectRatio="none" viewBox="0 0 400 72" aria-hidden="true">
         <path fill="#206ea8" d="M0 29L45 42 74 40 170 56 230 51 300 44 380 28 400 30V72H0Z"/>

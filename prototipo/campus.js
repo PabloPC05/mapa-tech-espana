@@ -31,7 +31,8 @@ function install({data,colors,logos,revision}){
     const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
     return {...a,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
-  }).sort((a,b)=>Number(b.type==='Hackathons')-Number(a.type==='Hackathons')||(a.start||'9999').localeCompare(b.start||'9999'))
+  }).sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999')
+    ||(a.startAt||'').localeCompare(b.startAt||'')||a.name.localeCompare(b.name,'es'))
   palettes=colors
   brands=logos
   stamp=revision
@@ -96,6 +97,7 @@ const glyphs={
   Meetups:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m1 3q5 1 5 6"/>',
   Eventos:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/>',
   Novedades:'<path d="M4 5h16v16H4zM8 9h8M8 13h8M8 17h4"/>',
+  Cerrar:'<path d="M6 6l12 12M18 6 6 18"/>',
   Favoritos:'<path d="m12 2.4 3.04 6.15 6.79.99-4.92 4.79 1.16 6.77L12 17.9l-6.07 3.2 1.16-6.77-4.92-4.79 6.79-.99Z"/>',
 
   Compartir:'<path d="M12 15V2m-5 5 5-5 5 5M5 11H3v10h18V11h-2"/>'
@@ -195,8 +197,8 @@ function updateList(){
   $('#clearVenue').hidden=!venueGroup
   const list=$('#list')
   const key=JSON.stringify([stamp,tab,rows.map(a=>[a.id,saved.has(a.id)])])
-  $('#count').textContent=rows.length+(rows.length===1?' evento':' eventos')+(kinds.size===1?' · '+[...kinds][0]:kinds.size?' · '+kinds.size+' categorías':' en vista')
-  if(venueGroup)$('#count').textContent=rows.length+' · '+venueGroup.name
+  $('#count').parentElement.hidden=!venueGroup
+  $('#count').textContent=venueGroup?.name||''
   if(key===previousRows)return
   previousRows=key
   list.replaceChildren()
@@ -431,7 +433,7 @@ function explore(){
   if(showing)closeEvent(false)
 }
 const limitNote=$('#zoomLimit')
-let limitTimer,lastImpact=0,lastAttempt=0
+let limitTimer
 function clearLimit(){
   clearTimeout(limitTimer)
   limitNote.textContent=''
@@ -441,38 +443,25 @@ function clearLimit(){
 function atLimit(inward){
   return inward?map.getZoom()>=map.getMaxZoom()-.00001:map.getZoom()<=map.getMinZoom()+.00001
 }
-function indicateLimit(inward,button=false){
+function indicateLimit(inward){
   if(!map||!atLimit(inward)){
     if(limitNote.textContent)clearLimit()
     return false
   }
   const side=inward?'plus':'minus'
-  if(limitNote.dataset.side&&limitNote.dataset.side!==side)clearLimit()
-  // Un gesto continuo llega en decenas de eventos. Repetir el pulso sin
-  // reiniciar la animación en cada fotograma ni esperar al final del gesto.
-  const now=performance.now()
-  const held=now-lastAttempt<160
-  lastAttempt=now
-  if(limitNote.dataset.side===side){
-    if(!button&&held&&now-lastImpact<560)return true
-    if(now-lastImpact<120)return true
-    delete $('#map').dataset.edge
-    delete limitNote.dataset.side
-    void $('#map').offsetWidth
+  if(limitNote.dataset.side!==side){
+    $('#map').dataset.edge=side
+    limitNote.dataset.side=side
+    limitNote.textContent=inward?'Zoom máximo':'Vista completa de España'
   }
-  lastImpact=now
-  $('#map').dataset.edge=side
-  limitNote.dataset.side=side
-  const label=inward?'Zoom máximo':'Vista completa de España'
-  if(limitNote.textContent!==label)limitNote.textContent=label
   clearTimeout(limitTimer)
-  limitTimer=setTimeout(clearLimit,650)
+  limitTimer=setTimeout(clearLimit,520)
   return true
 }
 function stepZoom(inward){
   if(!map)return
   explore()
-  if(!indicateLimit(inward,true))map.zoomTo(map.getZoom()+(inward?1:-1),{duration})
+  if(!indicateLimit(inward))map.zoomTo(map.getZoom()+(inward?1:-1),{duration})
 }
 $('#plus').onclick=()=>stepZoom(true)
 $('#minus').onclick=()=>stepZoom(false)
@@ -710,7 +699,7 @@ function setupTicket(a){
     ticket.innerHTML=`
       <div id="poster">
         <small>${a.type} / ${escapeText(a.city)}</small>
-        <button id="close" aria-label="Cerrar evento">×</button>
+        <button type="button" id="close" aria-label="Cerrar evento">${symbol('Cerrar')}</button>
         <h2 id="title">${escapeText(a.name)}</h2>
       </div>
       <div id="stub">
@@ -810,7 +799,7 @@ function focusVenue(){
   const box=map.getContainer().getBoundingClientRect()
   const left=mobile()?20:ticket.offsetLeft+ticket.offsetWidth+24
   const right=box.width-58
-  const top=mobile()?$('#searchbar').getBoundingClientRect().bottom-box.top+6:24
+  const top=mobile()?8:24
   const bottom=mobile()?ticket.offsetTop-8:box.height-54
   const p=map.project(active.xy)
   const inside=p.x>left+35&&p.x<right-35&&p.y>top+28&&p.y<bottom-32
