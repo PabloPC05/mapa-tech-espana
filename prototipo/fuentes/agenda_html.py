@@ -81,7 +81,7 @@ def generate(feed, root):
 <link rel="icon" href="{prefix}favicon.svg">
 <link rel="stylesheet" href="{prefix}agenda.css">{ld}</head>
 <body><header><a href="{prefix}campus.html"><img src="{prefix}osix.png" alt="OSIX"> Action</a>
-<nav><a href="{prefix}agenda/">Agenda</a><a href="{prefix}campus.html">Mapa ↗</a></nav></header>
+<nav><a href="{prefix}calendario.html">Calendario</a><a href="{prefix}agenda/">Agenda</a><a href="{prefix}campus.html">Mapa ↗</a></nav></header>
 <main><small>{escape(caption)}</small><h1>{escape(title)}</h1>
 {body}</main>
 <footer><a href="{prefix}agenda.json">Descargar agenda en JSON ↓</a></footer></body></html>
@@ -114,3 +114,4 @@ def generate(feed, root):
     for file in (root/'agenda').glob('*/*/index.html'):
         if file.parent.relative_to(root).as_posix()+'/' not in pages and file.read_bytes().startswith(MARK.encode()):
             file.unlink()
+            if not any(file.parent.iterdir()):file.parent.rmdir()

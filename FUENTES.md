@@ -16,3 +16,9 @@ El [índice municipal](prototipo/fuentes/geografia.md) documenta los datos del I
 El resumen usa `prototipo/postales.json`, con las medianas de longitud y latitud de los lugares de cada código postal español del [extracto GeoNames](https://symerio.github.io/postal-codes-data/data/geonames/ES.txt), con atribución a [GeoNames](https://www.geonames.org/) bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Es una estimación local. El índice de códigos INE en `prototipo/fuentes/` se usa para la ingesta.
 
 Los colores y logos se extraen de páginas públicas, sin ejecutar sus scripts. Las miniaturas locales se convierten a WebP de hasta 48.000 bytes. Las imágenes editoriales y las de colaboradores pueden apuntar directamente a la fuente. Si faltan recursos identificables, se muestra una ficha neutra. Antes de publicar deben revisarse derechos de imágenes, condiciones de reutilización y cobertura de fuentes.
+
+## Territorios y calendario
+
+Los [21 calendarios institucionales](prototipo/fuentes/instituciones.md) se leen junto a los nueve conectores generales. El calendario usa la misma agenda que el mapa. Cada evento se muestra desde el inicio hasta el fin inclusive. Las convocatorias sin fecha quedan en una lista aparte. Los filtros geográficos muestran territorios con registros y se combinan con cualquiera de las categorías elegidas.
+
+`territorio.py` cruza municipio, provincia, comunidad y código postal. Una provincia ambigua queda vacía. El [directorio](prototipo/organizaciones.html) combina los organizadores publicados, los canales revisados y los capítulos GDG que actualiza `capitulos.py` en cada ciclo completo. Las coordenadas de las organizaciones corresponden al municipio. Véase la [procedencia de los límites](prototipo/fuentes/autonomias.md).

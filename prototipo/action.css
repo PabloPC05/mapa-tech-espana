@@ -163,7 +163,7 @@ main,.show-event main{height:calc(100dvh - 99px)}
 .full-detail{display:inline-block;margin:12px 0;font-weight:700;color:inherit}
 header .tools a{display:inline;color:inherit}
 @media(max-width:370px){header .brand span{display:none}}
-@media(min-width:801px) and (max-width:1000px){
+@media(min-width:801px) and (max-width:1090px){
   header{gap:12px;padding:0 12px;flex-wrap:nowrap}
   header .brand img{width:88px}
   header .brand span{display:none}
@@ -228,3 +228,5 @@ html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
   .show-event #regions{top:14px}
   .show-event #regions #fit{top:113px}
 }
+@media(max-width:900px){header .tools a[href="organizaciones.html"]{display:none}}
+@media(max-width:420px){header .brand span{display:none}}

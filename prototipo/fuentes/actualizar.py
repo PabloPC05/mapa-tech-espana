@@ -1,6 +1,6 @@
 """Orquesta las fuentes del prototipo. Todas las rutas de entrada usan el mismo bloqueo."""
 import argparse, os, subprocess
-import agenda_html
+import agenda_html, organizaciones, capitulos
 from contextlib import contextmanager,closing
 import fcntl
 import json
@@ -88,10 +88,13 @@ def full(c,report):
     else:found=ingest(c,report,'discovery','web','',items)
     try:
         import conectores
-        for sid,kind,url,items,error in conectores.run():
+        past=[row[0] for row in c.execute("SELECT json_extract(payload,'$.url') FROM events WHERE state='past'")]
+        for sid,kind,url,items,error in conectores.run(past_urls=past):
             if error and error.startswith('Parcial:'):
                 report.setdefault('parciales',{})[sid]=error
+                c.execute('INSERT INTO partial_runs VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET runs=runs+1',(sid,))
                 error=None
+            else:c.execute('DELETE FROM partial_runs WHERE source_id=?',(sid,))
             complete=kind in ('ical','tribe') and not error and sid not in report.get('parciales',{})
             ingest(c,report,sid,kind,url,items,error,complete)
         report['conectores']=conectores.stats
@@ -102,6 +105,12 @@ def full(c,report):
     c.execute("INSERT OR REPLACE INTO jobs VALUES('attempt',?)",(tracker.now().isoformat(),))
     c.commit()
 
+def read_report():
+    try:
+        data=json.loads(REPORT.read_text())
+        return data if isinstance(data,dict) else {}
+    except (OSError,ValueError):return {}
+
 def update(c,mode):
     report={'fecha':tracker.today(),'alertas':[]}
     try:
@@ -110,7 +119,11 @@ def update(c,mode):
         full_run=mode=='full' or (mode=='tick' and tracker.due_full(c))
         if mode!='seed':
             tracker.poll(c)
-            if full_run:full(c,report)
+            if full_run:
+                full(c,report)
+                if (tracker.ROOT/'fuentes/canales.json').exists():
+                    try:report['capitulos']=len(capitulos.actualizar())
+                    except Exception as exc:report['alertas'].append('GDG directorio '+error_text(exc))
         feed=tracker.snapshot(c,geocode=full_run)
         c.commit()
         staged={}
@@ -134,18 +147,30 @@ def update(c,mode):
         for name,value in staged.items():
             publicacion.atomic(tracker.ROOT/(name+'.json'),json.dumps(value,ensure_ascii=False).encode())
         if feed:tracker.publish(c,feed)
-        agenda_html.generate(feed or tracker.read_feed(),tracker.ROOT)
+        root=tracker.ROOT
+        config=json.dumps([os.getenv('OSIX_PUBLIC_URL'),os.getenv('OSIX_GPTBOT')])
+        old=c.execute("SELECT * FROM jobs WHERE name='html'").fetchone()
+        if feed or mode!='tick' or not (root/'agenda/index.html').is_file() or not old or old[1]!=config:
+            agenda_html.generate(feed or tracker.read_feed(),root)
+            c.execute("INSERT OR REPLACE INTO jobs VALUES('html',?)",(config,))
+            c.commit()
+        if (root/'fuentes/canales.json').exists() and (feed or full_run or mode=='seed' or not (root/'organizaciones.json').is_file()):
+            try:
+                directory=organizaciones.generar(feed or tracker.read_feed(),root)
+                publicacion.atomic(root/'organizaciones.json',(json.dumps(directory,ensure_ascii=False,indent=2)+'\n').encode())
+                report['organizaciones']=len(directory['organizations'])
+            except Exception as exc:report['alertas'].append('Directorio '+error_text(exc))
         publicacion.manifest()
-        if tracker.ROOT==marcas.ROOT:marcas.prune()
+        if tracker.ROOT==marcas.ROOT and (feed or full_run):marcas.prune()
+        if full_run and tracker.ROOT==estilos.ROOT:report['cachePodada']=estilos.prune_cache()
     except Exception as exc:
         report['alertas'].append(error_text(exc))
         raise
     finally:
         if 'exploradas' not in report and REPORT.exists():
-            try:previous=json.loads(REPORT.read_text())
-            except ValueError:previous={}
-            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales'):
-                if key in previous:report[key]=previous[key]
+            previous=read_report()
+            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','capitulos','organizaciones'):
+                if key in previous:report.setdefault(key,previous[key])
         report['revisiones']=tracker.REVIEWS
         report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
             WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
@@ -156,9 +181,11 @@ def update(c,mode):
         report['ultimaEjecucion']=tracker.now().isoformat()
         report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
         report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
+        report['ciclosParciales']=dict(c.execute('SELECT source_id,runs FROM partial_runs'))
+        report['alertas']+=[sid+': lecturas parciales consecutivas' for sid,runs in report['ciclosParciales'].items() if runs>=3]
         hook=os.getenv('OSIX_ALERT_HOOK')
         if hook and report['alertas']:
-            previous_alerts=(json.loads(REPORT.read_text()).get('notificadas',[]) if REPORT.exists() else [])
+            previous_alerts=read_report().get('notificadas',[])
             stable=sorted({re.sub(r'\d+ fallos consecutivos','fallos consecutivos',v) for v in report['alertas']})
             if stable!=previous_alerts:
                 try:

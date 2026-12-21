@@ -1,0 +1,88 @@
+#modes,#modes>div:first-child,#modes button,#geo>div,#legend,.dates,#calFooter{display:flex;align-items:center;gap:6px}
+#modes{position:relative}
+#modes>div:first-child,#zone,#geo{background:#fff;border-radius:10px;padding:4px;box-shadow:0 3px 14px #0003}
+#modes>div:first-child{flex:1}
+#modes button,#calendar button{border:none;font-weight:700;font-size:13px;border-radius:7px}
+#modes button{justify-content:center;flex:1;background:transparent;padding:0 11px;height:36px;color:#333}
+#modes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#modes button:hover{background:#eee}
+#modes button[aria-pressed=true],#modes #done,#modes #zone.chosen{background:#101010;color:#fff}
+#modes #zone{flex:none;background:white;height:44px;max-width:30%}
+#modes #zone.chosen{box-shadow:inset 0 0 0 1px #999}
+#zone span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#geo{position:absolute;top:calc(100% + 6px);right:0;width:100%;z-index:10;color:#111;padding:15px;box-shadow:0 6px 26px #0006}
+#geo label{display:grid;font-size:12px;font-weight:700;gap:5px;margin-bottom:12px}
+#geo select{min-width:0;width:100%;font-size:14px;height:40px;padding:7px;background:#f4f4f2;border-radius:6px;border:0}
+#geo[hidden],#calendar[hidden],#calendar [hidden],.calendar-mode #regions{display:none}
+.calendar-mode main>section{visibility:hidden}
+#calendar{position:absolute;inset:0 0 0 382px;display:flex;flex-direction:column;gap:16px;padding:21px 24px 12px 0;color:#fafafa;overflow:auto;z-index:1}
+.calendar-mode #searchbar,.calendar-mode #directory{z-index:3}
+.calendar-mode #searchbar{z-index:6}
+.calendar-mode.show-event #ticket{z-index:7}
+#calendar h1{margin:0 auto 0 0;font-size:clamp(22px,2.4vw,36px);letter-spacing:-.05em;line-height:1.2}
+#calendar button{background:#222;color:white;padding:8px 12px}
+#calendar button:hover{background:#333}
+#calendar #prev,#calendar #next{font:24px/1 Arial;width:36px;padding:4px 0 7px}
+#legend{gap:7px 16px;flex-wrap:wrap}
+#legend button,#calFooter button{display:flex;align-items:center;gap:6px;background:transparent;padding:1px 0;border-radius:0;color:#ccc;font-size:12px}
+#legend button:before{content:'';width:8px;height:8px;background:var(--tone);border-radius:50%}
+#legend button[aria-pressed=true],#calFooter button[aria-pressed=true],#legend button:hover,#calFooter button:hover{color:white;text-decoration:underline;text-underline-offset:4px}
+#calendar [data-type=Hackathons]{--tone:#b29aff}
+#calendar [data-type=Conferencias]{--tone:#80b8ff}
+#calendar [data-type=Meetups]{--tone:#5be3be}
+#calendar [data-type=Charlas]{--tone:#ffb559}
+#calendar [data-type=Talleres]{--tone:#ff90bd}
+#grid{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:31px;grid-auto-rows:minmax(104px,1fr);gap:1px;background:#333;border:1px solid #333;border-radius:12px;overflow:clip;min-height:min-content}
+.weekday{background:#1b1b1b;text-align:center;padding:9px 0;color:#ccc;font:11px monospace;text-transform:uppercase;letter-spacing:1px}
+.day,.out{background:#121212;min-width:0;padding:5px}
+.out{background:#0b0b0b}
+.day{cursor:pointer}
+.day:hover{background:#1e1e1e}
+.day.selected{box-shadow:inset 0 0 0 2px white;background:#222}
+#grid button{display:block;font-size:12px;background:none;padding:0;text-align:left}
+#grid .number{width:25px;height:25px;text-align:center;border-radius:50%}
+#grid .number[aria-current],#grid .selected .number{background:white;color:black}
+#grid .entry{color:var(--tone);background:color-mix(in srgb,var(--tone) 15%,#111);border-left:2px solid;width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:11px;border-radius:4px;padding:3px 4px;margin:2px 0}
+#grid .entry:hover{background:var(--tone);color:#101010}
+#grid .more{padding:1px 4px;font-size:11px}
+#calFooter{justify-content:space-between}
+@media(min-width:801px){
+  #directory{top:197px;max-height:calc(100% - 230px)}
+  .show-event.calendar-mode #calendar{left:calc(clamp(352px,30vw,430px) + 43px)}
+}
+@media(max-width:1000px){
+  #legend{gap:6px 10px}
+  #legend button{font-size:11px}
+  #calendar{left:370px;padding-right:12px}
+}
+@media(max-width:800px){
+  #regions{top:169px}
+  #modes #zone{max-width:36%}
+  #calendar{inset:168px 10px 0;gap:9px;padding:0 0 10px}
+  #calendar h1{font-size:20px}
+  #calendar .dates button{font-size:12px;padding:6px 10px}
+  #calendar #prev,#calendar #next{width:29px;font-size:19px}
+  #legend{gap:5px 9px}
+  #legend button{font-size:10px;gap:4px}
+  #grid{grid-template-rows:23px;grid-auto-rows:minmax(42px,1fr);flex:none}
+  .weekday{font-size:10px;padding:5px 0}
+  .day{text-align:center;padding:1px}
+  #grid .number{margin:auto;height:21px;width:21px}
+  #grid .entry{display:inline-block;width:7px;height:7px;background:var(--tone);margin:0 1px;border:0;padding:0;pointer-events:none;font-size:0}
+  #grid .more{display:inline;font-size:10px;padding:0}
+  .calendar-mode main:not(:has(#ticket:not([hidden]))){overflow-y:auto}
+  .calendar-mode:not(.show-event) main{display:flex;flex-direction:column;padding:10px;gap:12px}
+  .calendar-mode main>section{position:absolute;inset:0}
+  .calendar-mode:not(.show-event) #searchbar,.calendar-mode:not(.show-event) #calendar,.calendar-mode:not(.show-event) #directory{position:relative;inset:auto;flex:none;width:100%;overflow:visible;max-height:none}
+  .calendar-mode #directory{order:3}
+  .calendar-mode #list{max-height:none}
+  .calendar-mode.show-event #ticket{top:10px;bottom:10px;max-height:none}
+  .calendar-mode.show-event #calendar{visibility:hidden}
+}
+@media(prefers-reduced-motion:no-preference){
+  #calendar,.calendar-mode main>section{animation:appear-view .25s ease-out}
+  @keyframes appear-view{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+}
+#ticket #ticketView{display:block;background:transparent;color:inherit;font-weight:700;font-size:13px;border:1px solid currentColor;padding:8px 12px;border-radius:8px;margin:12px 0}
+#ticket #ticketView:hover{background:#121212;color:white}
+#calFooter{flex-wrap:wrap}

@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import json, re, sqlite3
-import descubrir, estilos, publicacion, evidencia
+import descubrir, estilos, publicacion, evidencia, territorio
 from hashlib import sha256
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +54,7 @@ def db(path=None):
     CREATE TABLE IF NOT EXISTS initial_news(id TEXT PRIMARY KEY, labels TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS revisions_by_event ON history(id,revision);
     CREATE TABLE IF NOT EXISTS seeds(id TEXT PRIMARY KEY, original TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS partial_runs(source_id TEXT PRIMARY KEY, runs INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sources(
       source_id TEXT PRIMARY KEY, kind TEXT NOT NULL, url TEXT NOT NULL,
       last_ok TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0, etag TEXT,
@@ -158,6 +159,7 @@ def seed(c):
                  WHERE id NOT IN (SELECT id FROM seeds) AND state IN ('confirmed','pending')''')
 
 def schedule(c):
+    c.execute("UPDATE events SET state='past' WHERE state IN ('cancelled','postponed') AND end<date(?,'-30 days')",(today(),))
     c.execute("UPDATE events SET state='past' WHERE state='confirmed' AND end<?",(today(),))
     return [dict(row) for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed') AND due<=?
         ORDER BY category='Hackathons' DESC,due LIMIT 90""",(now().isoformat(),))]
@@ -382,6 +384,7 @@ def news(c,identifier):
 
 def review_locations(c, geocode=False):
     # Las correcciones pertenecen a una edición. Respetar cambios posteriores de sede.
+    checks={(r['url'],r['start']):r for r in json.loads(Path(__file__).with_name('contrastes.json').read_text())}
     locations={}
     for path in (ROOT/'fuentes').glob('sedes-*.json'):
         locations.update(json.loads(path.read_text()))
@@ -402,16 +405,17 @@ def review_locations(c, geocode=False):
                         e[field]=seed[field]
         record=locations.get(e['id'])
         if record and record['start']==e['start'] and not place.get('point'):
-            if place.get('address') and estilos.norm(place['address'])!=estilos.norm(record['address']) and e['id']!='ggj2742barcelonafundaciontelefonica':continue
-            e['place']={k:v for k,v in record.items() if k not in ('start','city','venueSource')}
+            if place.get('address') and estilos.norm(place['address'])!=estilos.norm(record['address']) and place['address'] not in record.get('aliases',[]):continue
+            e['place']={k:v for k,v in record.items() if k not in ('start','city','venueSource','aliases')}
             e['venueSource']=record['venueSource']
             if record.get('city'):e.update(city=record['city'],coords=record['point'])
-        if e['url'].endswith(('2006071345396','2006384575275','2007174995443')) and e.get('listingUrl')==e.get('detailSource'):
+        check=checks.get((e['url'],e['start']),{})
+        if check.get('verifiedDetail') and e.get('listingUrl')==e.get('detailSource'):
             e['detailSource']=e['url']
             if place.get('source')==e.get('listingUrl'):place['source']=e['url']
-        if e['id']=='49b6b4848a4af5dd487ac43a' and e['start']=='2027-11-03':
-            e['officialUrl']='https://www.nerdearla.com/sp/'
-            if e.get('registration',{}).get('source')=='https://nerdearla.com/':e.pop('registration')
+        if check.get('officialUrl'):e['officialUrl']=check['officialUrl']
+        if check.get('ignoreRegistrationFrom') and e.get('registration',{}).get('source')==check['ignoreRegistrationFrom']:
+            e.pop('registration')
         if geocode and e.get('place') and not e['place'].get('point'):
             from portales import enriquecer
             e=enriquecer(e)
@@ -428,7 +432,7 @@ def snapshot(c,geocode=False):
                       ORDER BY start IS NULL,start,id"""):
         item=json.loads(row['payload'])
         collection=inactive if row['state'] in ('cancelled','postponed') else events
-        collection.append({**item,'status':row['state'],'checkedAt':row['checked'],'news':news(c,row['id'])})
+        collection.append({**item,**territorio.lugar(item),'status':row['state'],'checkedAt':row['checked'],'news':news(c,row['id'])})
     current=read_feed() if FEED.exists() else {}
     baseline={row['id']:json.loads(row['original']) for row in c.execute('SELECT * FROM seeds ORDER BY id')}
     publicacion.atomic(FEED.parent/'fuentes/editorial-baseline.json',json.dumps(baseline,ensure_ascii=False,indent=2).encode())

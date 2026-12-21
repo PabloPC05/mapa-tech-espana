@@ -215,6 +215,7 @@ AI_SHORT=re.compile(r'\b(?:ai|ia)\b',re.I)
 
 def relevant(name,description):
     text=name+' '+str(description or '')[:320]
+    if re.search(r'\bnetworking\b',name,re.I) and not (TOPIC.search(name) or TECH_CONTEXT.search(name)):return False
     if not TOPIC.search(text):return False
     if not AI_SHORT.search(text):return True
     return bool(TOPIC.search(AI_SHORT.sub('',text)) or TECH_CONTEXT.search(text))

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "The Atlantic Community · 1hack",
+    "city": "A Coruña",
+    "url": "https://1hack.eu/",
+    "source": "https://1hack.eu/"
+  },
+  {
+    "name": "GDG Santiago de Compostela",
+    "city": "Santiago de Compostela",
+    "url": "https://es.linkedin.com/company/gdgsantiago",
+    "source": "https://es.linkedin.com/company/gdgsantiago"
+  },
+  {
+    "name": "Python Madrid",
+    "city": "Madrid",
+    "url": "https://www.meetup.com/python-madrid/",
+    "source": "https://www.meetup.com/python-madrid/"
+  },
+  {
+    "name": "Cloud Native Madrid",
+    "city": "Madrid",
+    "url": "https://www.meetup.com/cloud-native-madrid/",
+    "source": "https://www.meetup.com/cloud-native-madrid/"
+  },
+  {
+    "name": "Python Barcelona",
+    "city": "Barcelona",
+    "url": "https://www.meetup.com/python-barcelona/",
+    "source": "https://www.meetup.com/python-barcelona/"
+  },
+  {
+    "name": "DotNetters",
+    "city": "Zaragoza",
+    "url": "https://www.meetup.com/dotnetters/",
+    "source": "https://www.meetup.com/dotnetters/"
+  }
+]

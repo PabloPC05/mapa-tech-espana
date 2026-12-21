@@ -10,5 +10,11 @@
     "start": "2026-12-29",
     "source": "https://www.eventbrite.com/e/ai-gpt-tickets-2006248055942",
     "reason": "Psicoterapia y uso personal de un chatbot. Fuera del ámbito técnico."
+  },
+  {
+    "url": "https://www.meetup.com/alicante-tech-vibes/events/317702917/",
+    "source": "https://www.meetup.com/alicante-tech-vibes/events/317702917/",
+    "start": "2027-01-16",
+    "reason": "Networking general sin programa técnico confirmado."
   }
 ]

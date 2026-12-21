@@ -1,0 +1,799 @@
+{
+  "updatedAt": "2026-12-21T17:46:30.840054+00:00",
+  "organizations": [
+    {
+      "name": "Ajebask Bizkaia",
+      "city": "Bilbao",
+      "region": "País Vasco",
+      "coords": [
+        -2.92528,
+        43.26271
+      ],
+      "url": "https://www.eventbrite.es/e/entradas-inteligencia-artificial-el-presente-y-el-futuro-de-las-empresas-2007174995443",
+      "source": "https://www.eventbrite.es/e/entradas-inteligencia-artificial-el-presente-y-el-futuro-de-las-empresas-2007174995443",
+      "eventIds": [
+        "inteligenciaartificialelpresenteyelfuturodelasempresas2027bilbao"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Ayuntamiento de Zaragoza",
+      "city": "Zaragoza",
+      "region": "Aragón",
+      "coords": [
+        -0.87734,
+        41.65606
+      ],
+      "url": "https://www.zaragoza.es/sede/servicio/cultura/evento/318223",
+      "source": "https://www.zaragoza.es/sede/servicio/cultura/evento/318223",
+      "eventIds": [
+        "congresosteam2027zaragoza"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Barça Innovation Hub",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "eventIds": [
+        "morethanahack2027barcelona"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Cámara Huesca",
+      "city": "Huesca",
+      "region": "Aragón",
+      "coords": [
+        -0.4299,
+        42.128
+      ],
+      "url": "https://www.camarahuesca.com/curso/la-semana-de-la-inteligencia-artificial/",
+      "source": "https://www.camarahuesca.com/curso/la-semana-de-la-inteligencia-artificial/",
+      "eventIds": [
+        "semanaia2027huesca"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Cloud Native Madrid",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://www.meetup.com/cloud-native-madrid/",
+      "source": "https://www.meetup.com/cloud-native-madrid/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "DotNetters",
+      "city": "Zaragoza",
+      "region": "Aragón",
+      "coords": [
+        -0.87734,
+        41.65606
+      ],
+      "url": "https://www.meetup.com/dotnetters/",
+      "source": "https://www.meetup.com/dotnetters/",
+      "eventIds": [
+        "dotnetconf2026zaragoza"
+      ],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG A Coruña",
+      "city": "A Coruña",
+      "region": "Galicia",
+      "coords": [
+        -8.396,
+        43.37135
+      ],
+      "url": "https://gdg.community.dev/gdg-a-coruna/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Alicante",
+      "city": "Alicante",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.48149,
+        38.34517
+      ],
+      "url": "https://gdg.community.dev/gdg-alicante/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Aranjuez",
+      "city": "Aranjuez",
+      "region": "Madrid",
+      "coords": [
+        -3.6789,
+        39.9949
+      ],
+      "url": "https://gdg.community.dev/gdg-aranjuez/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Barcelona",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://gdg.community.dev/gdg-barcelona/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Burgos",
+      "city": "Burgos",
+      "region": "Castilla y León",
+      "coords": [
+        -3.682,
+        42.3515
+      ],
+      "url": "https://gdg.community.dev/gdg-burgos/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Cloud Español",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://gdg.community.dev/gdg-cloud-espanol/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Córdoba",
+      "city": "Córdoba",
+      "region": "Andalucía",
+      "coords": [
+        -4.77275,
+        37.89155
+      ],
+      "url": "https://gdg.community.dev/gdg-cordoba/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Girona",
+      "city": "Girona",
+      "region": "Cataluña",
+      "coords": [
+        2.8353,
+        41.9848
+      ],
+      "url": "https://gdg.community.dev/gdg-girona/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Granada",
+      "city": "Granada",
+      "region": "Andalucía",
+      "coords": [
+        -3.60667,
+        37.18817
+      ],
+      "url": "https://gdg.community.dev/gdg-granada/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Jaén",
+      "city": "Jaén",
+      "region": "Andalucía",
+      "coords": [
+        -3.7513,
+        37.8092
+      ],
+      "url": "https://gdg.community.dev/gdg-jaen/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Jerez de la Frontera",
+      "city": "Jerez de la Frontera",
+      "region": "Andalucía",
+      "coords": [
+        -5.9667,
+        36.682
+      ],
+      "url": "https://gdg.community.dev/gdg-jerez-de-la-frontera/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG La Rioja",
+      "city": "Logroño",
+      "region": "La Rioja",
+      "coords": [
+        -2.4543,
+        42.4638
+      ],
+      "url": "https://gdg.community.dev/events/details/google-gdg-la-rioja-presents-devfest-2026-coderioja/",
+      "source": "https://gdg.community.dev/events/details/google-gdg-la-rioja-presents-devfest-2026-coderioja/",
+      "eventIds": [
+        "712fb9b2373d3c0ff75e0aee"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "GDG Lleida",
+      "city": "Lleida",
+      "region": "Cataluña",
+      "coords": [
+        0.5814,
+        41.6312
+      ],
+      "url": "https://gdg.community.dev/gdg-lleida/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [
+        "cb67743cd423d8a59e025875"
+      ],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Madrid",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://gdg.community.dev/gdg-madrid/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [
+        "gdgmadrid2027gemini"
+      ],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Málaga",
+      "city": "Málaga",
+      "region": "Andalucía",
+      "coords": [
+        -4.42034,
+        36.72016
+      ],
+      "url": "https://gdg.community.dev/gdg-malaga/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Marbella",
+      "city": "Marbella",
+      "region": "Andalucía",
+      "coords": [
+        -4.8764,
+        36.5144
+      ],
+      "url": "https://gdg.community.dev/gdg-marbella/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Menorca",
+      "city": "Maó",
+      "region": "Illes Balears",
+      "coords": [
+        4.2323,
+        39.9154
+      ],
+      "url": "https://gdg.community.dev/gdg-menorca/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Murcia",
+      "city": "Murcia",
+      "region": "Murcia",
+      "coords": [
+        -1.13004,
+        37.98704
+      ],
+      "url": "https://gdg.community.dev/gdg-murcia/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus Autonomous University of Madrid - Madrid, Spain",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-autonomous-university-of-madrid-madrid-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus Huelva University - Huelva, Spain",
+      "city": "Huelva",
+      "region": "Andalucía",
+      "coords": [
+        -6.9293,
+        37.2725
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-huelva-university-huelva-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus IE University - Madrid, Spain",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-ie-university-madrid-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus Polytechnic University of Valencia - Valencia, Spain",
+      "city": "Valencia",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.37966,
+        39.47391
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-polytechnic-university-of-valencia-valencia-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus UAB - Barcelona, Spain",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-uab-barcelona-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus Universidad Pablo de Olavide - Seville, Spain",
+      "city": "Sevilla",
+      "region": "Andalucía",
+      "coords": [
+        -5.97317,
+        37.38283
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-universidad-pablo-de-olavide-seville-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus University of Girona - Girona, Spain",
+      "city": "Girona",
+      "region": "Cataluña",
+      "coords": [
+        2.8353,
+        41.9848
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-university-of-girona-girona-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG on Campus UOC - Barcelona, Spain",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://gdg.community.dev/gdg-on-campus-uoc-barcelona-spain/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Ourense",
+      "city": "Ourense",
+      "region": "Galicia",
+      "coords": [
+        -7.8899,
+        42.3507
+      ],
+      "url": "https://gdg.community.dev/gdg-ourense/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Ponferrada",
+      "city": "Ponferrada",
+      "region": "Castilla y León",
+      "coords": [
+        -6.5642,
+        42.4972
+      ],
+      "url": "https://gdg.community.dev/gdg-ponferrada/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Santander",
+      "city": "Santander",
+      "region": "Cantabria",
+      "coords": [
+        -3.80493,
+        43.46589
+      ],
+      "url": "https://gdg.community.dev/gdg-santander/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Santiago de Compostela",
+      "city": "Santiago de Compostela",
+      "region": "Galicia",
+      "coords": [
+        -8.54569,
+        42.88052
+      ],
+      "url": "https://gdg.community.dev/gdg-santiago-de-compostela/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Sevilla",
+      "city": "Sevilla",
+      "region": "Andalucía",
+      "coords": [
+        -5.97317,
+        37.38283
+      ],
+      "url": "https://gdg.community.dev/gdg-sevilla/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Tarragona",
+      "city": "Tarragona",
+      "region": "Cataluña",
+      "coords": [
+        1.269,
+        41.1321
+      ],
+      "url": "https://gdg.community.dev/gdg-tarragona/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Tenerife",
+      "city": "Santa Cruz de Tenerife",
+      "region": "Canarias",
+      "coords": [
+        -16.25462,
+        28.46824
+      ],
+      "url": "https://gdg.community.dev/gdg-tenerife/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Toledo",
+      "city": "Toledo",
+      "region": "Castilla-La Mancha",
+      "coords": [
+        -4.0152,
+        39.87
+      ],
+      "url": "https://gdg.community.dev/gdg-toledo/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Valencia",
+      "city": "Valencia",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.37966,
+        39.47391
+      ],
+      "url": "https://gdg.community.dev/gdg-valencia/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Valladolid",
+      "city": "Valladolid",
+      "region": "Castilla y León",
+      "coords": [
+        -4.72353,
+        41.65541
+      ],
+      "url": "https://gdg.community.dev/gdg-valladolid/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GDG Zaragoza",
+      "city": "Zaragoza",
+      "region": "Aragón",
+      "coords": [
+        -0.87734,
+        41.65606
+      ],
+      "url": "https://gdg.community.dev/gdg-zaragoza/",
+      "source": "https://gdg.community.dev/chapters/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "GenAI Summit EU",
+      "city": "Valencia",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.37966,
+        39.47391
+      ],
+      "url": "https://dev.events/conferences/gen-ai-summit-eu-h-idgnc7",
+      "source": "https://dev.events/conferences/gen-ai-summit-eu-h-idgnc7",
+      "eventIds": [
+        "genaisummiteu2027valencia"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Granada Jam",
+      "city": "Granada",
+      "region": "Andalucía",
+      "coords": [
+        -3.60667,
+        37.18817
+      ],
+      "url": "https://globalgamejam.granadajam.com/",
+      "source": "https://globalgamejam.granadajam.com/",
+      "eventIds": [
+        "gg27granadajam"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "ICLBM CONFERENCE",
+      "city": "Sant Boi de Llobregat",
+      "region": "Cataluña",
+      "coords": [
+        2.0419,
+        41.335
+      ],
+      "url": "https://www.eventbrite.com/e/world-conference-on-artificial-intelligence-in-supply-chain-and-operations-tickets-2004412076478",
+      "source": "https://www.eventbrite.com/e/world-conference-on-artificial-intelligence-in-supply-chain-and-operations-tickets-2004412076478",
+      "eventIds": [
+        "ab58c479927accc95043cf34"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "IDiA · Asociación de la Innovación en Aragón",
+      "city": "Zaragoza",
+      "region": "Aragón",
+      "coords": [
+        -0.87734,
+        41.65606
+      ],
+      "url": "https://idia.es/ciberidia/2027",
+      "source": "https://idia.es/ciberidia/2027",
+      "eventIds": [
+        "ciberidia2027zaragoza"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Metrica Sports",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "eventIds": [
+        "morethanahack2027barcelona"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Mobile World Capital Barcelona",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "eventIds": [
+        "morethanahack2027barcelona"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Nerdearla",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://dev.events/conferences/nerdearla-espana-2027-0yrnpb9m",
+      "source": "https://dev.events/conferences/nerdearla-espana-2027-0yrnpb9m",
+      "eventIds": [
+        "49b6b4848a4af5dd487ac43a"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "NetMAD",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://www.eventbrite.es/e/entradas-netmad-1-meetup-de-automatizacion-de-redes-en-madrid-2006384575275",
+      "source": "https://www.eventbrite.es/e/entradas-netmad-1-meetup-de-automatizacion-de-redes-en-madrid-2006384575275",
+      "eventIds": [
+        "netmad1meetupdeautomatizacionderedesenmadrid2027madrid"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Python Barcelona",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://www.meetup.com/python-barcelona/",
+      "source": "https://www.meetup.com/python-barcelona/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "Python Madrid",
+      "city": "Madrid",
+      "region": "Madrid",
+      "coords": [
+        -3.70256,
+        40.4165
+      ],
+      "url": "https://www.meetup.com/python-madrid/",
+      "source": "https://www.meetup.com/python-madrid/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "Spring I/O",
+      "city": "Valencia",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.37966,
+        39.47391
+      ],
+      "url": "https://dev.events/conferences/spring-i-o-2027-jf4qaglb",
+      "source": "https://dev.events/conferences/spring-i-o-2027-jf4qaglb",
+      "eventIds": [
+        "springio2027valencia"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "The Atlantic Community · 1hack",
+      "city": "A Coruña",
+      "region": "Galicia",
+      "coords": [
+        -8.396,
+        43.37135
+      ],
+      "url": "https://1hack.eu/",
+      "source": "https://1hack.eu/",
+      "eventIds": [],
+      "kind": "comunidad"
+    },
+    {
+      "name": "The Linux Foundation",
+      "city": "Barcelona",
+      "region": "Cataluña",
+      "coords": [
+        2.15899,
+        41.38879
+      ],
+      "url": "https://dev.events/conferences/kube-con-cloud-native-con-europe-2027-xq2-xm6",
+      "source": "https://dev.events/conferences/kube-con-cloud-native-con-europe-2027-xq2-xm6",
+      "eventIds": [
+        "kubeconcloudnativeconeurope2027barcelona"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "ULAB IDEAS MEETING POINT",
+      "city": "Alicante",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.48149,
+        38.34517
+      ],
+      "url": "https://www.eventbrite.es/e/ai-native-sdlc-de-senales-a-prod-tickets-2004446539558",
+      "source": "https://www.eventbrite.es/e/ai-native-sdlc-de-senales-a-prod-tickets-2004446539558",
+      "eventIds": [
+        "d8b5aeea29e98264437d8487"
+      ],
+      "kind": "organizador"
+    },
+    {
+      "name": "Valencia Networking Events",
+      "city": "Valencia",
+      "region": "Comunidad Valenciana",
+      "coords": [
+        -0.37966,
+        39.47391
+      ],
+      "url": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
+      "source": "https://www.eventbrite.es/e/tuesday-artificial-intelligence-talks-for-digital-nomads-expats-tickets-2006071345396",
+      "eventIds": [
+        "tuesdayartificialintelligencetalksfordigitalnomadsexpats2026valencia"
+      ],
+      "kind": "organizador"
+    }
+  ]
+}

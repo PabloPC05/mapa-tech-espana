@@ -19,6 +19,7 @@ const kinds=new Set()
 let agenda=[],tab='events',active,venue,vigo=false,origin,previousView,visible=[]
 let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
 let palettes={},brands={}
+const calendar=createCalendar(params)
 function install({data,colors,logos,revision}){
   const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
@@ -30,12 +31,13 @@ function install({data,colors,logos,revision}){
     const site=[a.city||a.region||'Sede por anunciar','','',...(coords||[])]
     const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
-    return {...a,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
+    return {...a,town:a.city,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
   }).sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999')
     ||(a.startAt||'').localeCompare(b.startAt||'')||a.name.localeCompare(b.name,'es'))
   palettes=colors
   brands=logos
   stamp=revision
+  calendar.load(agenda)
   render()
   if($('#newsletter').open)preview()
   if(first){
@@ -112,7 +114,7 @@ function coordinates(){
 function inset(){
   const box=$('section')
   const h=box.clientHeight,w=box.clientWidth
-  if(mobile())return {top:Math.min(126,h*.32),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
+  if(mobile())return {top:Math.min(170,h*.34),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
   return {top:55,left:collapsed?72:Math.min(390,w*.44),right:70,bottom:64}
 }
 const favoriteFlights=new Map()
@@ -179,33 +181,37 @@ function render(){
   $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab))
   document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind?kinds.has(b.dataset.kind):!kinds.size))
-  visible=agenda.filter(a=>
+  visible=agenda.filter(a=>calendar.matches(a)&&
     (tab!=='saved'||saved.has(a.id))&&(!kinds.size||kinds.has(a.type))&&
-    normalize([a.name,a.type,a.city,a.region,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
+    normalize([a.name,a.type,a.city,a.region,a.province,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
   if(tab==='news')visible.sort((a,b)=>(b.news?.at||'').localeCompare(a.news?.at||''))
-  $('#reset').hidden=!(query||kinds.size)
+  $('#reset').hidden=!(query||kinds.size||calendar.filtered())
+  calendar.draw(visible)
   updateList()
   declutter()
 }
 let previousRows='',venueGroup
-$('#clearVenue').onclick=()=>{venueGroup=null;updateList()}
+$('#clearVenue').onclick=()=>{if(calendar.day)return calendar.clearDay();venueGroup=null;updateList()}
 function updateList(){
   if(showing)return
   const area=map?.getBounds()
   const areaRows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
-  const rows=venueGroup?areaRows.filter(a=>venueGroup.ids.has(a.id)):areaRows
-  $('#clearVenue').hidden=!venueGroup
+  const rows=calendar.active?calendar.rows(visible):venueGroup?areaRows.filter(a=>venueGroup.ids.has(a.id)):areaRows
+  $('#clearVenue').hidden=!calendar.day&&!venueGroup
+  $('#clearVenue').textContent=calendar.day?(calendar.active?'Ver mes':'Quitar fecha'):'Ver zona'
   const list=$('#list')
-  const key=JSON.stringify([stamp,tab,rows.map(a=>[a.id,saved.has(a.id)])])
-  $('#count').parentElement.hidden=!venueGroup
-  $('#count').textContent=venueGroup?.name||''
+  const key=JSON.stringify([stamp,tab,calendar.active,calendar.day,rows.map(a=>[a.id,saved.has(a.id)])])
+  $('#count').parentElement.hidden=!calendar.day&&!venueGroup
+  $('#count').textContent=calendar.day?calendar.label():venueGroup?.name||''
   if(key===previousRows)return
   previousRows=key
   list.replaceChildren()
   list.classList.toggle('empty',!rows.length)
   if(!rows.length){
     list.textContent=tab==='saved'&&$('#nSaved').textContent==='0'?'Pulsa la estrella de un evento para añadirlo a favoritos.':visible.length?'No hay eventos en esta zona.':'No se han encontrado eventos.'
-    if(visible.length){
+    if(calendar.active){
+      list.textContent=calendar.day?'Sin eventos en esta selección.':'Sin eventos este mes.'
+    }else if(visible.length){
       const reset=document.createElement('button')
       reset.textContent='Ver toda España ↗'
       reset.onclick=national
@@ -406,6 +412,7 @@ function selectKind(type){
   })
 }
 function clearFilters(){
+  calendar.reset()
   $('#query').value=''
   selectKind('')
 }
@@ -597,7 +604,7 @@ async function start(){
     instance.on('remove',()=>cancelAnimationFrame(frameId))
     $('#credit').innerHTML='<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://dev.events/EU/ES">dev.events</a> · <a href="https://www.geonames.org/">GeoNames</a>'
     if(home)instance.jumpTo({center:home.center,zoom:home.zoom})
-    if(showing)focusVenue()
+    if(showing&&!calendar.active)focusVenue()
     scheduleSync()
     render()
     map.once('load',coordinates)
@@ -789,6 +796,21 @@ function setupTicket(a){
     note.textContent=toggleSaved(a)
     sync()
   }
+  if(a.xy&&a.start){
+    const toggle=document.createElement('button')
+    toggle.id='ticketView'
+    function label(){toggle.textContent=calendar.active?'Ver en el mapa':'Ver en el calendario'}
+    label()
+    toggle.onclick=()=>{
+      calendar.forEvent(a)
+      label()
+      render()
+      calendar.write(a.id)
+      if(!calendar.active)focusVenue()
+      else if(previousView)map?.jumpTo(previousView)
+    }
+    $('#stub time').after(toggle)
+  }
   $('#close').onclick=()=>closeEvent()
 }
 function focusVenue(){
@@ -913,7 +935,7 @@ function openEvent(e,a){
   stopFlight()
   setupTicket(a)
   origin=e?.currentTarget||$('#list button')
-  if(location.protocol.startsWith('http'))history.replaceState(null,'','?evento='+a.id+'#'+a.id)
+  if(location.protocol.startsWith('http'))calendar.write(a.id)
   launchPoint=takeoff(e?.currentTarget)
   previousView=map&&{center:map.getCenter(),zoom:map.getZoom()}
   fadeDirectory()
@@ -926,7 +948,7 @@ function openEvent(e,a){
   $('#close').focus({preventScroll:true})
 
   declutter()
-  focusVenue()
+  if(!calendar.active)focusVenue()
   reveal()
 }
 function closeEvent(restore=true){
@@ -934,13 +956,15 @@ function closeEvent(restore=true){
   if(restore)returnTicket()
   showing=false
   updateFeed()
-  if(location.protocol.startsWith('http'))history.replaceState(null,'',location.pathname)
+  if(location.protocol.startsWith('http'))calendar.write()
   ticket.hidden=true
   document.body.classList.remove('show-event')
   if(restore){
-    map?.resize()
-    if(previousView)map?.easeTo({...previousView,duration})
-    else national()
+    if(!calendar.active){
+      map?.resize()
+      if(previousView)map?.easeTo({...previousView,duration})
+      else national()
+    }
     origin?.focus({preventScroll:true})
   }
 

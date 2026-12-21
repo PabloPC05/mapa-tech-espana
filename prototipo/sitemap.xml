@@ -10,6 +10,7 @@
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/huesca/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/l-hospitalet-de-llobregat/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/las-palmas-de-gran-canaria/</loc></url>
+<url><loc>http://127.0.0.1:8753/agenda/ciudades/lleida/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/logrono/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/madrid/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/malaga/</loc></url>
@@ -27,9 +28,9 @@
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/vilanova-i-la-geltru/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/vitoria/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/zaragoza/</loc></url>
-<url><loc>http://127.0.0.1:8753/agenda/eventos/027efc53faa15a5d0062ce37/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/49b6b4848a4af5dd487ac43a/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/52cdc867fe9c5dd0f61bb574/</loc></url>
+<url><loc>http://127.0.0.1:8753/agenda/eventos/59928839ec9cc79016087d88/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/712fb9b2373d3c0ff75e0aee/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/ab58c479927accc95043cf34/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/agenticsdaymcpagentseurope2027barcelona/</loc></url>
@@ -42,6 +43,7 @@
 <url><loc>http://127.0.0.1:8753/agenda/eventos/barcelonahackathon2027barcelona/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/beyondcode2027fuenlabrada/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/buildpackssummiteurope2027barcelona/</loc></url>
+<url><loc>http://127.0.0.1:8753/agenda/eventos/cb67743cd423d8a59e025875/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/ciberidia2027zaragoza/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/ciliumconeurope2027barcelona/</loc></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/cloudnativeaiinferencedayeurope2027barcelona/</loc></url>

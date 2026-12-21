@@ -75,3 +75,9 @@ El rastreador web visitó 111 páginas y registró 7 errores individuales. En el
 | DotNetters Zaragoza | Una entrada ya presente en la selección editorial | 1 |
 
 Los nueve conectores completaron la ejecución sin errores de transporte. La ausencia de entradas en estos feeds no permite inferir la ausencia de eventos en una ciudad.
+
+## 21 de diciembre de 2026 · Calendario y directorio
+
+El catálogo contiene 87 eventos en 11 comunidades. Hay 84 con fecha y 3 pendientes. Los 87 tienen comunidad y 86 tienen provincia. La procedencia principal en SQLite se reparte entre dev.events (47), edición manual (31), descubrimiento web (5), GDG (2), UPM Industriales (1) y CIEMAT (1).
+
+El informe reúne 30 conectores. Los dos últimos se comprobaron por separado y se incorporaron al informe local. De los 184 registros leídos en las 21 agendas institucionales nuevas, uno pasó los filtros. Los [motivos de descarte](prototipo/fuentes/instituciones.md) explican la diferencia. Tres fichas de Global Game Jam acumularon errores de revisión. El directorio reúne 58 organizaciones en 14 comunidades.

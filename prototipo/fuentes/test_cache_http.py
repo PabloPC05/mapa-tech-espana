@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -52,7 +54,7 @@ class HttpCache(unittest.TestCase):
             self.assertNotIn('-H', call.args[0])
 
     def test_corruption_and_invalid_304(self):
-        self.curl.side_effect = [response(404), response(200,b'v1',b'"a"'), response(304)]
+        self.curl.side_effect = [response(404), response(200,b'v1',b'"a"'), response(304), response(304)]
         estilos.fetch(self.url)
         estilos.cache.clear()
         path = next(estilos.HTTP_CACHE.iterdir())
@@ -60,6 +62,26 @@ class HttpCache(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '304'):
             estilos.fetch(self.url)
         self.assertNotIn('-H', self.curl.call_args.args[0])
+        self.assertFalse(path.exists())
+
+    def test_bad_validator_retries_without_conditional_headers(self):
+        self.curl.side_effect = [response(404), response(200,b'v1',b'"a"'),
+                                 response(304,etag=b'"b"'),response(200,b'v2',b'"b"')]
+        estilos.fetch(self.url)
+        estilos.cache.clear()
+        self.assertEqual(estilos.fetch(self.url)[0],'v2')
+        self.assertIn('If-None-Match: "a"', self.curl.call_args_list[-2].args[0])
+        self.assertNotIn('-H', self.curl.call_args.args[0])
+
+    def test_prune_cache(self):
+        for i in (0,1,16):
+            path = estilos.HTTP_CACHE / (str(i).zfill(64))
+            path.write_bytes(b'1234')
+            os.utime(path, (time.time(),time.time()-i*86400))
+        (estilos.HTTP_CACHE/'tmp').write_bytes(b'tmp')
+        self.assertEqual(estilos.prune_cache(),1)
+        self.assertEqual(estilos.prune_cache(max_bytes=4),1)
+        self.assertEqual({p.name for p in estilos.HTTP_CACHE.iterdir()}, {'tmp','0'*64})
 
     def test_no_store_removes_validator(self):
         self.curl.side_effect = [response(404), response(200,b'v1',b'"a"'),
@@ -82,13 +104,20 @@ class HttpCache(unittest.TestCase):
 
     def test_cached_robots_do_not_override_errors(self):
         self.curl.side_effect = [response(200,b'User-agent: *\nAllow: /',b'"a"'), response(200,b'v1'),
-                                 *(response(code) for code in (401,403,429,500,503))]
+                                 *(response(code) for code in (429,500,503))]
         estilos.fetch(self.url)
-        for _ in range(5):
+        for _ in range(3):
             estilos.policies.clear()
             with self.assertRaisesRegex(ValueError,'robots'):
                 estilos.fetch(self.url)
-        self.assertEqual(self.curl.call_count,7)
+        self.assertEqual(self.curl.call_count,5)
+
+    def test_unavailable_robots_does_not_override_page_denial(self):
+        for code in (401,403,404,410,451):
+            estilos.policies.clear()
+            self.curl.side_effect = [response(code), response(403)]
+            with self.assertRaisesRegex(ValueError, 'HTTP 403'):
+                estilos.fetch(self.url)
 
     def test_concurrent_revalidation(self):
         self.curl.side_effect = [response(404), response(200,b'v1',b'"a"'), response(304)]

@@ -1,5 +1,6 @@
 """Referencias públicas de cada edición, ordenadas por especificidad y procedencia."""
 from urllib.parse import urlsplit
+import re
 
 
 # Páginas revisadas del evento. No extrapolar a otras rutas del dominio.
@@ -7,10 +8,10 @@ _OFICIALES = {
     'hackasturias.com', 'hackudc.com', 'hackupc.com', 'vixia.osix.tech',
     'globalgamejam.granadajam.com', 'cdstechchallenge.com',
     'caixabankdualiza.es/hackathon-fp-up-iv-edicion',
-    'landing.mobileworldcapital.com/more-than-a-hack-2027',
+    'landing.mobileworldcapital.com/more-than-a-hack-{año}',
     'acadevi.es/global-game-jam',
     'alicantetechvibes.com/february-20-grok-build-hackathon-alicante',
-    'genaisummit.eu', '2027.springio.net', 'europe.wordcamp.org/2027',
+    'genaisummit.eu', '{año}.springio.net', 'europe.wordcamp.org/{año}',
     'barcelonahackathon.com/es', 'humanai.solstic.io',
     'nerdearla.com/sp', 'nerdearla.com/en/sp',
 }
@@ -59,7 +60,7 @@ def referencias(item):
             orden, texto = 0, 'Sede oficial · Global Game Jam'
         elif plataforma:
             orden, texto = 20, f'Plataforma · {plataforma}'
-        elif campo == 'officialUrl' or dominio + ruta in _OFICIALES:
+        elif campo == 'officialUrl' or re.sub(r'(?<!\d)20\d\d(?!\d)', '{año}', dominio + ruta) in _OFICIALES:
             orden, texto = 5, 'Fuente oficial'
         elif clave == listado and clave != principal:
             orden, texto = 90, f'Listado de origen · {dominio}'

@@ -45,7 +45,7 @@ class Robots(unittest.TestCase):
             self.assertEqual(request.call_count,5)
 
     def test_fallo_cacheado(self):
-        with patch.object(estilos,'request',return_value=('',403,'')) as request:
+        with patch.object(estilos,'request',return_value=('',429,'')) as request:
             for path in ('/a','/b'):
                 with self.assertRaises(ValueError):
                     estilos.fetch('https://cache.example'+path)

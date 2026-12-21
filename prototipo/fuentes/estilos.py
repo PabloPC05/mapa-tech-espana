@@ -50,7 +50,36 @@ def _store(path, tag, ttl, body):
         pass  # El rastreo sigue si el disco está lleno o es de solo lectura.
 
 
-def request(url,binary=False):
+def prune_cache(max_bytes=256*1024*1024):
+    """Conservar las copias recientes hasta agotar la cuota. Ignorar escrituras en curso."""
+    cutoff = time.time() - 14*86400
+    files = []
+    try:
+        for path in HTTP_CACHE.iterdir():
+            if not re.fullmatch('[a-f0-9]{64}', path.name) or path.is_symlink():
+                continue
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            files.append((info.st_mtime_ns, path, info))
+    except OSError:
+        return 0
+    used = removed = 0
+    for _, path, info in sorted(files, reverse=True):
+        used += info.st_size
+        if info.st_mtime >= cutoff and used <= max_bytes:
+            continue
+        try:
+            if path.stat() == info:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def request(url,binary=False,*,clean=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
     ip = socket.gethostbyname(domain)
@@ -59,7 +88,7 @@ def request(url,binary=False):
     time.sleep(max(0,last[domain]+0.65-time.monotonic()))
     last[domain]=time.monotonic()
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
-    tag, old_ttl, body = _cached(path)
+    tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
     raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT,
@@ -70,6 +99,13 @@ def request(url,binary=False):
     ttl = old_ttl if status == b'304' else 30
     if status == b'304':
         if body is None or (etag and etag.removeprefix(b'W/') != tag.removeprefix(b'W/')):
+            _store(path, b'', 0, None)
+            cache.pop(url, None)
+            if not clean:
+                rules = policies.get(domain, (0, None))[1]
+                pause = (rules.crawl_delay(AGENT) or 0) if rules else 0
+                time.sleep(max(0, last[domain]+pause-time.monotonic()))
+                return request(url, binary, clean=True)
             raise ValueError('HTTP 304 sin copia válida')
         text, status, etag = body, b'200', etag or tag
     if status == b'200':
@@ -107,7 +143,8 @@ def policy(domain):
                 if code in (301,302,303,307,308) and redirect:
                     target = urljoin(target, redirect)
                     continue
-                if code not in (200,404,410):
+                # RFC 9309 §2.3.1.3 solo para robots.txt. Respetar límites 429.
+                if code != 200 and not (400 <= code < 500 and code != 429):
                     raise ValueError('robots sin confirmar')
                 rules = RobotFileParser()
                 rules.parse(text.splitlines() if code == 200 else [])

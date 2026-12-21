@@ -108,5 +108,74 @@ END:VCALENDAR
         self.assertEqual(rows[0]['listingUrl'], source['url'])
 
 
+class Ubicaciones(unittest.TestCase):
+    def test_fuente_municipal(self):
+        for address, expected in [
+            ('Calle Valencia', 'Madrid'),
+            ('Madrid International Lab', 'Madrid'),
+            ('Calle Valencia, provincia de Barcelona, España', None),
+            ('Centro Cultural, Calle Valencia, 13', 'Madrid'),
+            ('Av. de América, 1, 28901 Getafe, Madrid, España', 'Getafe'),
+            ('Centro, Alcobendas', 'Alcobendas'),
+            ('Centro, Madrid, ES', 'Madrid'),
+            ('Centro, Madrid, provincia de Barcelona', None),
+            ('Centro, 08001 Madrid, España', None),
+            ('Centro, Getafe, Barcelona, Spain', None),
+            ('Centro, Barcelona, España', None),
+        ]:
+            with self.subTest(address=address):
+                self.assertEqual(c.local_city(address, 'Madrid'), expected)
+
+    def test_homonimos(self):
+        for address, city in [
+            ('Toledo, OH', 'Toledo'), ('Toledo OH', 'Toledo'),
+            ('Toledo, Ohio, United States', 'Toledo'),
+            ('Córdoba, Argentina', 'Córdoba'), ('Córdoba Argentina', 'Córdoba'),
+            ('Medellín, Colombia', 'Medellín'), ('Plaza Mayor, Lima, Perú', 'Madrid')
+        ]:
+            with self.subTest(address=address):
+                self.assertIsNone(c.local_city(address, city))
+
+    @unittest.skipUnless(importlib.util.find_spec('icalendar'), 'requiere icalendar')
+    def test_pais_en_tarjeta_o_calendario(self):
+        source = dict(url='https://ocgroups.dev/explore', kind='ocgroups')
+        for card, venue, expected in [
+            ('Madrid', 'Centro, Madrid', []),
+            ('Madrid', 'Centro, Madrid, Spain', ['Madrid']),
+            ('Madrid, España', 'Centro', ['Madrid']),
+            ('Madrid, España', 'Madrid, USA', []),
+            ('Toledo', 'Toledo, OH', []),
+            ('Córdoba, Argentina', 'Córdoba, Argentina', []),
+            ('Sevilla, España', 'Sevilla, España', ['Sevilla']),
+        ]:
+            listing = f'<a href="/cncf/group/mad/event/xyz"><i class="icon-location"></i><span>{card}</span></a>'
+            ics = f"""BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+SUMMARY:Meetup Kubernetes
+LOCATION:{venue}
+DTSTART;VALUE=DATE:20990101
+END:VEVENT
+END:VCALENDAR
+"""
+            with self.subTest(card=card, venue=venue), patch.object(c, 'fetch', side_effect=[(listing,''), (ics,'')]):
+                self.assertEqual([x['city'] for x in c.ocgroups(source) if x], expected)
+
+    def test_gdg_omite_pasadas_antes_del_limite(self):
+        domain = 'https://gdg.community.dev/'
+        source = dict(id='test', url=domain+'chapters/', kind='bevy', months=1, limit=1)
+        chapter = 'var localChapters = '+json.dumps([dict(country='Spain', url=domain+'gdg-lugo/')])
+        new, past = [domain+'events/details/google-gdg-lugo-presents-'+slug+'/' for slug in ['new','past']]
+        xml = f'<loc>{new}</loc><loc>{past}</loc>'
+        event = dict(name='WTM Lugo', end='2099-01-01')
+        with patch.object(c, 'CONFIG') as config, patch.object(c, 'fetch', side_effect=[
+                (chapter, source['url']), (xml, ''), ('details', new)]) as fetch, patch.object(
+                    d, 'gdg_event', return_value=event):
+            config.read_text.return_value = json.dumps([source])
+            self.assertEqual(list(c.run(past_urls=[past.rstrip('/')]))[0][3:], ([event], None))
+            self.assertEqual(fetch.call_args.args[0], new)
+            self.assertEqual(c.stats['test']['pasadas_conocidas'], 1)
+
+
 if __name__ == '__main__':
     unittest.main()

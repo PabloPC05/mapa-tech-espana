@@ -11,8 +11,8 @@ from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import descubrir
-from estilos import fetch, host
-from geografia import event_place
+from estilos import fetch, host, norm
+from geografia import CITY_KEYS, event_place
 
 stats = {}
 NETWORK_ERRORS = (ValueError, OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError)
@@ -128,6 +128,63 @@ def occurrences(data, source):
         yield from rows
 
 
+def province_codes():
+    provinces, towns = {}, {}
+    municipalities = json.loads(CONFIG.with_name('municipios.json').read_text(encoding='utf-8'))
+    for province, rows in municipalities.items():
+        provinces[norm(province)] = rows[0][1][:2]
+        for name, ine, *_ in rows:
+            city = CITY_KEYS.get(norm(name)) or CITY_KEYS.get(norm(f'{name} ({province})'))
+            if city:
+                towns[city] = ine[:2]
+    provinces.update(alicante='03', castellon='12', alava='01', vizcaya='48', guipuzcoa='20',
+                     gerona='17', lerida='25', orense='32', baleares='07', lacoruna='15')
+    return provinces, towns
+
+
+PROVINCES, CITY_PROVINCE = province_codes()
+SPAIN = re.compile(r'(?:^|[,;·(]\s*|\s+(?=Spain|España|Espanya))(?:España|Espanya|Spain|ES|ESP)\s*\)?$', re.I)
+POSTCODE = re.compile(r'\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}\b')
+STREET = re.compile(r'^(?:c/|c\.|calle\b|carrer\b|av\.|avenida\b|avinguda\b|plaza\b|plaça\b|rúa\b|paseo\b)', re.I)
+
+
+def local_city(street, fixed=None):
+    """Resuelve sedes de una fuente española. Una calle sola no cambia la ciudad."""
+    parts = [x.strip() for x in re.split('[,;·]', SPAIN.sub('', street)) if x.strip()]
+    fixed = CITY_KEYS.get(norm(fixed), fixed) if fixed else None
+    province = CITY_PROVINCE.get(fixed)
+    codes = {cp[:2] for cp in POSTCODE.findall(street)}
+    if province:
+        codes.add(province)
+    # La última parte de una dirección internacional puede ser un país o
+    # estado extranjero. No asignar una ciudad por coincidencia del topónimo.
+    for i, part in enumerate(parts):
+        if STREET.match(part):
+            continue
+        label = POSTCODE.sub('', part).strip()
+        key = norm(re.sub(r'^provincia (?:de |del )?', '', label, flags=re.I))
+        city = CITY_KEYS.get(key)
+        if key in PROVINCES:
+            codes.add(PROVINCES[key])
+        if city:
+            if city in CITY_PROVINCE:
+                codes.add(CITY_PROVINCE[city])
+        elif key not in PROVINCES and label:
+            if len(parts) > 1 and i == len(parts)-1 and not SPAIN.search(street):
+                if not re.search(r'\d|\b(?:sala|aula|piso|planta|local|bajo|campus)\b', label, re.I):
+                    return None
+            # Homónimos sin coma, como «Toledo OH» o «Córdoba Argentina».
+            if re.search(r'\s(?:OH|Ohio|USA|United States|Argentina|Colombia|México|Perú|Venezuela)$', label, re.I):
+                return None
+    if len(codes) > 1:
+        return None
+    address = dict(streetAddress=street, addressCountry='ES')
+    city, _ = event_place({'location': {'address': address}})
+    if city and codes and CITY_PROVINCE.get(city) not in codes:
+        return None
+    return city or fixed
+
+
 def calendar(source, fallback=None):
     from icalendar import Calendar
     data = Calendar.from_ical(fetch(source['url'])[0])
@@ -154,13 +211,17 @@ def calendar(source, fallback=None):
         end = event.decoded('DTEND') if 'DTEND' in event else start
         if not isinstance(start, dt.datetime) and end > start:
             end -= dt.timedelta(days=1)  # RFC 5545, último día excluido
-        address = dict(streetAddress=street, addressCountry='ES')
-        city, _ = event_place({'location': {'address': address}})
-        fixed = source.get('city')
-        if city and fixed and city != fixed:
+        # El nombre abreviado en la tarjeta de CNCF solo sirve para elegir
+        # qué calendario consultar. La publicación exige país explícito.
+        if not (source.get('_card_es') or SPAIN.search(street)):
+            if source.get('kind') == 'ocgroups' or not source.get('city'):
+                count(source, 'sin_pais_es')
+                continue
+        city = local_city(street, source.get('city'))
+        if not city:
             count(source, 'fuera_de_zona')
             continue
-        address['addressLocality'] = city or fixed
+        address = dict(streetAddress=street, addressCountry='ES', addressLocality=city)
         if isinstance(start, dt.datetime) and start.tzinfo:
             zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
@@ -181,15 +242,14 @@ def ocgroups(source):
             count(source, 'sin_sede')
             continue
         street = clean(match[1])
-        city, _ = event_place({'location': street})
-        if not city:
-            # La lista abreviada suele terminar en la ciudad, sin el país.
-            city, _ = event_place({'location': {'address': dict(streetAddress=street, addressCountry='ES')}})
-        if city:
+        card_es = bool(SPAIN.search(street))
+        city = local_city(street)
+        if city or card_es:
             url = urljoin(source['url'], path)
             count(source, 'candidatos')
             try:
-                yield from calendar(dict(source, city=city, url=url+'/calendar.ics'), url)
+                feed = dict(source, kind='ocgroups', city=city, _card_es=card_es, url=url+'/calendar.ics')
+                yield from calendar(feed, url)
             except NETWORK_ERRORS as exc:
                 partial(source, f'Calendario CNCF: {exc}')
             remaining -= 1
@@ -229,6 +289,10 @@ def bevy(source):
     # El índice del mes actual incluye eventos pasados en orden cronológico.
     if not months:
         raise ValueError('Ningún índice mensual GDG accesible')
+    past = source.get('_past', set())
+    for i, group in enumerate(candidates):
+        candidates[i] = [url for url in group if url.rstrip('/') not in past]
+        count(source, 'pasadas_conocidas', len(group) - len(candidates[i]))
     urls = candidates[0][::-1]
     upcoming = [url for group in candidates[1:] for url in group]
     limit = source['limit']
@@ -259,13 +323,19 @@ def bevy(source):
         raise ValueError('Ninguna ficha GDG accesible')
 
 
-def run():
+def run(past_urls=()):
+    past = {url.split('#')[0].split('?')[0].rstrip('/') for url in past_urls if url}
     readers = dict(bevy=bevy, ocgroups=ocgroups, tribe=tribe, ical=calendar)
     stats.clear()
-    for source in json.loads(CONFIG.read_text(encoding='utf-8')):
+    configured=json.loads(CONFIG.read_text(encoding='utf-8'))
+    if CONFIG == Path(__file__).with_name('conectores.json'):
+        configured.extend(json.loads(CONFIG.with_name('instituciones.json').read_text(encoding='utf-8')))
+    for source in configured:
         records, error = [], None
         stats[source['id']] = source['_stats'] = Counter(leidos=0)
         source['_issues'] = []
+        if source['kind'] == 'bevy':
+            source['_past'] = past
         try:
             records.extend(row for row in readers[source['kind']](source) if row)
         except Exception as exc:
