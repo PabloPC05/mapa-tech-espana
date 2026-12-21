@@ -427,37 +427,52 @@ for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups'
 $('#reset').onclick=clearFilters
 $('#fit').onclick=()=>{if(showing)closeEvent(false);render();national()}
 function explore(){
-  venueGroup=null
+  if(venueGroup){venueGroup=null;updateList()}
   if(showing)closeEvent(false)
 }
 const limitNote=$('#zoomLimit')
-let limitTimer
+let limitTimer,lastImpact=0,lastAttempt=0
 function clearLimit(){
   clearTimeout(limitTimer)
   limitNote.textContent=''
   delete limitNote.dataset.side
+  delete $('#map').dataset.edge
 }
 function atLimit(inward){
   return inward?map.getZoom()>=map.getMaxZoom()-.00001:map.getZoom()<=map.getMinZoom()+.00001
 }
-function indicateLimit(inward){
+function indicateLimit(inward,button=false){
   if(!map||!atLimit(inward)){
     if(limitNote.textContent)clearLimit()
     return false
   }
   const side=inward?'plus':'minus'
-  if(limitNote.dataset.side!==side){
-    limitNote.dataset.side=side
-    limitNote.textContent=inward?'Zoom máximo':'Vista completa de España'
+  if(limitNote.dataset.side&&limitNote.dataset.side!==side)clearLimit()
+  // Un gesto continuo llega en decenas de eventos. Repetir el pulso sin
+  // reiniciar la animación en cada fotograma ni esperar al final del gesto.
+  const now=performance.now()
+  const held=now-lastAttempt<160
+  lastAttempt=now
+  if(limitNote.dataset.side===side){
+    if(!button&&held&&now-lastImpact<560)return true
+    if(now-lastImpact<120)return true
+    delete $('#map').dataset.edge
+    delete limitNote.dataset.side
+    void $('#map').offsetWidth
   }
+  lastImpact=now
+  $('#map').dataset.edge=side
+  limitNote.dataset.side=side
+  const label=inward?'Zoom máximo':'Vista completa de España'
+  if(limitNote.textContent!==label)limitNote.textContent=label
   clearTimeout(limitTimer)
-  limitTimer=setTimeout(clearLimit,1350)
+  limitTimer=setTimeout(clearLimit,650)
   return true
 }
 function stepZoom(inward){
   if(!map)return
   explore()
-  if(!indicateLimit(inward))map.zoomTo(map.getZoom()+(inward?1:-1),{duration})
+  if(!indicateLimit(inward,true))map.zoomTo(map.getZoom()+(inward?1:-1),{duration})
 }
 $('#plus').onclick=()=>stepZoom(true)
 $('#minus').onclick=()=>stepZoom(false)
