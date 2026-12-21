@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import agenda_html
 import seguimiento as s
+from test_support import verify
 
 
 class Ediciones(unittest.TestCase):
@@ -25,6 +26,7 @@ class Ediciones(unittest.TestCase):
             for state in ('EventCancelled','EventPostponed'):
                 inactive = read(self.row, state, startDate=self.row['start'])
                 s.put(self.db, inactive)
+                verify(self.db, inactive["id"])
                 s.merge(self.db,[self.row],'ical',complete=True)
                 feed = s.snapshot(self.db)
                 self.assertEqual(feed['events'],[])
@@ -35,6 +37,7 @@ class Ediciones(unittest.TestCase):
                 self.assertIn('Tech &lt;Madrid&gt;',path.read_text())
             new = read(inactive,'EventRescheduled',startDate='2099-03-04',previousStartDate='2099-02-01')
             s.put(self.db,new)
+            verify(self.db, new["id"])
             feed = s.snapshot(self.db)
             self.assertEqual(feed['cancelled'],[])
             self.assertEqual(feed['events'][0]['previousStartDate'],'2099-02-01')

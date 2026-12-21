@@ -81,6 +81,10 @@ END:VCALENDAR
             event, = conectores.calendar(source)
         self.assertEqual(event['organizer'],'Grupo')
         self.assertEqual(event['place']['venue'],'Sede')
+        for town, expected in [('Getafe',1),('Barcelona',0)]:
+            location=dict(name='Sede',address=dict(addressLocality=town,addressCountry='ES'))
+            with patch.object(conectores,'fetch',side_effect=[(ics,feed),page(location=location)]):
+                self.assertEqual(len(list(conectores.calendar(source))),expected)
         with patch.object(conectores,'fetch',side_effect=[(ics,feed),page(eventStatus='EventCancelled')]):
             self.assertEqual(list(conectores.calendar(source)),[])
 

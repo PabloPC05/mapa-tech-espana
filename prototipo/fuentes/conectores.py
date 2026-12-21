@@ -34,7 +34,8 @@ REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://',
 
 
 def clean(text):
-    return ' '.join(unescape(re.sub('<[^>]+>', ' ', str(text or '').replace('\u200b','').replace('\ufeff',''))).split())
+    plain=unescape(re.sub('<[^>]+>', ' ', str(text or '')))
+    return ' '.join(plain.replace('\u200b','').replace('\ufeff','').split())
 
 
 def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False):
@@ -425,8 +426,7 @@ def run(past_urls=()):
     readers = dict(bevy=bevy, ocgroups=ocgroups, tribe=tribe, ical=calendar)
     stats.clear()
     configured=json.loads(CONFIG.read_text(encoding='utf-8'))
-    if CONFIG == Path(__file__).with_name('conectores.json'):
-        configured.extend(json.loads(CONFIG.with_name('instituciones.json').read_text(encoding='utf-8')))
+
     for source in configured:
         records, error = [], None
         stats[source['id']] = source['_stats'] = Counter(leidos=0)

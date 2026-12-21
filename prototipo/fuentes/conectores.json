@@ -12,12 +12,6 @@
     "url": "https://ocgroups.dev/explore/events-results-section?community=cncf&region=europe&limit=100"
   },
   {
-    "id": "upm-industriales",
-    "kind": "tribe",
-    "url": "https://www.industriales.upm.es/wp-json/tribe/events/v1/events",
-    "city": "Madrid"
-  },
-  {
     "id": "cluster-tic-asturias",
     "kind": "tribe",
     "url": "https://clustertic.net/wp-json/tribe/events/v1/events"

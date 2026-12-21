@@ -3,13 +3,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
-import json, re, sqlite3
+import json, re
 import descubrir, estilos, publicacion, evidencia, territorio, previsiones
-from hashlib import sha256
+import db as database
+import merge as reconciliation
+import overrides
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT.parent/'datos'
-SEEDS = (ROOT/'fuentes/hackathons.json', ROOT/'fuentes/comunidades.json', ROOT/'fuentes/aragon.json')
+SEEDS = (ROOT/'fuentes/hackathons.json', ROOT/'fuentes/comunidades.json')
 FEED = ROOT/'agenda.json'
 REVIEWS = json.loads((ROOT/'fuentes/revisiones.json').read_text())
 
@@ -23,49 +25,7 @@ def today():
     return now().astimezone(ZoneInfo('Europe/Madrid')).date().isoformat()
 
 def db(path=None):
-    if path is None:
-        DATA.mkdir(exist_ok=True)
-        path=DATA/'agenda.sqlite3'
-    c=sqlite3.connect(path,timeout=20)
-    c.row_factory=sqlite3.Row
-    c.executescript("""
-    CREATE TABLE IF NOT EXISTS events(
-      id TEXT PRIMARY KEY, category TEXT NOT NULL, state TEXT NOT NULL,
-      start TEXT, end TEXT, payload TEXT NOT NULL, checked TEXT,
-      due TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0, error TEXT);
-    CREATE INDEX IF NOT EXISTS by_due ON events(category,due);
-    CREATE VIEW IF NOT EXISTS event_details AS SELECT id,category,state,start,end,checked,
-      json_extract(payload,'$.name') AS name,json_extract(payload,'$.expected') AS expected,
-      json_extract(payload,'$.organizer') AS organizer,json_extract(payload,'$.city') AS city,
-      json_extract(payload,'$.place.venue') AS venue,json_extract(payload,'$.place.address') AS address,
-      json_extract(payload,'$.place.postalCode') AS postal_code,json_extract(payload,'$.place.point') AS venue_point,
-      json_extract(payload,'$.coords') AS city_point,json_extract(payload,'$.place.source') AS venue_source,
-      json_extract(payload,'$.registration.opens') AS registration_opens,
-      json_extract(payload,'$.registration.closes') AS registration_closes,
-      json_extract(payload,'$.registration.opensLabel') AS opens_note,
-      json_extract(payload,'$.registration.closesLabel') AS closes_note,
-      json_extract(payload,'$.registration.status') AS registration_status,
-      json_extract(payload,'$.registration.url') AS registration_url,
-      json_extract(payload,'$.registration.source') AS registration_source,
-      json_extract(payload,'$.sponsors') AS sponsors,json_extract(payload,'$.url') AS event_url
-      FROM events;
-    CREATE TABLE IF NOT EXISTS history(
-      revision INTEGER PRIMARY KEY, id TEXT NOT NULL, changed TEXT NOT NULL, payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS initial_news(id TEXT PRIMARY KEY, labels TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS revisions_by_event ON history(id,revision);
-    CREATE TABLE IF NOT EXISTS seeds(id TEXT PRIMARY KEY, original TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS partial_runs(source_id TEXT PRIMARY KEY, runs INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS sources(
-      source_id TEXT PRIMARY KEY, kind TEXT NOT NULL, url TEXT NOT NULL,
-      last_ok TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0, etag TEXT,
-      last_attempt TEXT, last_count INTEGER DEFAULT 0, error TEXT);
-    CREATE TABLE IF NOT EXISTS source_events(
-      source_id TEXT NOT NULL, event_id TEXT NOT NULL, missing_since TEXT,
-      PRIMARY KEY(source_id,event_id));
-    CREATE TABLE IF NOT EXISTS page_hashes(event_id TEXT PRIMARY KEY, digest TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS jobs(name TEXT PRIMARY KEY, last_success TEXT NOT NULL);
-    """)
-    return c
+    return database.connect(path if path is not None else DATA/'agenda.sqlite3')
 
 def put(c,event,*,checked=None):
     e=dict(event)
@@ -91,12 +51,21 @@ def put(c,event,*,checked=None):
     if e.get('postponed'):state='postponed'
     if e.get('cancelled'):state='cancelled'
     payload=json.dumps(e,ensure_ascii=False,sort_keys=True)
+    if old and old['status']=='active' and old['payload']!=payload:
+        # Una lectura sin validación no puede sustituir una versión acreditada.
+        database.quarantine(c,e['id'],e,'unverified_change')
+        c.execute('UPDATE events SET checked=coalesce(?,checked),due=? WHERE id=?',
+                  (checked,(now()+timedelta(hours=12)).isoformat(),e['id']))
+        return
     if not old or old['payload']!=payload:
         c.execute('INSERT INTO history(id,changed,payload) VALUES(?,?,?)',(e['id'],now().isoformat(),payload))
     hours=12 if e['type']!='Hackathons' else 0.5 if state=='pending' else 3 if state=='confirmed' else 24
     due=(now()+timedelta(hours=hours)).isoformat() if checked else now().isoformat()
-    c.execute("""INSERT OR REPLACE INTO events(id,category,state,start,end,payload,checked,due)
-      VALUES(?,?,?,?,?,?,?,?)""",(e['id'],e['type'],state,e['start'],e['end'],payload,checked,due))
+    c.execute("""INSERT INTO events(id,category,state,start,end,payload,checked,due,status,status_reason)
+      VALUES(?,?,?,?,?,?,?,?,CASE WHEN ? IN ('past','cancelled') THEN 'archived' ELSE 'pending' END,?)
+      ON CONFLICT(id) DO UPDATE SET category=excluded.category,state=excluded.state,start=excluded.start,
+      end=excluded.end,payload=excluded.payload,checked=coalesce(excluded.checked,events.checked),
+      due=excluded.due,updated_at=CURRENT_TIMESTAMP,error=NULL,failures=0""",(e['id'],e['type'],state,e['start'],e['end'],payload,checked,due,state,state if state in ('past','cancelled') else None))
 
 def read_feed():
     return json.loads(FEED.read_text())
@@ -164,7 +133,7 @@ def seed(c):
 def schedule(c):
     c.execute("UPDATE events SET state='past' WHERE state IN ('cancelled','postponed') AND end<date(?,'-30 days')",(today(),))
     c.execute("UPDATE events SET state='past' WHERE state='confirmed' AND end<?",(today(),))
-    return [dict(row) for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed') AND due<=?
+    return [dict(row) for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed') AND status IN ('active','pending') AND due<=?
         ORDER BY category='Hackathons' DESC,due LIMIT 90""",(now().isoformat(),))]
 
 def extract(e,html,url,*,official=False):
@@ -365,8 +334,8 @@ def poll(c):
         for row,(event,error) in zip(rows,pool.map(check,rows)):
             if error:
                 delay=min(360,10*2**min(6,row['failures']))
-                c.execute('UPDATE events SET failures=failures+1,error=?,due=? WHERE id=?',
-                          (error,(now()+timedelta(minutes=delay)).isoformat(),row['id']))
+                c.execute('UPDATE events SET failures=failures+1,error=?,due=?,checked=? WHERE id=?',
+                          (error,(now()+timedelta(minutes=delay)).isoformat(),now().isoformat(),row['id']))
             else:
                 put(c,event,checked=now().isoformat())
                 if row.get('digest'):
@@ -394,53 +363,8 @@ def news(c,identifier):
         previous=now_fields
     return last
 
-def review_locations(c, geocode=False):
-    # Las correcciones pertenecen a una edición. Respetar cambios posteriores de sede.
-    checks={(r['url'],r['start']):r for r in json.loads(Path(__file__).with_name('contrastes.json').read_text())}
-    catalog=json.loads(Path(__file__).with_name('venues.json').read_text())
-    venues={(estilos.norm(city),estilos.norm(row['venue'])):row for city,rows in catalog.items() for row in rows}
-    locations={}
-    for path in (ROOT/'fuentes').glob('sedes-*.json'):
-        locations.update(json.loads(path.read_text()))
-    reviewed={row['id']:json.loads(row['original']) for row in c.execute('SELECT * FROM seeds')}
-    for row in c.execute("SELECT * FROM events WHERE state IN ('confirmed','pending')").fetchall():
-        e=json.loads(row['payload'])
-        place=e.get('place') or {}
-        seed=reviewed.get(e['id'],{})
-        if seed.get('start')==e['start']:
-            known=seed.get('place',{})
-            if place.get('address') in known.get('aliases',[]) and not place.get('point'):
-                e['place']=place=dict(known)
-            # Algunas fichas marcan la hora de pared local como UTC en JSON-LD.
-            if seed.get('timeZoneCorrection'):
-                for field in ('startAt','endAt'):
-                    raw=e.get(field) or ''
-                    if raw.endswith(('+00:00','Z')) and raw[:16]==str(seed.get(field))[:16]:
-                        e[field]=seed[field]
-        record=locations.get(e['id'])
-        if record and 'point' not in record:
-            venue=venues.get((estilos.norm(e.get('city') or ''),estilos.norm(record['venue'])))
-            record={**venue,**record} if venue else None
-        if record and record['start']==e['start'] and not place.get('point'):
-            if place.get('address') and estilos.norm(place['address'])!=estilos.norm(record['address']) and place['address'] not in record.get('aliases',[]):continue
-            e['place']={k:v for k,v in record.items() if k not in ('start','city','venueSource','aliases')}
-            e['venueSource']=record['venueSource']
-            if record.get('city'):e.update(city=record['city'],coords=record['point'])
-        check=checks.get((e['url'],e['start']),{})
-        if check.get('verifiedDetail') and e.get('listingUrl')==e.get('detailSource'):
-            e['detailSource']=e['url']
-            if place.get('source')==e.get('listingUrl'):place['source']=e['url']
-        for field in ('organizer','organizerSource','organizerUrl'):
-            if check.get(field):e[field]=check[field]
-        if check.get('officialUrl'):e['officialUrl']=check['officialUrl']
-        if check.get('ignoreRegistrationFrom') and e.get('registration',{}).get('source')==check['ignoreRegistrationFrom']:
-            e.pop('registration')
-        if geocode and e.get('place') and not e['place'].get('point'):
-            from portales import enriquecer
-            e=enriquecer(e)
-        if e!=json.loads(row['payload']):
-            put(c,e,checked=row['checked'])
-            c.execute('UPDATE events SET due=?,failures=?,error=? WHERE id=?',(row['due'],row['failures'],row['error'],row['id']))
+def review_locations(c,geocode=False):
+    overrides.review_locations(c,put,geocode)
 
 def snapshot(c,geocode=False):
     review_locations(c,geocode)
@@ -448,9 +372,14 @@ def snapshot(c,geocode=False):
     events=[]
     inactive=[]
     series={}
-    for row in c.execute("""SELECT * FROM events WHERE state IN ('confirmed','pending','cancelled','postponed')
+    for row in c.execute("""SELECT * FROM events WHERE (status='active' OR
+                      (state IN ('cancelled','postponed') AND verified_at IS NOT NULL AND status='archived'))
+                      AND state IN ('confirmed','pending','cancelled','postponed')
                       ORDER BY start IS NULL,start,id"""):
         item=json.loads(row['payload'])
+        item['verifiedAt']=row['verified_at']
+        item['sourceUrl']=row['source_url']
+        item['organizationId']=row['organization_id']
         item['name']=item['name'].replace('\u200b','').strip()
         if row['state']=='confirmed' and re.fullmatch(r'https://www[.]meetup[.]com/[\w-]+/events/[\w-]+/?',item['url']):
             item.setdefault('registration',dict(url=item['url'],source=item['url']))
@@ -467,139 +396,24 @@ def snapshot(c,geocode=False):
         collection=inactive if row['state'] in ('cancelled','postponed') else events
         collection.append({**item,**territorio.lugar(item),'status':row['state'],'checkedAt':row['checked'],'news':news(c,row['id'])})
     current=read_feed() if FEED.exists() else {}
-    baseline={row['id']:json.loads(row['original']) for row in c.execute('SELECT * FROM seeds ORDER BY id')}
-    publicacion.atomic(FEED.parent/'fuentes/editorial-baseline.json',json.dumps(baseline,ensure_ascii=False,indent=2).encode())
-    feed=dict(asOf=today(),events=events,cancelled=inactive)
+    feed=dict(asOf=today(),events=events,cancelled=inactive,headlines=[],scope='student')
     if current.get('updatedAt') and all(current.get(k)==v for k,v in feed.items()):return False
     feed['updatedAt']=datetime.now(timezone.utc).isoformat()
     return feed
 
 def publish(c,feed=None):
-    if feed is None:feed=snapshot(c)
+    if feed is None:
+        feed=snapshot(c)
     if not feed:return False
+    if FEED.exists() and read_feed().get('scope')!='student':
+        raise ValueError('Primera publicación estudiantil pendiente de aprobación')
     events=feed['events']
     publicacion.atomic(FEED,json.dumps(feed,ensure_ascii=False,separators=(',',':')).encode())
     print(len(events),'eventos publicados localmente')
     return True
 
-def link_key(item):
-    return item['url'].split('#')[0].rstrip('/')
-
-def identity(item):
-    # La URL de una sesión y un UID estable sobreviven a los cambios de fecha.
-    name=re.sub(r'\b20\d\d\b','',item['name'])
-    return (estilos.norm(name),estilos.norm(item.get('city') or ''),item.get('start'))
-
 def merge(c,events,source_id,*,complete=False):
-    """Solo una enumeración completa de la fuente permite contar ausencias."""
-    tracked={r[0] for r in c.execute('SELECT id FROM seeds')}
-    stored={r['id']:r for r in c.execute('SELECT * FROM events')}
-    by_link,by_id,by_session={},{},{}
-    for identifier,row in stored.items():
-        prior=json.loads(row['payload'])
-        if row['state']=='excluded':continue
-        by_link.setdefault(link_key(prior),[]).append(identifier)
-        if prior.get('sourceId'):by_id[(prior.get('source_id'),prior['sourceId'])]=identifier
-        by_session[identity(prior)]=identifier
-    seen=set()
-    conflicts=[]
-    items=list(events.values()) if isinstance(events,dict) else list(events)
-    distinct={}
-    for e in items:
-        distinct.setdefault(e.get('sourceId') or link_key(e),set()).add(identity(e))
-    for item in items:
-        e=dict(item)
-        if rejected(e):continue
-        key=link_key(e)
-        uid=e.get('sourceId')
-        candidates=by_link.get(key,[])
-        shared=len(distinct[uid or key])>1
-        identifier=by_id.get((source_id,uid)) if uid else None
-        if not identifier:
-            identifier=by_session.get(identity(e))
-        if not identifier and e.get('start') and e['type']=='Hackathons':
-            title,city,start=identity(e)
-            # Mismo día y municipio. Un título largo puede añadir la ciudad o la hora.
-            aliases=[i for (n,town,day),i in by_session.items() if i in tracked and town==city and day==start
-                     and len(n)>=12 and title.startswith(n+city)]
-            if len(aliases)==1:identifier=aliases[0]
-        # Un índice puede dar la ciudad grande y la organización el municipio real.
-        if not identifier and source_id=='dev.events' and not shared and len(candidates)==1:
-            prior=json.loads(stored[candidates[0]]['payload'])
-            if prior.get('start')==e.get('start') and identity(prior)[0]==identity(e)[0]:
-                identifier=candidates[0]
-                e.update(city=prior['city'],coords=prior.get('coords'))
-        if not identifier and len(candidates)==1 and not shared:
-            match=candidates[0]
-            prev=json.loads(stored[match]['payload'])
-            if not prev.get('sharedPage') and identity(prev)[:2]==identity(e)[:2] and (not prev.get('start') or
-                    (e.get('start') and prev['start'][:4]==e['start'][:4])):
-                identifier=match
-        if shared and (uid or source_id=='dev.events'):
-            conflicts.append(key)
-            continue
-        if not identifier and any(i in tracked and identity(json.loads(stored[i]['payload']))[2] in (None,e.get('start')) for i in candidates):continue
-        if not identifier:
-            token=uid or (key,identity(e))
-            identifier=sha256(repr((source_id,token)).encode()).hexdigest()[:24]
-        if identifier in seen:continue
-        seen.add(identifier)
-        by_session[identity(e)]=identifier
-        if identifier in stored and stored[identifier]['state'] in ('cancelled','postponed','excluded'):continue
-        if identifier in tracked:
-            old=stored[identifier]
-            prior=json.loads(old['payload'])
-            direct=link_key(prior)==key
-            if direct and prior.get('start')!=e.get('start') and prior.get('start'):continue
-            if direct:
-                # El índice puede confirmar una ficha sin fecha, pero se conserva la identidad editorial.
-                updates={k:v for k,v in e.items() if k not in ('id','name','type','city','url','coords','origin')}
-                if prior.get('start'):updates.pop('end',None)
-                merged=descubrir.combine(prior,updates)
-            else:
-                merged=dict(prior)
-                for k in ('place','registration'):
-                    if e.get(k) and not prior.get(k):merged[k]=e[k]
-                merged['references']=sorted(set(prior.get('references',[])+[e['url']]))
-            if merged.get('start'):merged.pop('expected',None)
-            if merged!=prior:
-                put(c,merged,checked=old['checked'])
-                c.execute('UPDATE events SET due=?,failures=?,error=? WHERE id=?',
-                          (old['due'],old['failures'],old['error'],identifier))
-            continue
-        old=stored.get(identifier)
-        if old and old['state'] in ('excluded','cancelled'):continue
-        e.update(id=identifier,source_id=source_id)
-        if shared:e['sharedPage']=True
-        if old:
-            prior=json.loads(old['payload'])
-            if prior.get('start') and not e.get('start'):continue
-            if prior.get('source_id') and prior['source_id']!=source_id:
-                # Dos fuentes corroboran una sesión. Conservar su enlace principal.
-                e=descubrir.combine(e,{k:v for k,v in prior.items() if v not in (None,'',[],{})})
-                e['references']=sorted(set(prior.get('references',[])+[item['url']]))
-            else:e=descubrir.combine(prior,e)
-            if e.get('start'):e.pop('expected',None)
-        e.pop('missing',None)
-        put(c,e,checked=old['checked'] if old else None)
-        if old:
-            c.execute('UPDATE events SET due=?,failures=?,error=? WHERE id=?',
-                      (old['due'],old['failures'],old['error'],identifier))
-        c.execute('INSERT OR REPLACE INTO source_events VALUES(?,?,NULL)',(source_id,identifier))
-    if not complete or conflicts:return sorted(set(conflicts))
-    for row in c.execute('SELECT * FROM source_events WHERE source_id=?',(source_id,)).fetchall():
-        identifier=row['event_id']
-        if identifier in seen or identifier in tracked or identifier not in stored:continue
-        old=stored[identifier]
-        if old['state']!='confirmed' or old['category']=='Hackathons':continue
-        since=row['missing_since'] or today()
-        c.execute('UPDATE source_events SET missing_since=? WHERE source_id=? AND event_id=?',
-                  (since,source_id,identifier))
-        if c.execute('SELECT 1 FROM source_events WHERE event_id=? AND missing_since IS NULL',(identifier,)).fetchone():continue
-        # Dar de baja únicamente tras una nueva consulta correcta tres días después.
-        if (date.fromisoformat(today())-date.fromisoformat(since)).days>=3:
-            c.execute("UPDATE events SET state='missing' WHERE id=?",(identifier,))
-    return []
+    return reconciliation.merge(c,events,source_id,complete=complete,put=put,rejected=rejected,today=today)
 
 def record_source(c,source_id,kind,url,count,error=None,etag=None):
     old=c.execute('SELECT * FROM sources WHERE source_id=?',(source_id,)).fetchone()

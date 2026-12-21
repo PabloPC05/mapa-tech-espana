@@ -11,7 +11,7 @@ import time
 DESTINO = 'action@osix.tech'
 LIMITES = {'nombre': 90, 'correo': 150, 'telefono': 30, 'mensaje': 750}
 lock = threading.Lock()
-ultimo = None
+ultimo = {}
 
 
 def mensaje(datos):
@@ -42,16 +42,18 @@ def mensaje(datos):
     return mail
 
 
-def enviar(mail):
+def enviar(mail, client="local"):
     global ultimo
     host = os.getenv('OSIX_SMTP_HOST')
     remitente = os.getenv('OSIX_SMTP_FROM')
     if not host or not remitente:
         return 503
     with lock:
-        if ultimo is not None and time.monotonic() - ultimo < 10:
+        now = time.monotonic()
+        ultimo = {ip: stamp for ip, stamp in (ultimo or {}).items() if now - stamp < 10}
+        if client in ultimo:
             return 429
-        reservation = ultimo = time.monotonic()
+        reservation = ultimo[client] = now
     try:
         mail['From'] = remitente
         port = int(os.getenv('OSIX_SMTP_PORT', '465'))
@@ -71,8 +73,8 @@ def enviar(mail):
         return 204
     except (OSError, ValueError, KeyError, smtplib.SMTPException):
         with lock:
-            if ultimo == reservation:
-                ultimo = None
+            if ultimo.get(client) == reservation:
+                del ultimo[client]
         return 502
 
 
@@ -96,4 +98,4 @@ def recibir(handler):
         mail = mensaje(json.loads(handler.rfile.read(size).decode('utf-8')))
     except (ValueError, RecursionError, OSError):
         return 400
-    return enviar(mail)
+    return enviar(mail, handler.client_address[0])

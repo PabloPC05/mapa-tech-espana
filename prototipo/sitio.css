@@ -8,7 +8,7 @@
 .sitebar .subscribe:hover{background:#333;text-decoration:none}
 .sitebar .menu-key,#mail[hidden]{display:none}
 :root:not(.embedded){--mast:76px}
-@media(max-width:1000px){
+@media(max-width:1150px){
   :root:not(.embedded){--mast:64px}
   .sitebar{height:64px;font-size:13px}
   .sitebar .menu-key:not([hidden]){display:block}

@@ -5,23 +5,20 @@ import unittest
 from unittest.mock import patch
 import actualizar as a
 import seguimiento as s
+from test_support import verify
 
 class Updates(unittest.TestCase):
     def setUp(self):
-        wp=patch('wordpress_es.run',return_value=[])
-        wp.start()
-        self.addCleanup(wp.stop)
         self.c=s.db(':memory:')
         self.addCleanup(self.c.close)
-        self.e=dict(name='Dev',type='Meetups',url='https://dev.events/a',city='Madrid',start='2099-01-10',end='2099-01-10')
+        self.e=dict(name='Dev',organizer='NetMAD',type='Meetups',url='https://dev.events/a',city='Madrid',start='2099-01-10',end='2099-01-10')
 
     def test_timeout_does_not_remove_other_sources(self):
         s.merge(self.c,[self.e],'dev.events',complete=True)
         self.c.execute("UPDATE events SET checked='2026-01-01'")
         other=dict(self.e,name='Django',url='https://example.org/b')
-        with patch.object(a,'dev_events',side_effect=TimeoutError),patch.object(
-                a.descubrir,'run',return_value=[other]),patch('conectores.run',return_value=[]):
-            for _ in range(4):a.full(self.c,{})
+        for _ in range(4):
+            a.full(self.c,{},[('dev.events','ical','',[],'Timeout'),('group','ical','',[other],None)])
         self.assertEqual(self.c.execute('SELECT count(*) FROM events').fetchone()[0],2)
         self.assertEqual(self.c.execute("SELECT checked FROM events WHERE payload LIKE '%dev.events%'").fetchone()[0],'2026-01-01')
         self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())
@@ -30,10 +27,11 @@ class Updates(unittest.TestCase):
     def test_discovery_down_still_publishes_and_styles(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(a,'REPORT',Path(tmp)/'informe.json'),patch.object(
                 s,'FEED',Path(tmp)/'agenda.json'),patch.object(s,'SEEDS',()),patch.object(
-                a,'dev_events',return_value=[self.e]),patch.object(a.descubrir,'run',side_effect=RuntimeError),patch(
-                'conectores.run',return_value=[]),patch.object(a.estilos,'update',return_value={}) as styles,patch.object(
+                s,'poll'),patch.object(a.estilos,'update',return_value={}) as styles,patch.object(
                 a.marcas,'update',return_value={}) as logos,patch.object(a.publicacion,'manifest'),patch.object(s,'ROOT',Path(tmp)):
             (Path(tmp)/'index.html').write_bytes((a.publicacion.ROOT/'index.html').read_bytes())
+            a.full(self.c,{},[('group','ical','',[self.e],None),('other','ical','',[],'timeout')])
+            verify(self.c,self.c.execute('SELECT id FROM events').fetchone()[0])
             a.update(self.c,'full')
             self.assertEqual(s.read_feed()['events'][0]['name'],'Dev')
             self.assertTrue(a.REPORT.exists())
@@ -55,7 +53,10 @@ class Updates(unittest.TestCase):
             s.put(self.c,dict(self.e,id='test',start=None,end=None))
             (Path(tmp)/'index.html').write_bytes((a.publicacion.ROOT/'index.html').read_bytes())
             s.publish(self.c)
-            with patch.object(s,'poll',side_effect=lambda c:s.put(c,dict(self.e,id='test'))):
+            def confirm(c):
+                s.put(c,dict(self.e,id='test'))
+                verify(c,'test')
+            with patch.object(s,'poll',side_effect=confirm):
                 a.update(self.c,'tick')
             styles.assert_called_once()
             logos.assert_called_once()
@@ -76,9 +77,7 @@ class Updates(unittest.TestCase):
 
     def test_incomplete_batches_do_not_delay_retry_for_12_hours(self):
         for batch in ([], [('x','ical','',[],'Timeout')], [('x','ical','',[],'Parcial: sede')]):
-            with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
-                    a.descubrir,'run',return_value=[]),patch('conectores.run',return_value=batch):
-                a.full(self.c,{})
+            a.full(self.c,{},batch)
             self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())
             self.assertTrue(self.c.execute("SELECT 1 FROM jobs WHERE name='attempt'").fetchone())
 
@@ -86,9 +85,7 @@ class Updates(unittest.TestCase):
         def interrupted(**kwargs):
             yield 'x','ical','',[],None
             raise ValueError('índice roto')
-        with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
-                a.descubrir,'run',return_value=[]),patch('conectores.run',side_effect=interrupted):
-            a.full(self.c,{})
+        a.full(self.c,{},interrupted())
         self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())
 
     def test_preflight_preserves_live_catalog_on_drop(self):
@@ -110,8 +107,5 @@ class Updates(unittest.TestCase):
             self.assertFalse((root/'agenda').exists())
 
     def test_wordpress_down_blocks_full(self):
-        with patch.object(a,'dev_events',return_value=[self.e]),patch.object(
-                a.descubrir,'run',return_value=[]),patch('conectores.run',return_value=[('test','ical','',[],None)]),patch(
-                'wordpress_es.run',return_value=[('wordpress-es','wordpress','',[],'timeout')]):
-            a.full(self.c,{})
+        a.full(self.c,{},[('test','ical','',[],None),('wordpress-es','wordpress','',[],'timeout')])
         self.assertFalse(self.c.execute("SELECT 1 FROM jobs WHERE name='full'").fetchone())

@@ -57,3 +57,9 @@ class Contacto(unittest.TestCase):
             self.assertEqual(contacto.recibir(handler),415)
             handler.headers.replace_header('Origin','https://action.example.org.test')
             self.assertEqual(contacto.recibir(handler),403)
+
+    def test_limite_independiente_por_cliente(self):
+        with patch.dict(os.environ,self.config,clear=True),patch.object(contacto,'ultimo',{}),patch('contacto.smtplib.SMTP_SSL'):
+            def submit(client):
+                return contacto.enviar(contacto.mensaje(dict(self.base,correo='abc@example.org')),client)
+            self.assertEqual([submit('a'),submit('a'),submit('b')],[204,429,204])

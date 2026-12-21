@@ -5,13 +5,12 @@ from contextlib import contextmanager,closing
 import fcntl
 import json
 import re
-from urllib.parse import urlsplit
 
-import descubrir, estilos, marcas, publicacion
+
+import estilos, marcas, publicacion
 import seguimiento as tracker
 
 REPORT=tracker.ROOT/'fuentes/informe.json'
-DEV='https://dev.events/EU/ES'
 
 @contextmanager
 def lock():
@@ -19,36 +18,6 @@ def lock():
     with (tracker.DATA/'agenda.lock').open('a') as handle:
         fcntl.flock(handle,fcntl.LOCK_EX)
         yield
-
-def category(name):
-    for word,label in [('hackathon','Hackathons'),('workshop','Talleres'),('bootcamp','Talleres'),('talks','Charlas'),('meetup','Meetups')]:
-        if word in name.lower():return label
-    return 'Conferencias'
-
-def dev_events():
-    records=[]
-    for page in range(1,21):
-        url=DEV+(f'?page={page}' if page>1 else '')
-        html=estilos.fetch(url)[0]
-        parsed=0
-        for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>',html,re.S|re.I):
-            try:items=list(descubrir.events(json.loads(raw)))
-            except (TypeError,ValueError):continue
-            for data in items:
-                try:
-                    parsed+=1
-                    if str(data.get('eventStatus') or 'EventScheduled').split('/')[-1] not in ('EventScheduled','EventRescheduled'):continue
-                    city,place=descubrir.event_place(data)
-                    start,end=descubrir.dated(data)
-                    name=data['name'].strip()
-                    target=descubrir.public_url(data.get('url'),url)
-                    if not city or not name or end<descubrir.today() or end<start or not target or urlsplit(target).hostname!='dev.events':continue
-                    records.append(dict(name=name,type=category(name),city=city,coords=descubrir.coords(city,place),
-                                        url=target,start=str(start),end=str(end),**descubrir.fields(data,target)))
-                except (TypeError,ValueError,KeyError,AttributeError):continue
-        if not parsed:raise ValueError(f'Página {page} sin eventos estructurados')
-        if 'moreButton' not in html:return records
-    raise ValueError('Paginación incompleta')
 
 def error_text(exc):
     return type(exc).__name__+(': '+str(exc)[:120] if isinstance(exc,(ValueError,RuntimeError)) else '')
@@ -90,37 +59,19 @@ def import_connector(c,report,sid,kind,url,items,error):
     success=ingest(c,report,sid,kind,url,items,error,complete)
     return success and not partial
 
-def full(c,report):
-    # Cada catálogo publica incluso si los demás están caídos.
-    try:items=dev_events()
-    except Exception as exc:ok=ingest(c,report,'dev.events','catalog',DEV,[],error_text(exc))
-    else:ok=ingest(c,report,'dev.events','catalog',DEV,items,complete=True)
-    try:items=descubrir.run(report)
-    except Exception as exc:found=ingest(c,report,'discovery','web','',[],error_text(exc))
-    else:found=ingest(c,report,'discovery','web','',items)
-    healthy=False
-    report['conectores']={}
+def full(c,report,batches=()):
+    """Los lotes vendrán del directorio estudiantil. Sin canales no hay ciclo completo."""
+    healthy=True
+    count=0
     try:
-        import conectores
-        past=[row[0] for row in c.execute("SELECT json_extract(payload,'$.url') FROM events WHERE state='past'")]
-        for batch in conectores.run(past_urls=past):
-            if import_connector(c,report,*batch):healthy=True
-        report['conectores'].update(conectores.stats)
-        if not healthy:raise ValueError('Ningún conector completó la lectura')
-        if c.execute("SELECT 1 FROM sources WHERE source_id='connectors'").fetchone():
-            tracker.record_source(c,'connectors','directory','',len(conectores.stats))
+        for batch in batches:
+            count+=1
+            if not import_connector(c,report,*batch):
+                healthy=False
     except Exception as exc:
         healthy=False
         ingest(c,report,'connectors','directory','',[],error_text(exc))
-    wp_ok=False
-    try:
-        import wordpress_es
-        for batch in wordpress_es.run():
-            wp_ok=import_connector(c,report,*batch)
-        report['conectores'].update(wordpress_es.stats)
-    except Exception as exc:
-        ingest(c,report,'wordpress-es','wordpress','',[],error_text(exc))
-    if ok and found and healthy and wp_ok:
+    if healthy and count:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('full',?)",(tracker.now().isoformat(),))
     c.execute("INSERT OR REPLACE INTO jobs VALUES('attempt',?)",(tracker.now().isoformat(),))
     c.commit()
@@ -136,7 +87,10 @@ def preflight(feed,root):
     from pathlib import Path
     if (root/'agenda.json').exists():
         old=json.loads((root/'agenda.json').read_text())
-        if len(feed['events'])*10 < len(old['events'])*7:
+        baseline=old['events']
+        if feed.get('scope')=='student' and old.get('scope')!='student':
+            raise ValueError('Primera publicación estudiantil pendiente de aprobación')
+        if len(feed['events'])*10 < len(baseline)*7:
             raise ValueError('Publicación bloqueada por caída superior al 30 % del catálogo')
     with tempfile.TemporaryDirectory() as tmp:
         stage=Path(tmp)
@@ -149,7 +103,10 @@ def preflight(feed,root):
 def update(c,mode):
     report={'fecha':tracker.today(),'alertas':[]}
     try:
-        tracker.seed(c)
+        if not c.execute('SELECT 1 FROM events').fetchone():
+            tracker.seed(c)
+            c.execute("""UPDATE events SET status='quarantine',status_reason='student_review'
+                         WHERE status='pending'""")
         c.commit()
         full_run=mode=='full' or (mode=='tick' and tracker.due_full(c))
         if mode!='seed':
@@ -158,6 +115,10 @@ def update(c,mode):
                 full(c,report)
         feed=tracker.snapshot(c,geocode=full_run)
         c.commit()
+        report['estudiantil']=dict(c.execute('SELECT status,count(*) FROM events GROUP BY status'))
+        if tracker.FEED.exists() and tracker.read_feed().get('scope')!='student':
+            report['publicacion']='Pendiente de revisar la primera versión estudiantil. Se conserva la agenda previa.'
+            return
         if feed:preflight(feed,tracker.ROOT)
         staged={}
         def visuals(rows):
@@ -188,6 +149,13 @@ def update(c,mode):
             c.execute("INSERT OR REPLACE INTO jobs VALUES('html',?)",(config,))
             c.commit()
         publicacion.manifest()
+        if tracker.FEED.exists():
+            published=tracker.read_feed()
+            events=published['events']
+            report['alcance']=dict(eventos=len(events),noticias=len(published.get('headlines',[])),
+                municipios=len({i.get('city') for i in events if i.get('city')}),
+                provincias=len({i.get('province') for i in events if i.get('province')}),
+                territorios=sorted({i.get('region') for i in events if i.get('region')}))
         if tracker.ROOT==marcas.ROOT and (feed or full_run):marcas.prune()
         if full_run and tracker.ROOT==estilos.ROOT:report['cachePodada']=estilos.prune_cache()
     except Exception as exc:
@@ -196,7 +164,7 @@ def update(c,mode):
     finally:
         if 'exploradas' not in report and REPORT.exists():
             previous=read_report()
-            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales'):
+            for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','panorama','directorio'):
                 if key in previous:report.setdefault(key,previous[key])
         report['revisiones']=tracker.REVIEWS
         report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE

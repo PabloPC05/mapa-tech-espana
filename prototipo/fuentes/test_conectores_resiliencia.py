@@ -106,6 +106,10 @@ END:VCALENDAR
         self.assertEqual(rows[0]['url'], 'https://events.example.org/meetup')
         self.assertEqual(rows[0]['place']['address'], 'Centro Cultural')
         self.assertEqual(rows[0]['listingUrl'], source['url'])
+        with patch.object(d,'today',return_value=dt.date(2031,1,1)):
+            weekly,error=self.run_source(source,[(body.replace('MONTHLY','WEEKLY'),'')])
+        self.assertIsNone(error)
+        self.assertEqual(len(weekly),3)
 
 
 class Ubicaciones(unittest.TestCase):
