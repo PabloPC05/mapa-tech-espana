@@ -1,0 +1,92 @@
+#featured{display:flex;align-items:center;text-align:left;width:100%;background:#090909;color:white;border:0;gap:12px;padding:13px;margin:0 0 20px}
+#featured svg,.pin.event svg{filter:invert(1)}
+#featured span{flex:1}
+#featured small{display:block;color:#ccc;margin-bottom:5px}
+#featured:hover{background:#292929}
+.event svg{border-radius:11px;box-shadow:0 0 0 2px #000}
+.event b{background:#fff;color:#000;border:1px solid}
+.event[aria-pressed=true] svg{outline:2px solid black;outline-offset:6px}
+
+#ticket[hidden],.show-event #directory{display:none}
+.show-event main{grid-template-columns:clamp(360px,31vw,420px) 1fr}
+#ticket{padding:0;container-type:inline-size;background:var(--paper);color:var(--ink)}
+.atlantico{
+  --paper:#fff6e3;
+  --ink:#122357;
+  --accent:#74ffdd;
+  --poster:url("atlantico.svg");
+}
+#poster{position:relative;background:var(--poster) center/cover;aspect-ratio:5/3;padding:6cqw;color:var(--paper)}
+#poster small{font-weight:bold;color:var(--accent)}
+#poster h2{font:900 14cqw/.85 "Arial Black",Arial,sans-serif;letter-spacing:-.95cqw;margin:3cqw 0 0;transform:skew(-6deg);text-shadow:0 4px var(--ink)}
+#poster i{font:italic bold 9cqw Georgia,serif;color:var(--accent);letter-spacing:-.6cqw}
+#close{position:absolute;z-index:1;right:14px;top:10px;border:1px solid #fff9;background:var(--ink);color:white;font-size:23px;padding:3px 10px;border-radius:50%}
+#close:hover{background:var(--accent);color:var(--ink)}
+#stub{padding:22px 6cqw}
+#stub time{display:flex;align-items:center;gap:14px}
+#stub time b{background:#ff9279;border-radius:14px;padding:8px 12px;font-size:36px;line-height:1;letter-spacing:-2px;transform:rotate(-4deg)}
+#stub strong{font-size:18px;letter-spacing:-.6px}
+#stub small{display:block;margin:6px 0;color:#384a71;line-height:1.45}
+#stub h3{margin:8px 0;font-size:20px;letter-spacing:-.6px;line-height:1.2}
+#stub p{line-height:1.5;margin:12px 0;font-size:15px}
+#stub hr{border:0;border-top:2px dashed #12235740;margin:20px 0}
+#actions{display:flex;gap:9px;margin:18px 0 12px}
+#actions a,#save{flex:1;display:grid;place-items:center;text-decoration:none;padding:13px 3px;font-weight:bold;border-radius:24px;border:2px solid var(--ink);box-shadow:0 3px var(--ink)}
+#actions a{background:var(--accent)}
+#save{background:transparent;color:var(--ink)}
+#save[aria-pressed=true],#actions a:hover,#save:hover{background:var(--ink);color:var(--paper)}
+#notice{text-align:center}
+@media(max-width:800px){
+.show-event section{height:26dvh;min-height:200px}
+.show-event #ticket{overflow:visible}
+#poster{aspect-ratio:auto;height:clamp(166px,46cqw,208px);background-size:100% 100%;background-color:var(--ink);padding:4cqw 6cqw}
+#poster h2{font-size:min(12cqw,50px);margin-top:2cqw}
+#poster i{font-size:min(8cqw,32px)}
+#stub{padding:16px 6cqw}
+#stub hr{margin:13px 0}
+#stub h3{font-size:18px}
+#stub p{margin:8px 0}
+#actions{margin:12px 0}
+}
+.show-event main{background:#122357}
+#ticket{position:relative;z-index:5;transform-origin:0 0}
+#poster{overflow:hidden}
+#poster h2,#poster small{position:relative;z-index:1}
+#poster::before{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,#baffed88);
+  clip-path:polygon(0 24%,78% 44%,78% 46%,0 66%);
+  transform-origin:78% 45%;opacity:0;pointer-events:none
+}
+@media(prefers-reduced-motion:no-preference){
+  .show-event #poster::before{animation:beam 850ms 340ms ease-in-out}
+  @keyframes beam{0%{transform:rotate(32deg)}35%,55%{opacity:1}100%{transform:rotate(-26deg);opacity:0}}
+  .pin.event:hover .icon,#featured:hover .icon{transform:translateY(-3px) rotate(-10deg)}
+}
+.ticket-pulse{position:fixed;z-index:6;pointer-events:none;border:2px solid #74ffdd;border-radius:50%;width:46px;height:46px}
+.directory-fade{padding:24px;overflow:hidden}
+#vigoLink{display:block;color:#1b1464;padding:12px 0;font-weight:bold}
+.vigo .show-event,.vigo.show-event main{background:#1b1464}
+.hackvigo{--ink:#1b1464;--paper:#fff;--accent:#2ec4b6}
+.hackvigo #poster{background:linear-gradient(#1b1464,#2755b4);aspect-ratio:1.55;height:auto;padding:4cqw 6cqw}
+.hackvigo #poster::before{display:none}
+.hackvigo #poster small{color:white;letter-spacing:2px}
+.hackvigo #title{display:grid;grid-template-columns:repeat(4,1fr);gap:1cqw;width:60cqw;margin:3cqw auto 0;transform:none;perspective:500px}
+.hackvigo #title span{background:url(hackvigo.svg) no-repeat;background-size:418% 206%;aspect-ratio:1;border-radius:8%;box-shadow:0 3px #100a44}
+.rande{position:absolute;width:100%;left:0;bottom:0}
+.hackvigo #stub time b{background:#ff9f1c;border-radius:6px;transform:none}
+.hackvigo #stub strong{font:800 21px Arial;letter-spacing:-.7px}
+.hackvigo #actions>*{border-radius:8px}
+.hackvigo .source{display:block;text-align:center;margin-top:12px;font-size:12px}
+.vigo #featured{background:#1b1464}
+.vigo .event b{background:#ff9f1c;color:#1b1464;padding:7px;line-height:1.4}
+.vigo .event svg{display:none}
+.vigo .event{transform-origin:center}
+.vigo .ticket-pulse{border-color:#ff5d8f}
+@media(max-width:800px){
+.hackvigo #poster{aspect-ratio:auto;height:clamp(170px,49cqw,212px);padding:3cqw 5cqw}
+.hackvigo #title{width:min(46cqw,180px);margin-top:2cqw}
+.hackvigo .rande{height:13cqw;max-height:58px}
+.hackvigo #poster small{font-size:10px}
+}
+.hackvigo #stub time b{font:900 19px monospace;letter-spacing:0;padding:14px 8px}

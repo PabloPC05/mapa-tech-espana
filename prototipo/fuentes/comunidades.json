@@ -1,0 +1,45 @@
+[
+  {
+    "id": "gdgmadrid2027gemini",
+    "name": "GDG Madrid · Bases de datos sin miedo y robots que razonan con Gemini",
+    "type": "Meetups",
+    "city": "Madrid",
+    "coords": [
+      -3.70256,
+      40.4165
+    ],
+    "url": "https://gdg.community.dev/events/details/google-gdg-madrid-presents-bases-de-datos-sin-miedo-y-robots-que-razonan-con-gemini/",
+    "start": "2027-01-20",
+    "end": "2027-01-20",
+    "registration": {
+      "url": "https://gdg.community.dev/events/details/google-gdg-madrid-presents-bases-de-datos-sin-miedo-y-robots-que-razonan-con-gemini/"
+    },
+    "place": {
+      "venue": "Celonis SL",
+      "address": "2 Plaza de Manuel Gómez-Moreno",
+      "postalCode": "28020",
+      "point": [
+        -3.6941354553,
+        40.4486402696
+      ],
+      "geo": "https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Plaza%20de%20Manuel%20G%C3%B3mez%20Moreno%202%20Madrid"
+    }
+  },
+  {
+    "id": "fabricacio3dia2027barcelona",
+    "name": "Taller de impresión 3D con IA",
+    "type": "Talleres",
+    "city": "Barcelona",
+    "coords": [
+      2.15899,
+      41.38879
+    ],
+    "url": "https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic/taller-impressio-3d-amb-ia-99400769969",
+    "start": "2027-01-18",
+    "end": "2027-02-01",
+    "registration": {
+      "url": "https://fabcasadelmig.cat/",
+      "source": "https://ajuntament.barcelona.cat/institut-innovacio-tecnologia/ca/agenda-tic/taller-impressio-3d-amb-ia-99400769969"
+    }
+  }
+]

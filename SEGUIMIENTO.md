@@ -1,0 +1,38 @@
+# Seguimiento local de hackathones
+
+Abre `prototipo/Abrir-en-Safari.command` para ejecutar la web y el rastreador en el Mac. Usa el puerto 8753 de la interfaz local si está disponible. Si ya hay otro servidor, el lanzador imprime la URL alternativa. El rastreador del lanzador usa un bloqueo de archivo para evitar ciclos simultáneos. Al cerrar el proceso deja de rastrear. No se han creado tareas del sistema ni desplegado servidores externos.
+
+## Archivos
+
+- `datos/agenda.sqlite3` queda fuera de la carpeta servida. La tabla `events` guarda cada registro, estado, intervalo de fechas, próxima consulta, fecha de comprobación y errores. La tabla `history` conserva revisiones cuando cambia el contenido. `seeds` guarda el último registro editorial aplicado y `jobs` el último rastreo general.
+- `prototipo/fuentes/hackathons.json` contiene fuentes localizadas y revisadas manualmente. El identificador permanece estable cuando se anuncia la fecha de una edición en seguimiento. Si cambia un registro editorial, se vuelve a aplicar en el ciclo siguiente.
+- `prototipo/agenda.js` contiene la vista pública generada de forma atómica. Se excluyen eventos pasados y cancelados. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
+- `prototipo/fuentes/informe.json` registra páginas sin coincidencias y errores del último recorrido de descubrimiento. El rastreo permite únicamente consultas públicas y no garantiza cobertura completa.
+
+## Frecuencias y limitaciones
+
+El lanzador comprueba el trabajo pendiente cada cinco minutos y vuelve a consultar hackathones sin fecha cada media hora. Los confirmados se consultan cada tres horas. En caso de fallo mantiene los datos y reintenta a los 10, 20, 40 minutos y así sucesivamente hasta seis horas. Cada doce horas se revisan también los demás tipos de eventos y se intenta una exploración general de fuentes y nuevos eventos. Los estilos continúan usando su caché. Los tiempos se cuentan desde el final de una consulta y pueden alargarse cuando el ordenador está suspendido o la red no responde.
+
+Las fechas previstas se presentan por separado en `expected`. Las confirmadas requieren fechas estructuradas, un intervalo de texto inequívoco en páginas admitidas o una revisión editorial. En las fichas anteriores sin próxima fecha se conserva el historial sin extrapolar fechas anuales. Una ficha sin ciudad no recibe coordenadas. Las fuentes que dependen de JavaScript o cambian su estructura pueden necesitar intervención manual.
+
+El extractor utiliza el campo `sponsor` del evento en JSON-LD y las categorías explícitas del sitio de HackAsturIAs. La [API pública de HackUDC](https://api.hackudc.com/api/public/sponsors) distingue colaboradores y patrocinadores mediante el campo `kind`. Los proveedores de infraestructura se registran aparte. Una lista vacía significa que no hay patrocinadores verificados. Los logos sin contexto no se interpretan como patrocinio.
+
+## Comprobaciones
+
+Ejecuta `python3 -m unittest discover -s prototipo/fuentes` para las pruebas sin red. Para aplicar cambios editoriales usa `python3 prototipo/fuentes/actualizar.py --seed`. Para ejecutar solo las tareas vencidas usa `--tick`. Para solicitar una exploración general ejecuta el mismo programa sin argumentos. Evita la ejecución manual simultánea con el ciclo del lanzador.
+
+## Consultar eventos
+
+La vista SQLite `event_details` unifica datos de organizadores, capítulos GDG e índices. Las fechas concretas se conservan en formato ISO. Los textos provisionales van en `expected`, `opens_note` o `closes_note`. Un valor nulo indica que falta información. Solo `venue_point` representa una sede localizada. `city_point` sirve de referencia cuando falta esa precisión.
+
+```sql
+SELECT name, city, venue, address, postal_code, start, end,
+       registration_status, registration_opens, registration_closes, registration_url, event_url
+FROM event_details
+WHERE state IN ('confirmed','pending')
+ORDER BY start IS NULL, start;
+```
+
+El historial alimenta Novedades. La fecha corresponde al momento en que el rastreador detectó una incorporación o un cambio en fechas, inscripción, lugar o patrocinio. Las consultas idénticas no generan noticias. El primer arranque en otro equipo conserva la última novedad publicada en la instantánea. El historial anterior completo permanece en la base original.
+
+Las páginas de GDG se leen como datos públicos de la página sin ejecutar JavaScript. El horario del evento y las fechas de venta se extraen por separado. Los plazos de entradas pueden coincidir con la publicación y el fin del encuentro si el organizador utiliza los valores por defecto. La referencia de Celonis SL se contrastó con [CartoCiudad](https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Plaza%20de%20Manuel%20G%C3%B3mez%20Moreno%202%20Madrid). La ficha de HackUPC conserva la [guía histórica](https://guides.hackupc.com/guide/hacker/) y el patrocinio de 2026 en un bloque propio.

@@ -1,0 +1,608 @@
+[
+  {
+    "id": "hackasturias2027oviedo",
+    "name": "HackAsturIAs",
+    "city": "Oviedo",
+    "coords": [
+      -5.84476,
+      43.36029
+    ],
+    "type": "Hackathons",
+    "url": "https://hackasturias.com/",
+    "start": "2027-01-30",
+    "end": "2027-01-30",
+    "expected": null,
+    "sponsors": [
+      "ArcelorMittal",
+      "Indra"
+    ],
+    "sponsorSource": "https://hackasturias.com/#sponsors",
+    "venueSource": "https://hackasturias.com/faq",
+    "infrastructureSponsors": [
+      "ElevenLabs",
+      "Helmcode"
+    ],
+    "place": {
+      "venue": "Escuela de Ingeniería Informática · Universidad de Oviedo",
+      "point": [
+        -5.85129,
+        43.35476
+      ],
+      "geo": "https://www.openstreetmap.org/way/10964463"
+    },
+    "registration": {
+      "status": "preregistration",
+      "url": "https://hackasturias.com/",
+      "source": "https://hackasturias.com/faq",
+      "opensLabel": "Semana del 21 de diciembre · día exacto por anunciar"
+    },
+    "sponsorLogos": {
+      "ArcelorMittal": "https://hackasturias.com/assets/sponsors/arcelormittal.svg",
+      "Indra": "https://hackasturias.com/assets/sponsors/indra.png",
+      "ElevenLabs": "https://hackasturias.com/assets/sponsors/elevenlabs.svg",
+      "Helmcode": "https://hackasturias.com/assets/sponsors/helmcode.png"
+    },
+    "art": "marcas-eventos/hackasturias.svg"
+  },
+  {
+    "id": "beyondcode2027fuenlabrada",
+    "name": "Beyond Code Hackathon",
+    "city": "Fuenlabrada",
+    "coords": [
+      -3.79415,
+      40.28419
+    ],
+    "type": "Hackathons",
+    "url": "https://luma.com/6hfklip9",
+    "start": "2027-02-08",
+    "end": "2027-02-12",
+    "expected": null,
+    "sponsors": [],
+    "sponsorSource": "https://luma.com/6hfklip9",
+    "place": {
+      "venue": "Universidad Rey Juan Carlos · Campus de Fuenlabrada",
+      "point": [
+        -3.81896,
+        40.2827
+      ],
+      "geo": "https://www.openstreetmap.org/way/253845423"
+    },
+    "registration": {
+      "url": "https://luma.com/6hfklip9"
+    },
+    "art": "https://images.lumacdn.com/cdn-cgi/image/format=auto,fit=cover,dpr=1,anim=false,background=white,quality=75,width=800,height=420/event-social/1e/bc1d188b-2b80-479c-b2fa-782aef42d8ef.png"
+  },
+  {
+    "id": "barcelonahackathon2027barcelona",
+    "name": "Barcelona Hackathon",
+    "city": "Barcelona",
+    "coords": [
+      2.15899,
+      41.38879
+    ],
+    "type": "Hackathons",
+    "url": "https://www.barcelonahackathon.com/es/",
+    "start": "2027-02-12",
+    "end": "2027-02-14",
+    "expected": null,
+    "sponsors": [],
+    "sponsorSource": "https://www.barcelonahackathon.com/es/",
+    "note": "En preparación. Lista de interés.",
+    "registration": {
+      "status": "interest",
+      "url": "https://www.barcelonahackathon.com/es/"
+    },
+    "art": "https://www.barcelonahackathon.com/og-image.png"
+  },
+  {
+    "id": "humanai2027madrid",
+    "name": "Human AI",
+    "city": "Madrid",
+    "coords": [
+      -3.70256,
+      40.4165
+    ],
+    "type": "Hackathons",
+    "url": "https://humanai.solstic.io/",
+    "start": "2027-02-25",
+    "end": "2027-02-26",
+    "expected": null,
+    "sponsors": [],
+    "sponsorSource": "https://humanai.solstic.io/",
+    "venueSource": "https://humanai.solstic.io/bases-legales",
+    "place": {
+      "venue": "Círculo de Bellas Artes",
+      "point": [
+        -3.6965,
+        40.41818
+      ],
+      "geo": "https://www.openstreetmap.org/way/4291319"
+    },
+    "registration": {
+      "url": "https://tally.so/r/Pdab0V",
+      "closesLabel": "Hasta completar las plazas o hasta la fecha que anuncie la organización",
+      "source": "https://humanai.solstic.io/bases-legales"
+    },
+    "art": "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/lovp_6cphsmd4bb8t79fjc8733j5ven/f217362744fd24cfc62cb6348585dddc_1796922221459.png"
+  },
+  {
+    "id": "hackudc2027acoruna",
+    "name": "HackUDC",
+    "city": "A Coruña",
+    "coords": [
+      -8.396,
+      43.37135
+    ],
+    "type": "Hackathons",
+    "url": "https://hackudc.com/",
+    "start": "2027-02-26",
+    "end": "2027-02-28",
+    "expected": null,
+    "sponsors": [],
+    "sponsorSource": "https://api.hackudc.com/api/public/sponsors",
+    "place": {
+      "venue": "Facultad de Informática · Campus de Elviña",
+      "point": [
+        -8.41094,
+        43.33287
+      ],
+      "geo": "https://www.openstreetmap.org/way/17539083"
+    },
+    "registration": {
+      "status": "closed",
+      "source": "https://hackudc.com/"
+    },
+    "collaborators": [
+      "Axencia para a Modernización Tecnolóxica de Galicia",
+      "Facultade de Informática da Coruña",
+      "Universidade da Coruña",
+      "Major League Hacking",
+      "GPUL"
+    ],
+    "sponsorLogos": {
+      "Axencia para a Modernización Tecnolóxica de Galicia": "https://s3.hackudc.com/hackos/enterprises/2/logo-default-c7cdc795eec2dccc212abc6d9339fb18.svg",
+      "Facultade de Informática da Coruña": "https://s3.hackudc.com/hackos/enterprises/4/logo-default-6dcb42b2dca52c9e7057211e88aa8459.svg",
+      "Universidade da Coruña": "https://s3.hackudc.com/hackos/enterprises/3/logo-default-e262a08f86c315968bdc28931492fd35.svg",
+      "Major League Hacking": "https://s3.hackudc.com/hackos/enterprises/5/logo-default-9e86749a1bd4bec679327bcccf7dc0d4.svg",
+      "GPUL": "https://s3.hackudc.com/hackos/enterprises/6/logo-default-ab67a523218e74bd5d93539de5457486.svg"
+    }
+  },
+  {
+    "id": "hackvigo",
+    "name": "HackVigo",
+    "city": "Vigo",
+    "coords": [
+      -8.72264,
+      42.23282
+    ],
+    "type": "Hackathons",
+    "url": "https://hackvigo.com/",
+    "start": null,
+    "end": null,
+    "expected": "Marzo de 2027",
+    "sponsors": [],
+    "sponsorSource": "https://hackvigo.com/",
+    "registration": {
+      "status": "preregistration",
+      "url": "https://hackvigo.com/"
+    }
+  },
+  {
+    "id": "hsil2027valencia",
+    "name": "HSIL Hackathon Valencia",
+    "city": "Valencia",
+    "coords": [
+      -0.37966,
+      39.47391
+    ],
+    "type": "Hackathons",
+    "url": "https://www.theterminalhub.com/harvard",
+    "start": "2027-04-16",
+    "end": "2027-04-17",
+    "expected": null,
+    "sponsors": [],
+    "sponsorSource": "https://www.theterminalhub.com/harvard",
+    "place": {
+      "venue": "The Terminal Hub · C. de la Travesía"
+    },
+    "registration": {
+      "status": "open",
+      "opensLabel": "Diciembre de 2026",
+      "closes": "2027-02-15",
+      "url": "https://www.theterminalhub.com/harvard",
+      "source": "https://smemprende.emprenemjunts.es/?n=38256&op=8"
+    },
+    "art": "https://www.theterminalhub.com/hsil/img/og-es.jpg"
+  },
+  {
+    "id": "vixia2027",
+    "name": "Vixía",
+    "city": null,
+    "coords": null,
+    "type": "Hackathons",
+    "url": "https://vixia.osix.tech/",
+    "start": null,
+    "end": null,
+    "expected": "Del 1 al 4 de septiembre de 2027 · Galicia",
+    "sponsors": [],
+    "sponsorSource": "https://vixia.osix.tech/",
+    "region": "Galicia"
+  },
+  {
+    "id": "hackupc",
+    "name": "HackUPC",
+    "city": "Barcelona",
+    "coords": [
+      2.15899,
+      41.38879
+    ],
+    "type": "Hackathons",
+    "url": "https://hackupc.com/",
+    "start": null,
+    "end": null,
+    "expected": "Próxima edición sin anunciar",
+    "sponsors": [],
+    "sponsorSource": "https://hackupc.com/",
+    "previousStart": "2026-04-24",
+    "previousEnd": "2026-04-26",
+    "art": "https://hackupc.com/hackupcLogoInGreenFlag.svg",
+    "previousEdition": {
+      "place": {
+        "venue": "Facultad de Informática de Barcelona (FIB) · Campus Nord de la UPC · A3–A6",
+        "address": "Acceso A5 · C/ Jordi Girona, 1–3, Barcelona",
+        "point": [
+          2.1131904,
+          41.3888993
+        ],
+        "geo": "https://maps.app.goo.gl/steJC5sp5SWpRjh5A"
+      },
+      "guide": "https://guides.hackupc.com/guide/hacker/",
+      "sponsors": [
+        "Bending Spoons",
+        "HP",
+        "Pears",
+        "Mecalux",
+        "Inditex Tech",
+        "JetBrains",
+        "Smadex",
+        "Skyscanner",
+        "Qualcomm",
+        "Airbus"
+      ],
+      "sponsorLogos": {
+        "Bending Spoons": "https://hackupc.com/Sponsors/bending_spoons.svg",
+        "HP": "https://hackupc.com/Sponsors/HP.png",
+        "Pears": "https://hackupc.com/Sponsors/pears.svg",
+        "Mecalux": "https://hackupc.com/Sponsors/mecalux.svg",
+        "Inditex Tech": "https://hackupc.com/Sponsors/inditexTech.png",
+        "JetBrains": "https://hackupc.com/Sponsors/jetbrains.svg",
+        "Smadex": "https://hackupc.com/Sponsors/Smadex.svg",
+        "Skyscanner": "https://hackupc.com/Sponsors/Skyscanner.png",
+        "Qualcomm": "https://hackupc.com/Sponsors/qualcomm.png",
+        "Airbus": "https://hackupc.com/Sponsors/airbus.svg"
+      },
+      "sponsorSource": "https://hackupc.com/"
+    }
+  },
+  {
+    "id": "etsiidia2027sevilla",
+    "name": "Hackathon ETSIIdIA",
+    "city": "Sevilla",
+    "coords": [
+      -5.97317,
+      37.38283
+    ],
+    "type": "Hackathons",
+    "url": "https://etsiidia.asociacioniacus.es/programa/",
+    "start": "2027-01-25",
+    "end": "2027-01-25",
+    "registration": {
+      "url": "https://etsiidia.asociacioniacus.es/"
+    },
+    "place": {
+      "venue": "Escuela Técnica Superior de Ingeniería Informática · Universidad de Sevilla"
+    }
+  },
+  {
+    "id": "grokbuild2027alicante",
+    "name": "Grok Build Hackathon",
+    "city": "Alicante",
+    "coords": [
+      -0.48149,
+      38.34517
+    ],
+    "type": "Hackathons",
+    "url": "https://alicantetechvibes.com/february-20-grok-build-hackathon-alicante/",
+    "start": "2027-02-20",
+    "end": "2027-02-20",
+    "registration": {
+      "status": "open",
+      "url": "https://luma.com/event/evt-iUEIe3q2cOboMpp"
+    },
+    "place": {
+      "venue": "ULab · Plaza San Cristóbal, 14"
+    }
+  },
+  {
+    "id": "hpecds2027madrid",
+    "name": "HPE CDS Tech Challenge · Hackathon final",
+    "city": "Madrid",
+    "coords": [
+      -3.70256,
+      40.4165
+    ],
+    "type": "Hackathons",
+    "url": "https://cdstechchallenge.com/",
+    "start": "2027-04-17",
+    "end": "2027-04-18",
+    "registration": {
+      "url": "https://cdstechchallenge.com/",
+      "closesLabel": "La final está reservada a los equipos clasificados",
+      "source": "https://www.fic.udc.es/es/node/7434"
+    },
+    "place": {
+      "venue": "Oficinas de HPE España"
+    }
+  },
+  {
+    "id": "urjchackathon2027marzo",
+    "name": "Hackathon URJC · Retos reales de empresas",
+    "city": "Móstoles",
+    "coords": [
+      -3.86496,
+      40.32234
+    ],
+    "type": "Hackathons",
+    "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas",
+    "start": "2027-03-04",
+    "end": "2027-03-04",
+    "registration": {
+      "opens": "2026-10-01",
+      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    }
+  },
+  {
+    "id": "urjchackathon2027abril",
+    "name": "Hackathon URJC · Retos reales de empresas",
+    "city": "Móstoles",
+    "coords": [
+      -3.86496,
+      40.32234
+    ],
+    "type": "Hackathons",
+    "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas",
+    "start": "2027-04-22",
+    "end": "2027-04-22",
+    "registration": {
+      "opens": "2026-10-01",
+      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    }
+  },
+  {
+    "id": "fpup2027valladolid",
+    "name": "Hackathon FP UP · IV edición",
+    "city": "Valladolid",
+    "coords": [
+      -4.72353,
+      41.65541
+    ],
+    "type": "Hackathons",
+    "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
+    "start": "2027-01-19",
+    "end": "2027-01-19",
+    "registration": {
+      "url": "https://www.diverxiaconsulting.com/fpup4/"
+    },
+    "place": {
+      "venue": "Madison Arena Valladolid"
+    },
+    "art": "https://www.caixabankdualiza.es/wp-content/uploads/2026/11/FPUP-web.png"
+  },
+  {
+    "id": "ggj27machanguitojam2027grancanaria",
+    "name": "Machanguito Jam · Gran Canaria",
+    "city": "Las Palmas de Gran Canaria",
+    "coords": [
+      -15.41573,
+      28.10178
+    ],
+    "type": "Hackathons",
+    "url": "https://www.acadevi.es/global-game-jam/",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-gran-canaria",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-gran-canaria"
+    },
+    "place": {
+      "venue": "Museo Elder de la Ciencia y la Tecnología",
+      "point": [
+        -15.42977,
+        28.14104
+      ],
+      "geo": "https://www.openstreetmap.org/way/37350430"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-gran-canaria",
+    "art": "https://www.acadevi.es/wp-content/uploads/2026/11/machanguito-jam-logo-2027-color-1280x296.png"
+  },
+  {
+    "id": "ggj27machanguitojam2027tenerife",
+    "name": "Machanguito Jam · Tenerife",
+    "city": "San Cristóbal de La Laguna",
+    "coords": [
+      -16.32014,
+      28.4853
+    ],
+    "type": "Hackathons",
+    "url": "https://www.acadevi.es/global-game-jam/",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-tenerife",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-tenerife"
+    },
+    "place": {
+      "venue": "Sala Multipropósito de IACtec · Las Mantecas"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-machanguito-jam-2027-tenerife",
+    "art": "https://www.acadevi.es/wp-content/uploads/2026/11/machanguito-jam-logo-2027-color-1280x296.png"
+  },
+  {
+    "id": "gg27granadajam",
+    "name": "Global Game Jam · Granada",
+    "city": "Granada",
+    "coords": [
+      -3.60667,
+      37.18817
+    ],
+    "type": "Hackathons",
+    "url": "https://globalgamejam.granadajam.com/",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/gg27-granada-jam",
+      "source": "https://globalgamejam.org/jam-sites/2027/gg27-granada-jam"
+    },
+    "place": {
+      "venue": "IES Politécnico Hermenegildo Lanz"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/gg27-granada-jam",
+    "art": "https://globalgamejam.granadajam.com/assets/img/card.jpg"
+  },
+  {
+    "id": "ggj27malagajamweekendxxi",
+    "name": "MálagaJam Weekend XXI",
+    "city": "Málaga",
+    "coords": [
+      -4.42034,
+      36.72016
+    ],
+    "type": "Hackathons",
+    "url": "https://malagajam.com/",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-malagajam-weekend-xxi",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-malagajam-weekend-xxi"
+    },
+    "place": {
+      "venue": "Polo Nacional de Contenidos Digitales"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-malagajam-weekend-xxi",
+    "art": "https://malagajam.com/wp-content/uploads/2026/11/MJW21_CartelWeb-717x1024.png"
+  },
+  {
+    "id": "ggj2742barcelonafundaciontelefonica",
+    "name": "Global Game Jam · 42 Barcelona",
+    "city": "Barcelona",
+    "coords": [
+      2.15899,
+      41.38879
+    ],
+    "type": "Hackathons",
+    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica"
+    },
+    "place": {
+      "venue": "42 Barcelona Fundación Telefónica",
+      "address": "C/ Albert Einstein, 11"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-42-barcelona-fundacion-telefonica"
+  },
+  {
+    "id": "ggj27neapolisemaid",
+    "name": "Global Game Jam · Neàpolis-EMAiD",
+    "city": "Vilanova i la Geltrú",
+    "coords": [
+      1.72511,
+      41.22392
+    ],
+    "type": "Hackathons",
+    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid"
+    },
+    "place": {
+      "venue": "Neàpolis",
+      "address": "Rambla de l’Exposició, 59"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-neapolis-emaid"
+  },
+  {
+    "id": "gg27gandiagamejam",
+    "name": "Gandia Game Jam",
+    "city": "Gandia",
+    "coords": [
+      -0.18333,
+      38.96667
+    ],
+    "type": "Hackathons",
+    "url": "https://globalgamejam.org/jam-sites/2027/gg27-gandia-game-jam",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/gg27-gandia-game-jam",
+      "source": "https://globalgamejam.org/jam-sites/2027/gg27-gandia-game-jam"
+    },
+    "place": {
+      "venue": "Escuela Politécnica Superior de Gandia",
+      "address": "Carrer del Paranimf, 1",
+      "postalCode": "46730"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/gg27-gandia-game-jam",
+    "art": "marcas-eventos/gandia.png",
+    "artSource": "https://gandiagamejam.webs.upv.es/wp-content/uploads/2023/11/ggj-logo_Mesa-de-trabajo-1-copia-14-150x150.png",
+    "watchUrl": "https://gandiagamejam.webs.upv.es/"
+  },
+  {
+    "id": "ggj27gamejamalicante",
+    "name": "GameJam Alicante",
+    "city": "San Vicente del Raspeig",
+    "coords": [
+      -0.5255,
+      38.3964
+    ],
+    "type": "Hackathons",
+    "url": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante",
+    "start": "2027-01-29",
+    "end": "2027-01-31",
+    "registration": {
+      "url": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante",
+      "source": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante"
+    },
+    "place": {
+      "venue": "Universidad de Alicante · Edificio Parque Científico, planta 2"
+    },
+    "venueSource": "https://globalgamejam.org/jam-sites/2027/ggj27-gamejam-alicante"
+  },
+  {
+    "id": "morethanahack2027barcelona",
+    "name": "More Than a Hack · Final de Talent Arena",
+    "type": "Hackathons",
+    "city": "Barcelona",
+    "coords": [
+      2.15899,
+      41.38879
+    ],
+    "url": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+    "organizer": "Mobile World Capital Barcelona · Barça Innovation Hub · Metrica Sports",
+    "start": "2027-03-02",
+    "end": "2027-03-02",
+    "place": {
+      "venue": "Talent Arena"
+    },
+    "registration": {
+      "status": "closed",
+      "source": "https://landing.mobileworldcapital.com/more-than-a-hack-2027",
+      "opensLabel": "1 de octubre",
+      "closesLabel": "10 de noviembre"
+    }
+  }
+]

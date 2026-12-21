@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="HackAsturIAs" shape-rendering="crispEdges">
+  <rect width="32" height="32" fill="#0f2a44"/>
+  <g fill="#ece7d9">
+    <rect x="12" y="3" width="8" height="26"/>
+    <rect x="3" y="12" width="26" height="8"/>
+  </g>
+  <g fill="#4f9fd0">
+    <rect x="13" y="4" width="6" height="24"/>
+    <rect x="4" y="13" width="24" height="6"/>
+  </g>
+  <g fill="#f0b400">
+    <rect x="16" y="4" width="3" height="12"/>
+    <rect x="16" y="13" width="12" height="3"/>
+  </g>
+</svg>

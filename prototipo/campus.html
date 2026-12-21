@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.png" sizes="96x96"><link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Mapa de eventos tecnológicos en España · OSIX Action</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px 'Plus Jakarta Sans',Arial,sans-serif}
+header,nav,.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{padding:15px 3%;border-bottom:1px solid #ccc}
+strong{font:bold 30px Arial;letter-spacing:-2px}
+small,output{font:11px monospace;text-transform:uppercase;letter-spacing:1px}
+a{color:inherit}
+nav{margin-left:auto}
+button,select,input{font:inherit;background:white;color:black;border:1px solid #bbb;border-radius:4px;padding:10px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:black;color:white}
+main{display:grid;grid-template-columns:320px 1fr;height:calc(100dvh - 71px)}
+aside{padding:24px;overflow:auto}
+h1{font-size:32px;letter-spacing:-1.6px;margin:6px 0 16px}
+input{width:100%;margin-bottom:20px;cursor:text}
+#list button{width:100%;text-align:left;display:flex;align-items:center;gap:10px;border:none;border-top:1px solid #ddd;border-radius:0;padding:13px 0}
+.icon{width:48px;height:48px;flex:none}
+#list button:hover svg,#list button[aria-pressed=true] svg{filter:invert(1)}
+#list small{display:block;margin-top:6px}
+#info{border-left:3px solid;padding-left:12px;line-height:1.55;margin:22px 0}
+section{position:relative;overflow:hidden;background-color:#fafafa;background-image:radial-gradient(#bbb .8px,transparent 1px);background-size:16px 16px}
+#map,#local{position:absolute;inset:0}
+#local{pointer-events:none}
+.pin{background:transparent!important;color:black!important;border:none;padding:0;display:grid;justify-items:center;pointer-events:auto}
+#local .pin{position:absolute;transform:translate(-50%,-50%)}
+.pin svg{filter:drop-shadow(0 0 2px white) drop-shadow(0 0 2px white);transition:transform 180ms ease-out}
+.pin:hover svg,.pin:focus svg,.pin[aria-pressed=true] svg{transform:translateY(-5px) scale(1.16)}
+.pin b{font: bold 11px monospace;background:black;color:white;padding:3px 5px}
+output,#credit{position:absolute;left:12px;background:white;padding:7px;max-width:85%}
+output{top:12px;border:1px solid}
+#credit{bottom:4px;font-size:11px}
+@media(max-width:800px){main{display:flex;flex-direction:column;height:auto}section{order:-1;height:60dvh}nav{width:100%}header{padding:8px}nav>*{font-size:12px;padding:8px}.pin svg{width:35px;height:35px}.pin b{font-size:9px}aside{padding:16px}}
+@media(prefers-reduced-motion:reduce){.pin svg{transition:none}}
+
+.dark{background:#282828}
+.dark output,.dark #credit,.dark .maplibregl-ctrl-scale{background:#111;color:white;border-color:#aaa}
+.dark #credit a{color:white}
+.dark .maplibregl-ctrl-scale{margin-bottom:34px}
+.pin svg{width:42px;height:42px;background:#fff;border:2px solid #111;border-radius:50%;padding:4px;filter:none;box-shadow:0 0 0 2px white,0 3px 8px #0009}
+.pin b{margin-top:5px;font:700 13px Arial;padding:4px 8px;border-radius:3px;white-space:nowrap}
+.pin[aria-pressed=true]{z-index:3}
+.pin[aria-pressed=true] b{color:#000;background:white}
+.pin[hidden]{display:none}
+.pin.compact b{visibility:hidden}
+.pin.compact svg{width:28px;height:28px;margin:7px}
+.pin:hover{z-index:4}
+.pin:hover b,.pin:focus b{visibility:visible}
+#list button{padding-left:6px}
+@media(max-width:800px){.pin svg{width:34px;height:34px}.pin b{font-size:12px;padding:3px 5px}#credit{max-width:100%;left:0;font-size:10px}output{font-size:10px}.dark .maplibregl-ctrl-scale{margin-bottom:44px}}
+</style><link rel="stylesheet" href="evento.css">
+<link rel="stylesheet" href="directorio.css">
+<link rel="stylesheet" href="espana.css"><link rel="stylesheet" href="ajustes.css"><link rel="stylesheet" href="action.css"><header>
+<a class="brand" href="campus.html" aria-label="OSIX Action · Inicio"><img src="osix.png" alt="OSIX"><span>Action</span></a>
+<nav aria-label="Directorio">
+<button data-tab="events">Eventos</button><button data-tab="news">Novedades</button><button data-tab="saved">Guardados <span id="nSaved">0</span></button>
+</nav>
+<div class="tools"><button id="mail">Newsletter</button></div>
+</header>
+<main>
+<div id="searchbar">
+<div class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" placeholder="Busca un evento, tema o lugar" aria-label="Buscar en el mapa"><button id="collapse" type="button" aria-expanded="true" aria-controls="list" aria-label="Plegar resultados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="filter-row"><div id="filters" role="group" aria-label="Tipo de evento"></div><button id="reset" type="button" hidden>Limpiar</button></div>
+</div>
+<aside id="directory">
+<div class="summary"><span id="count" role="status"></span></div>
+<div id="list"></div>
+</aside>
+<aside id="ticket" hidden aria-labelledby="title"></aside>
+<div id="regions" aria-label="Controles del mapa">
+<button id="fit" title="Centrar España" aria-label="Centrar España"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
+<div><button id="plus" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
+<button id="minus" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button></div></div>
+<div role="status" id="confirmation"></div>
+<section><div id="map"></div><div id="local"></div><output>Cargando mapa…</output>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://citius.gal/es/citius/contact/">CiTIUS</a></div>
+</section></main>
+<dialog id="newsletter" aria-labelledby="letterTitle">
+<form method="dialog"><button class="dismiss" aria-label="Cerrar">×</button></form>
+<small>OSIX ACTION / NEWSLETTER</small><h2 id="letterTitle">Eventos cerca de ti</h2>
+<p>Calculamos la distancia aproximada desde tu zona postal. Las preferencias se guardan en este navegador. El envío de correos aún no está activo.</p>
+<label>Código postal<input id="near" inputmode="numeric" autocomplete="postal-code" maxlength="5" pattern="[0-9]{5}" required placeholder="15701" aria-describedby="postalHint"></label>
+<small id="postalHint" role="status"></small>
+<label>Radio<select id="radius"><option value="5">5 km</option><option value="10">10 km</option><option value="25" selected>25 km</option><option value="75">75 km</option><option value="150">150 km</option></select></label>
+<div id="digest" aria-live="polite"></div><button id="prefs">Guardar preferencias</button><p id="feedback" role="status"></p>
+</dialog>
+<script src="agenda.js"></script>
+<script src="geografia.js"></script>
+<script src="vigo.js"></script>
+<script src="paletas.js"></script><script src="marcas.js"></script><script src="identidad.js"></script><script src="campus.js"></script>
+<script src="newsletter.js"></script><script async src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js" onload="start()" onerror="offline()"></script>
+</html>

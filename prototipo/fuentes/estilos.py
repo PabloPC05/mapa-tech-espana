@@ -1,0 +1,167 @@
+"""Descubrimiento de paletas en sitios de eventos, sin navegador ni JS remoto."""
+from concurrent.futures import ThreadPoolExecutor
+from collections import Counter, defaultdict
+from datetime import date
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+import colorsys, hashlib, ipaddress, json, re, socket, subprocess, threading, time, unicodedata
+
+ROOT = Path(__file__).resolve().parent.parent
+AGENT = 'OSIXAgendaPreview'
+locks = defaultdict(threading.Lock)
+policies = {}
+last = defaultdict(float)
+cache = {}
+
+def host(url):
+    u = urlsplit(url)
+    domain = u.hostname or ''
+    if u.scheme != 'https' or u.netloc.lower() != domain or not re.fullmatch(r'[a-z0-9.-]+',domain):
+        raise ValueError('URL descartada')
+    return domain
+
+def request(url,binary=False):
+    domain = host(url)
+    ip = socket.gethostbyname(domain)
+    if not ipaddress.ip_address(ip).is_global:
+        raise ValueError('Destino no público')
+    time.sleep(max(0,last[domain]+0.65-time.monotonic()))
+    last[domain]=time.monotonic()
+    raw = subprocess.check_output(['curl','-q','-gs','--proto','=https','--max-time','9',
+        '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT,
+        '-w','\n%{http_code}\n%{redirect_url}','--',url],timeout=12)
+    text,status,redirect=raw.rsplit(b'\n',2)
+    if not binary:text=text.decode('utf-8','replace')
+    redirect=redirect.decode('utf-8','replace')
+    return text,int(status),redirect
+
+def fetch(url,binary=False):
+    for _ in range(5):
+        domain=host(url)
+        with locks[domain]:
+            if domain not in policies:
+                robots=RobotFileParser()
+                text,code,_=request('https://'+domain+'/robots.txt')
+                if code not in (200,404,410):raise ValueError('robots sin confirmar')
+                robots.parse(text.splitlines() if code==200 else [])
+                policies[domain]=robots
+            rules=policies[domain]
+            if not rules.can_fetch(AGENT,url):raise ValueError('robots')
+            if (url,binary) in cache:return cache[url,binary]
+            pause=rules.crawl_delay(AGENT) or 0
+            if pause>10:raise ValueError('espera larga')
+            time.sleep(max(0,last[domain]+pause-time.monotonic()))
+            text,code,redirect=request(url,binary)
+            if code==200:
+                cache[url,binary]=(text,url)
+                return text,url
+            if not (300<=code<400 and redirect):raise ValueError('HTTP '+str(code))
+            url=redirect
+    raise ValueError('Redirecciones')
+
+class Page(HTMLParser):
+    def __init__(self,text):
+        super().__init__()
+        self.link=self.refresh=''
+        self.theme=[]
+        self.styles=[]
+        self.css=[]
+        self.tag=''
+        self.words=[]
+        self.feed(text)
+    def handle_starttag(self,tag,attrs):
+        self.tag=tag
+        a={k:v or '' for k,v in attrs}
+        if tag=='a':self.anchor=a.get('href','')
+        if tag=='iframe' and 'event' in a.get('title','').lower():
+            self.link=a.get('src','')
+        if tag=='meta':
+            if a.get('name') in ('theme-color','msapplication-TileColor'):
+                self.theme.append(a.get('content',''))
+            if a.get('property')=='og:title':self.words.append(a.get('content',''))
+            if a.get('http-equiv','').lower()=='refresh':
+                self.refresh=re.split('url=',a.get('content',''),flags=re.I)[-1].strip(" '\"")
+        if tag=='link' and 'stylesheet' in a.get('rel',''):
+            self.styles.append(a.get('href',''))
+        if a.get('style'):self.css.append(a['style'])
+    def handle_endtag(self,tag):
+        self.tag=''
+    def handle_data(self,data):
+        if self.tag=='a' and data.strip()=='Visit' and not self.link:
+            self.link=self.anchor
+        if self.tag=='style':self.css.append(data)
+        elif self.tag not in ('script','noscript'):self.words.append(data)
+
+def colors(text):
+    for match in re.finditer(r'#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])',text.lower()):
+        raw=match.group(1)
+        if len(raw)==3:raw=''.join(v*2 for v in raw)
+        rgb=[int(raw[i:i+2],16)/255 for i in (0,2,4)]
+        h,s,v=colorsys.rgb_to_hsv(*rgb)
+        if s>.38 and v>.38:yield '#'+raw
+
+def norm(s):
+    return ''.join(c for c in unicodedata.normalize('NFKD',s.lower()) if c.isalnum())
+
+def theme(event):
+    ref=event['url']
+    try:
+        if 'eventbrite.' in host(ref):return None
+        target=Page(fetch(ref)[0]).link if host(ref)=='dev.events' else ref
+        page,url=fetch(target)
+        parsed=Page(page)
+        if parsed.refresh:
+            nxt=urljoin(url,parsed.refresh)
+            if host(nxt)==host(url):
+                page,url=fetch(nxt)
+                parsed=Page(page)
+        words=norm(' '.join(parsed.words))
+        tokens=[norm(w) for w in re.findall(r'\w+',event['name']) if len(w)>=4 and not w.isdigit() and w.lower() not in ('europe','conference','summit','global','barcelona','madrid','spain','international')]
+        if not any(t in words for t in tokens or [norm(event['name'].split()[0])]):
+            raise ValueError('Identidad sin confirmar')
+        text=' '.join(parsed.css)
+        used=[]
+        for href in parsed.styles[:6]:
+            path=urljoin(url,href)
+            if len(used)>=2:break
+            if urlsplit(path).netloc!=urlsplit(url).netloc or re.search('bootstrap|fontawesome|normalize|icons',path,re.I):continue
+            try:
+                css,final=fetch(path)
+                text+=' '+css
+                used.append(final)
+            except Exception:continue
+        weights=Counter(colors(text))
+        for color in colors(' '.join(parsed.theme)):weights[color]+=200
+        for color in colors(' '.join(re.findall(r'--[\w-]*(?:primary|brand|accent|main)[\w-]*\s*:[^;}]{1,60}',text,re.I))):weights[color]+=40
+        # Colores de enlaces genéricos y valores por defecto de frameworks.
+        for default in ('#007bff','#0000ff','#0d6efd','#3788d8'):
+            weights.pop(default,None)
+        if not weights:raise ValueError('Sin color identificable')
+        layout=['orbit','grid','waves'][hashlib.sha256(event['id'].encode()).digest()[0]%3]
+        return dict(accent=weights.most_common(1)[0][0],layout=layout,source=url,styles=used,checked=str(date.today()))
+    except Exception as exc:
+        print('Neutro:',event['name'],type(exc).__name__,str(exc)[:55] if isinstance(exc,ValueError) else '',flush=True)
+        return None
+
+def update():
+    events=json.loads((ROOT/'agenda.js').read_text().split('=',1)[1].strip().rstrip(';'))['events']
+    output=ROOT/'paletas.js'
+    old=json.loads(output.read_text().split('=',1)[1].strip().rstrip(';')) if output.exists() else {}
+    result={}
+    pending=[]
+    for event in events:
+        item=old.get(event['id'])
+        if item and item.get('accent') not in ('#007bff','#0000ff','#0d6efd','#3788d8') and (date.today()-date.fromisoformat(item['checked'])).days<7:
+            result[event['id']]=item
+        else:pending.append(event)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for event,item in zip(pending,pool.map(theme,pending)):
+            if item:result[event['id']]=item
+    tmp=output.with_suffix('.tmp')
+    tmp.write_text('const palettes='+json.dumps(result,indent=2,ensure_ascii=False)+';\n')
+    tmp.replace(output)
+    print(len(result),'paletas de',len(events),'eventos')
+
+if __name__=='__main__':update()

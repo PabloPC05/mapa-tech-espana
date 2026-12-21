@@ -7,3 +7,13 @@ dist/
 !.env.example
 .DS_Store
 *.log
+datos/
+__pycache__/
+*.pyc
+*.tmp
+prototipo/fuentes/informe.json
+prototipo/*.mp4
+prototipo/*.png
+!prototipo/asturias.png
+!prototipo/osix.png
+!prototipo/favicon.png

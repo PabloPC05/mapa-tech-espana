@@ -1,0 +1,69 @@
+#searchbar{width:326px;display:grid;grid-template-columns:100%;gap:8px;z-index:6}
+#filters{overflow:visible;justify-content:space-between;padding:5px}
+#filters button{height:41px;width:47px;justify-content:center;position:relative;padding:0}
+#filters svg.icon{display:block;width:21px;height:21px}
+#filters button:after{content:attr(data-label);position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);background:#101010;color:white;border:1px solid #999;font-size:12px;padding:7px 10px;border-radius:8px;pointer-events:none;opacity:0;transition:opacity 160ms}
+#filters button:focus-visible:after{opacity:1}
+@media(hover:hover){#filters button:hover:after{opacity:1}}
+@media(min-width:801px){
+#directory,main:has(#islas:not([hidden])) #directory{top:144px;max-height:calc(100% - 185px)}
+main:has(#filters[hidden]) #directory{top:85px;max-height:calc(100% - 126px)}
+.show-event #filters{display:none}
+#ticket,.show-event #ticket{top:85px;max-height:calc(100% - 122px);width:352px}
+.show-event #searchbar{width:352px}
+}
+#islas,#islas:hover,#islas:focus-visible{bottom:auto;background:none;border:0;padding:0;box-shadow:none;color:white;text-shadow:0 1px 4px #000;display:flex;flex-direction:column;align-items:center;gap:3px}
+#islas span{font-size:12px;gap:6px;order:2;background:#111;border-radius:6px;padding:4px 8px}
+#islas svg{fill:#424242;stroke:#bbb;stroke-width:1.6;filter:drop-shadow(0 1px 2px #0006)}
+#islas:hover svg,#islas:focus-visible svg{fill:#777;stroke:#fff}
+#islas small{display:none}
+#list button{grid-template-columns:64px minmax(0,1fr) 13px;padding:13px 12px;gap:11px}
+#list .thumb{width:64px;height:51px;border-radius:8px}
+.logo-box{background:white;border-radius:9px;display:grid;place-items:center}
+#list .thumb.logo-box{border:1px solid #eee}
+.logo-box.inverse{background:#15202e}
+.brand-art{display:block;max-width:100%;width:100%;height:100%;object-fit:contain}
+#list .logo-box .brand-art{width:58px;height:43px}
+#poster .logo-box{width:fit-content;max-width:94%;margin-top:16px;padding:9px 13px}
+#poster .logo-box img{height:52px;width:auto;max-width:222px;object-fit:contain}
+#ticket.conference #poster{padding-bottom:22px}
+#ticket.conference #poster h2{margin-top:16px;line-height:1.15;font-size:24px}
+#ticket.conference.standard #poster{background:#101010;color:white}
+.standard #poster small{color:#ddd}
+.osix-mark{display:block;width:88px;margin-top:24px;filter:invert(1)}
+#ticket.udc{--paper:#fff9eb;--ink:#071747;--accent:#ff9761}
+#ticket.udc #poster{background:radial-gradient(#2944771c .8px,transparent 1px) 0 0/7px 7px,#f9edcf;color:#061648;min-height:0;padding:20px 20px 0}
+#ticket.udc #poster small{color:#153753;font-weight:700}
+#ticket.udc #title img{width:100%;height:auto;max-height:54px}
+.udc-sea{position:relative;margin:0 -20px;line-height:1}
+.udc-sea svg{width:100%;display:block}
+.udc-sea b,.udc-sea span{position:absolute;left:22px}
+.udc-sea b{font:italic 800 28px Georgia;top:20%}
+.udc-sea span{top:58%;font:11px monospace;letter-spacing:1.5px}
+#ticket.udc #stub time strong{font-size:22px}
+#ticket.udc #stub h3{line-height:1.25}
+#ticket.udc #stub p a{font-weight:bold;white-space:nowrap}
+#ticket.udc #stub{border-top:4px solid #ff895c}
+#ticket .osix-mark{height:auto}
+#ticket #stub{overflow-wrap:anywhere}
+#ticket #actions .primary:hover{color:white;background:#101010}
+#ticket #notice{letter-spacing:.5px}
+#ticket:not(.ticket-return){scrollbar-width:thin}
+#ticket-return{pointer-events:none}
+@media(max-width:800px){
+#searchbar{width:auto;right:10px}
+#filters button{width:15%;height:38px}
+#islas span{font-size:10px;padding:3px 5px}
+#list button{padding:9px 12px}
+#ticket,.show-event #ticket{max-height:calc(100% - 192px)}
+#ticket.udc #poster{padding-top:12px}
+#ticket.udc #title{width:75%;margin-top:10px}
+#ticket.udc .udc-sea svg{height:86px}
+#ticket.udc .udc-sea b{top:10%}
+#ticket.udc .udc-sea span{font-size:10px}
+}
+@media(max-height:550px){#ticket,.show-event #ticket{max-height:calc(100% - 100px)}}
+#filters button:first-child:after{left:0;transform:none}
+#filters button:last-child:after{left:auto;right:0;transform:none}
+@media(max-width:800px){.show-event #map .maplibregl-ctrl-top-right{top:52px}#ticket.udc .udc-sea span{top:52%}}
+@media(max-width:365px){#mail{font-size:11px;padding:3px}.tools select{max-width:85px}.brand img{width:77px}}

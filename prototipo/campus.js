@@ -1,0 +1,689 @@
+const $ = s=>document.querySelector(s)
+const MAX_MAP_ZOOM=15
+const dates=new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+const center=[-3.4,39.8]
+const mobile=()=>innerWidth<=800
+const motionAllowed=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches
+const duration=motionAllowed()?320:0
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+function escapeText(value){
+  const node=document.createElement('span')
+  node.textContent=value
+  return node.innerHTML
+}
+const ticket=$('#ticket')
+const params=new URLSearchParams(location.search)
+const localCredit=$('#credit').innerHTML
+const saved=new Set()
+let agenda=[],tab='events',kind='',active,venue,vigo=false,origin,previousView,visible=[]
+let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
+function install(data){
+  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
+  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.status)&&(!a.end||a.end>=today))
+  agenda=rows.map(a=>{
+    const location=a.place||brands[a.id]
+    const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
+    const coords=location?.point||a.coords
+    const site=[a.city||a.region||'Sede por anunciar','','',...(coords||[])]
+    const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
+    try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
+    return {...a,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
+  }).sort((a,b)=>Number(b.type==='Hackathons')-Number(a.type==='Hackathons')||(a.start||'9999').localeCompare(b.start||'9999'))
+  stamp=data.updatedAt||data.asOf
+}
+install(feed)
+const initial=agenda.find(a=>a.id===(params.get('evento')||location.hash.slice(1)))
+async function updateFeed(){
+  if(loading||document.hidden||showing||location.protocol==='file:')return
+  loading=true
+  try{
+    const response=await fetch('agenda.js',{cache:'no-store'})
+    if(!response.ok)return
+    const data=JSON.parse((await response.text()).replace(/^\s*const feed\s*=\s*/,'').replace(/;\s*$/,''))
+    if(!showing&&stamp!==(data.updatedAt||data.asOf)){
+      install(data)
+      render()
+    }
+  }catch(error){console.warn('Se mantiene la última agenda disponible',error)}
+  finally{loading=false}
+}
+setInterval(updateFeed,60000)
+document.addEventListener('visibilitychange',updateFeed)
+const glyphs={
+  Todos:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  Hackathons:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/>',
+  Conferencias:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10M6 9h12m-12 4h6"/>',
+  Charlas:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>',
+  Talleres:'<path d="m3 7 9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/>',
+  Meetups:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m1 3q5 1 5 6"/>',
+  Eventos:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/>',
+  Novedades:'<path d="M4 5h16v16H4zM8 9h8M8 13h8M8 17h4"/>',
+  Guardados:'<path d="M5 3h14v18l-7-5-7 5z"/>',
+
+  Compartir:'<path d="M12 15V2m-5 5 5-5 5 5M5 11H3v10h18V11h-2"/>'
+}
+function symbol(type){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+glyphs[type]+'</svg>'}
+function status(message){$('output').textContent=message}
+function coordinates(){
+  const p=map.getCenter()
+  const [x,y]=GeoES.unproject([p.lng,p.lat])
+  status(y.toFixed(4)+'° N  ·  '+Math.abs(x).toFixed(4)+'° '+(x<0?'O':'E'))
+}
+function inset(){
+  const box=$('section')
+  const h=box.clientHeight,w=box.clientWidth
+  if(mobile())return {top:Math.min(126,h*.32),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
+  return {top:55,left:collapsed?72:Math.min(390,w*.44),right:70,bottom:64}
+}
+function toggleSaved(a){
+  if(saved.has(a.id))saved.delete(a.id)
+  else saved.add(a.id)
+  $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
+  try{localStorage.setItem(a.key,saved.has(a.id)?'yes':'no')}
+  catch{return 'Guardado solo durante esta sesión'}
+  return saved.has(a.id)?'Guardado en este navegador':'Eliminado de guardados'
+}
+function render(){
+  const query=normalize($('#query').value.trim())
+  $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
+  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab))
+  document.querySelectorAll('[data-kind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.kind===kind))
+  visible=agenda.filter(a=>
+    (tab!=='saved'||saved.has(a.id))&&(!kind||a.type===kind)&&
+    normalize([a.name,a.type,a.city,a.date,a.location?.venue,a.location?.address,a.organizer,...(a.sponsors||[]),...(a.collaborators||[])].join(' ')).includes(query))
+  if(tab==='news')visible.sort((a,b)=>(b.news?.at||'').localeCompare(a.news?.at||''))
+  $('#reset').hidden=!(query||kind)
+  updateList()
+  declutter()
+}
+let previousRows=''
+function updateList(){
+  if(showing)return
+  const area=map?.getBounds()
+  const rows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
+  const list=$('#list')
+  const key=JSON.stringify([stamp,tab,rows.map(a=>[a.id,saved.has(a.id)])])
+  $('#count').textContent=rows.length+(rows.length===1?' evento':' eventos')+(kind?' · '+kind:' en vista')
+  if(key===previousRows)return
+  previousRows=key
+  list.replaceChildren()
+  list.classList.toggle('empty',!rows.length)
+  if(!rows.length){
+    list.textContent=tab==='saved'&&$('#nSaved').textContent==='0'?'Pulsa el marcador de una tarjeta para guardar un evento.':visible.length?'No hay eventos en esta zona.':'No se han encontrado eventos.'
+    if(visible.length){
+      const reset=document.createElement('button')
+      reset.textContent='Ver toda España ↗'
+      reset.onclick=national
+      list.append(reset)
+    }
+  }
+  for(const a of rows){
+    const row=document.createElement('article')
+    const btn=document.createElement('button')
+    btn.dataset.site=a.id
+    btn.className='result'
+    const thumb=a.id==='hackvigo'?'<span class="thumb hackvigo"></span>':'<span class="thumb">'+symbol(a.type)+'</span>'
+    btn.innerHTML=thumb+'<span class="result-copy"><em>'+escapeText(a.type)+' · '+escapeText(a.city)+'</em><b>'+escapeText(a.name)+'</b><small>'+escapeText(a.date)+'</small></span>'
+    if(tab==='news'&&a.news){
+      const when=new Date(a.news.at).toLocaleDateString('es-ES',{day:'numeric',month:'short'})
+      btn.querySelector('em').textContent=when+' · '+a.news.labels.join(' · ')
+      btn.querySelector('small').textContent=a.city+' · '+a.date
+    }
+    decorateThumb(btn.querySelector('.thumb'),a)
+    btn.onclick=e=>openEvent(e,a)
+    const save=document.createElement('button')
+    save.className='bookmark'
+    save.innerHTML=symbol('Guardados')
+    const sync=()=>{
+      const label=saved.has(a.id)?'Quitar de guardados':'Guardar'
+      save.setAttribute('aria-label',label+' · '+a.name)
+      save.setAttribute('aria-pressed',saved.has(a.id))
+    }
+    sync()
+    save.onclick=()=>{
+      const message=toggleSaved(a)
+      $('#confirmation').textContent=message
+      clearTimeout(saveTimer)
+      saveTimer=setTimeout(()=>$('#confirmation').textContent='',1700)
+      sync()
+      if(tab==='saved')render()
+    }
+    row.append(btn,save)
+    list.append(row)
+  }
+}
+let saveTimer
+function declutter(){
+  if(!map)return
+  // MapLibre ya desplaza los marcadores durante el gesto. Solo reconciliar los grupos que cambian.
+  const reuse=new Map(markers.map(m=>[m.getElement().dataset.group,m]))
+  const next=[]
+  const canvas=map.getCanvas()
+  const width=canvas.clientWidth,height=canvas.clientHeight
+  const area=map.getBounds()
+  const groups=[]
+  const pixels=mobile()?57:76
+  for(const a of showing?[active]:visible){
+    if(!a.xy)continue
+    const p=map.project(a.xy)
+    // Conservar un margen fuera de la vista, evitando marcadores DOM a kilómetros de la cámara.
+    if(p.x < -160 || p.y < -160 || p.x > width+160 || p.y > height+160)continue
+    const inside=area.contains(a.xy)
+    let group=groups.find(g=>g.inside===inside&&g.point.dist(p)<pixels)
+    if(!group){
+      group={point:p,items:[],inside}
+      groups.push(group)
+    }
+    group.items.push(a)
+    const n=group.items.length
+    group.point.x+=(p.x-group.point.x)/n
+    group.point.y+=(p.y-group.point.y)/n
+  }
+  for(const {point,items} of groups){
+    const a=items[0],multi=items.length>1,same=items.every(b=>b.city===a.city)
+    const key=JSON.stringify([stamp,showing,items.map(item=>item.id)])
+    if(reuse.has(key)){
+      next.push(reuse.get(key))
+      reuse.delete(key)
+      continue
+    }
+    const btn=document.createElement('button')
+    btn.dataset.group=key
+    const label=multi&&!same?'':showing&&a.id==='hackudc2027acoruna'?'FIC · Elviña':a.city
+    btn.className='pin agenda-pin'+(multi?' grouped':'')
+    const mark=multi?'<span class="cluster">'+items.length+'</span>':symbol(a.type)
+    btn.innerHTML=mark+(label?'<b>'+escapeText(label)+'</b>':'')
+    btn.setAttribute('aria-label',multi?items.length+' eventos '+label:a.name)
+    btn.onclick=e=>{
+      if(!multi)return openEvent(e,a)
+      unfold()
+      if(items.every(b=>b.xy[0]===a.xy[0]&&b.xy[1]===a.xy[1])){
+        frame(items,12)
+        $('#list').scrollTop=0
+      }else frame(items,Math.min(map.getZoom()+3,MAX_MAP_ZOOM))
+    }
+    next.push(new maplibregl.Marker({element:btn,subpixelPositioning:true}).setLngLat(map.unproject(point)).addTo(map))
+  }
+  reuse.forEach(m=>m.remove())
+  markers=next
+}
+function frame(items,maxZoom=16){
+  const points=items.filter(a=>a.xy)
+  if(!map||!points.length)return
+  const bounds=new maplibregl.LngLatBounds()
+  points.forEach(a=>bounds.extend(a.xy))
+  map.fitBounds(bounds,{padding:inset(),maxZoom:Math.min(maxZoom ?? MAX_MAP_ZOOM,MAX_MAP_ZOOM),duration})
+}
+function national(){
+  if(!map)return
+  map.fitBounds(GeoES.bounds,{padding:inset(),duration})
+}
+function unfold(){
+  collapsed=false
+  $('#list').hidden=false
+  $('#collapse').setAttribute('aria-expanded','true')
+  $('#collapse').setAttribute('aria-label','Plegar resultados')
+}
+$('#collapse').onclick=()=>{
+  if(collapsed)return unfold()
+  collapsed=true
+  $('#list').hidden=true
+
+  $('#collapse').setAttribute('aria-expanded','false')
+  $('#collapse').setAttribute('aria-label','Mostrar resultados')
+}
+function refresh(){
+  map?.stop()
+  unfold()
+  render()
+  $('#list').scrollTop=0
+}
+function clearFilters(){
+  kind=''
+  $('#query').value=''
+  refresh()
+}
+for(const button of document.querySelectorAll('[data-tab]')){
+  button.insertAdjacentHTML('afterbegin',symbol(button.textContent.trim().split(' ')[0]))
+  button.onclick=()=>{
+    if(showing)closeEvent(false)
+    tab=button.dataset.tab
+    clearFilters()
+  }
+}
+for(const type of ['','Hackathons','Charlas','Talleres','Conferencias','Meetups']){
+  const button=document.createElement('button')
+  button.dataset.kind=type
+  button.innerHTML=symbol(type||'Todos')
+  button.setAttribute('aria-label',type||'Todos')
+  button.dataset.label=type||'Todos'
+  button.onclick=()=>{if(showing)closeEvent(false);kind=type;refresh()}
+  $('#filters').append(button)
+}
+$('#reset').onclick=clearFilters
+$('#fit').onclick=()=>{if(showing)closeEvent(false);render();national()}
+$('#plus').onclick=()=>map?.zoomIn({duration})
+$('#minus').onclick=()=>map?.zoomOut({duration})
+$('#query').oninput=()=>{if(showing)closeEvent(false);refresh()}
+window.addEventListener('resize',()=>{if(map)declutter()})
+function offline(){
+  ++version
+  clearTimeout(timer)
+  $('#credit').innerHTML=localCredit
+  markers.forEach(m=>m.remove())
+  markers=[]
+  map?.remove()
+  map=null
+  $('section').classList.remove('dark')
+  status('Mapa no disponible · Consulta la lista')
+
+  render()
+}
+function night(base){
+  const layers=[{id:'ground',type:'background',paint:{'background-color':'#282828'}}]
+  function add(id,src,type,paint,extra={}){
+    layers.push({id,source:'openmaptiles','source-layer':src,type,paint,...extra})
+  }
+  const scale=(a,b,c)=>['interpolate',['exponential',1.55],['zoom'],12,a,16,b,19,c]
+  const classes=(...values)=>['in',['get','class'],['literal',values]]
+  add('parks','landcover','fill',{'fill-color':'#1c1c1c'})
+  add('green','park','fill',{'fill-color':'#191919'})
+  add('water','water','fill',{'fill-color':'#050505'})
+  add('river','waterway','line',{'line-color':'#050505','line-width':scale(1,4,26)})
+  add('blocks','building','fill',{'fill-color':'#484848','fill-outline-color':'#585858'},{minzoom:14})
+  const roads=[
+    ['paths',['path','track'],15,'#737373',.1,1.4,6],
+    ['access',['service','pedestrian'],14,'#939393',.25,3,14],
+    ['local',['minor','residential','living_street'],12,'#ccc',.6,6,30],
+    ['avenue',['tertiary','secondary'],10,'#eee',1,9,46],
+    ['artery',['primary','motorway','trunk'],7,'#fff',1.7,13,60]
+  ]
+  for(const border of [true,false]){
+    for(const [id,types,minzoom,color,a,b,c] of roads){
+      if(border&&id==='paths')continue
+      const extra=border?2:0
+      add(id+(border?'-edge':''),'transportation','line',{
+        'line-color':border?'#121212':color,
+        'line-width':scale(a+extra*.25,b+extra,c+extra*2)
+      },{filter:classes(...types),minzoom,layout:{'line-cap':'round','line-join':'round'}})
+    }
+  }
+  for(const [id,types,minzoom] of roads.slice(1).reverse()){
+    add(id+'-label','transportation_name','symbol',{
+      'text-color':'#fff','text-halo-color':'#101010','text-halo-width':2
+    },{minzoom:Math.max(12,minzoom+2),filter:classes(...types),
+      layout:{'symbol-placement':'line','symbol-spacing':450,'text-field':['get','name'],
+        'text-font':['Noto Sans Regular'],'text-size':scale(12,14,17),'text-padding':10}})
+  }
+  add('cities','place','symbol',{'text-color':'#eee','text-halo-color':'#171717','text-halo-width':2},{minzoom:7,filter:classes('city','town'),layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':13}})
+  return {version:8,glyphs:base.glyphs,sources:{openmaptiles:base.sources.openmaptiles},layers}
+}
+
+async function start(){
+  $('section').classList.add('dark')
+  status('Cargando mapa…')
+  try{
+    const design=night({glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',sources:{openmaptiles:{type:'vector',url:'https://tiles.openfreemap.org/planet'}}})
+    const country=await (await fetch('espana.geojson')).json()
+    await GeoES.style(design,country)
+    const instance=new maplibregl.Map({container:'map',style:design,pixelRatio:Math.min(devicePixelRatio,1.5),center,zoom:5,renderWorldCopies:false,minZoom:3.1,maxZoom:MAX_MAP_ZOOM,dragRotate:false,touchPitch:false,maxPitch:0,
+      transformRequest:GeoES.transformRequest,
+      transformCameraUpdate:({center})=>({center:new maplibregl.LngLat(Math.max(-13,Math.min(4.6,center.lng)),Math.max(32,Math.min(44,center.lat)))}),attributionControl:false})
+    map=instance
+    instance.touchZoomRotate.disableRotation()
+    instance.scrollZoom.setZoomRate(1/165)
+    const plus=$('#plus'),minus=$('#minus')
+    let lastSync=0,frameId=0
+    function syncCamera(){
+      frameId=0
+      if(map!==instance)return
+      lastSync=performance.now()
+      declutter()
+      updateList()
+      coordinates()
+      const z=instance.getZoom()
+      const maximum=z>=instance.getMaxZoom(),minimum=z<=instance.getMinZoom()
+      if(plus.disabled!==maximum)plus.disabled=maximum
+      if(minus.disabled!==minimum)minus.disabled=minimum
+    }
+    // Agrupar las ráfagas del trackpad. El último fotograma siempre refleja la cámara final.
+    function scheduleSync(){
+      if(!frameId)frameId=requestAnimationFrame(syncCamera)
+    }
+    instance.on('move',()=>{
+      if(performance.now()-lastSync>=160)scheduleSync()
+    })
+    instance.on('moveend',scheduleSync)
+    instance.on('remove',()=>cancelAnimationFrame(frameId))
+    $('#credit').innerHTML='<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://dev.events/EU/ES">dev.events</a> · <a href="https://www.geonames.org/">GeoNames</a>'
+    if(showing)focusVenue();else national()
+    render()
+    map.once('load',coordinates)
+  }catch(error){console.warn(error);offline()}
+}
+render()
+function externalLink(url,label){
+  try{
+    const target=new URL(url)
+    if(target.protocol!=='https:')return null
+    const link=document.createElement('a')
+    link.href=target.href
+    link.target='_blank'
+    link.rel='noopener'
+    link.textContent=label
+    return link
+  }catch{return null}
+}
+function registrationSection(event){
+  const registration=event.registration||{}
+  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
+  const expired=registration.closes&&registration.closes<today
+  const status=expired?'closed':registration.opens>today?'upcoming':registration.status
+  const labels={upcoming:'Próxima apertura',soldout:'Plazas agotadas',open:'Inscripción abierta',closed:'Inscripciones cerradas',preregistration:'Preinscripción',interest:'Lista de interés'}
+  const day=value=>value?dates.format(new Date(value)):''
+  const block=document.createElement('div')
+  block.className='registration'
+  const heading=document.createElement('h3')
+  heading.textContent='Inscripciones'
+  block.append(heading)
+  const details=document.createElement('dl')
+  for(const [label,text] of [
+    ['Estado',labels[status]],['Apertura',day(registration.opens)||registration.opensLabel||'Sin confirmar'],
+    ['Cierre',day(registration.closes)||registration.closesLabel||'Sin confirmar']
+  ]){
+    if(!text)continue
+    const term=document.createElement('dt'),value=document.createElement('dd')
+    term.textContent=label
+    value.textContent=text
+    details.append(term,value)
+  }
+  block.append(details)
+  const link=externalLink(status==='closed'?registration.source:registration.url||registration.source,
+    status==='preregistration'?'Preinscribirme ↗':status==='interest'?'Lista de interés ↗':'Consultar inscripción ↗')
+  if(link)block.append(link)
+  return block
+}
+function appendPartners(parent,a){
+  if(a.sponsors?.length||a.collaborators?.length||a.infrastructureSponsors?.length){
+    const block=document.createElement('div')
+    block.className='sponsors'
+    for(const [label,items] of [['Patrocinadores',a.sponsors],['Infraestructura',a.infrastructureSponsors],['Colaboradores',a.collaborators]]){
+      if(!items?.length)continue
+      const group=document.createElement('div')
+      const head=document.createElement('small')
+      head.textContent=label
+      const logos=document.createElement('div')
+      logos.className='sponsor-logos'
+      for(const name of items){
+        const chip=document.createElement('span')
+        chip.className='sponsor-logo'
+        const caption=document.createElement('span')
+        caption.textContent=name
+        const url=externalLink(a.sponsorLogos?.[name],'')?.href
+        if(url){
+          const logo=document.createElement('img')
+          logo.alt=name
+          logo.loading='lazy'
+          logo.referrerPolicy='no-referrer'
+          logo.addEventListener('error',()=>{logo.remove();caption.hidden=false},{once:true})
+          chip.append(logo)
+          caption.hidden=true
+          logo.src=url
+        }
+        chip.append(caption)
+        logos.append(chip)
+      }
+      group.append(head,logos)
+      block.append(group)
+    }
+    if(a.sponsorSource?.startsWith('https://')){
+      const source=document.createElement('a')
+      source.href=a.sponsorSource
+      source.target='_blank'
+      source.rel='noopener'
+      source.textContent='Consultar fuente ↗'
+      block.append(source)
+    }
+    parent.append(block)
+  }
+}
+function setupTicket(a){
+  active=a
+  vigo=a.id==='hackvigo'
+  venue=a.site
+  if(vigo)hackVigoCard(ticket)
+  else{
+    ticket.className='conference'
+    ticket.innerHTML=`
+      <div id="poster">
+        <small>${a.type} / ${escapeText(a.city)}</small>
+        <button id="close" aria-label="Cerrar evento">×</button>
+        <h2 id="title">${escapeText(a.name)}</h2>
+      </div>
+      <div id="stub">
+        <time ${a.start?'datetime="'+a.start+'"':''}><span><strong>${escapeText(a.date)}</strong><small>${escapeText(a.city)} · España</small></span></time>
+        <hr>
+        <h3>Ubicación orientativa</h3>
+        <p>El mapa indica la ciudad. Consulta la sede y los horarios en la web del evento.</p>
+        <div id="actions"><a target="_blank" rel="noopener">Ver evento ↗</a><button id="save"></button></div>
+        <small id="notice" role="status">Fuente · ${escapeText(a.origin||new URL(a.url).hostname)}</small>
+      </div>`
+    $('#actions a').href=a.url
+  }
+  designTicket(ticket,a)
+  if(vigo){
+    $('#stub time strong').textContent=a.date
+    $('#stub time small').textContent=a.start?'Fecha confirmada':'Fecha por confirmar'
+    $('#stub time b').textContent=a.start?a.start.slice(-2):'VGO'
+    $('#stub time').removeAttribute('datetime')
+    if(a.start)$('#stub time').dateTime=a.start
+    $('#stub>small').textContent=a.location?.venue||'Vigo · Sede por anunciar'
+    $('#actions a').textContent='Ver evento ↗'
+    $('#actions a').href=a.url
+    $('#notice').textContent=''
+  }
+  if(a.startAt){
+    const timeLabel=document.createElement('small')
+    const clock=value=>{
+      if(!value)return ''
+      if(!/(Z|[+-]\d\d:\d\d)$/.test(value))return value.slice(11,16)
+      const zone=a.coords?.[1]<30?'Atlantic/Canary':'Europe/Madrid'
+      return new Date(value).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',timeZone:zone})
+    }
+    timeLabel.textContent=[clock(a.startAt),clock(a.endAt)].filter(Boolean).join(' – ')+' · Hora local'
+    $('#stub time span').append(timeLabel)
+  }
+  if(a.news&&tab==='news'){
+    const update=document.createElement('small')
+    update.textContent=a.news.labels.join(' · ')+' · Detectado el '+new Date(a.news.at).toLocaleDateString('es-ES')
+    $('#actions').before(update)
+  }
+  if(a.organizer){
+    const organizer=document.createElement('p')
+    organizer.textContent='Organiza · '+a.organizer
+    $('#actions').before(organizer)
+  }
+  $('#actions').before(registrationSection(a))
+  appendPartners($('#stub'),a)
+  if(a.previousEdition){
+    const archive=document.createElement('div')
+    archive.className='edition'
+    const heading=document.createElement('h3')
+    heading.textContent='Última edición documentada · '+dates.formatRange(new Date(a.previousStart),new Date(a.previousEnd))
+    const address=document.createElement('p')
+    address.textContent=a.previousEdition.place.venue+' · '+a.previousEdition.place.address
+    archive.append(heading,address,externalLink(a.previousEdition.place.geo,'Ver acceso A5 ↗'),externalLink(a.previousEdition.guide,'Guía de la edición ↗'))
+    appendPartners(archive,a.previousEdition)
+    $('#stub').append(archive)
+  }
+  $('#actions a').className='primary'
+  $('#actions').insertAdjacentHTML('beforeend','<button id="share">'+symbol('Compartir')+'Compartir</button>')
+  const note=$('#notice')
+  $('#share').onclick=async()=>{
+    const summary=[a.name,a.city,a.date].join(' · ')
+    const text=summary+' · '+a.url
+    try{
+      if(navigator.share){await navigator.share({title:a.name,text:summary,url:a.url});return}
+      await navigator.clipboard.writeText(text)
+      note.textContent='Copiado al portapapeles'
+    }catch(err){
+      if(err.name==='AbortError')return
+      const field=document.createElement('textarea')
+      field.readOnly=true
+      field.value=text
+      note.replaceChildren('Copia el texto para compartir',field)
+      field.select()
+    }
+  }
+  const save=$('#save')
+  function sync(){
+    save.innerHTML=symbol('Guardados')+(saved.has(a.id)?'Guardado':'Guardar')
+    save.setAttribute('aria-pressed',saved.has(a.id))
+    $('#nSaved').textContent=saved.size
+  }
+  sync()
+  save.onclick=()=>{
+    note.textContent=toggleSaved(a)
+    sync()
+  }
+  $('#close').onclick=()=>closeEvent()
+}
+function focusVenue(){
+  map?.resize()
+  if(!active.xy)return
+  map?.easeTo({center:active.xy,zoom:active.location?.point?14:11,offset:mobile()?[0,102-map.getContainer().clientHeight/2]:[196,0],duration})
+}
+// Capture the trigger before the map resizes and the directory disappears.
+let launchPoint, flight=[]
+function stopFlight(){
+  flight.forEach(a=>a.cancel())
+  flight=[]
+  $('.ticket-pulse')?.remove()
+  $('.ticket-return')?.remove()
+  $('.directory-fade')?.remove()
+}
+function fly(el,frames,ms,delay=0,easing='cubic-bezier(.2,.72,.24,1)'){
+  const a=el.animate(frames,{duration:ms,delay,easing,fill:'backwards'})
+  flight.push(a)
+  return a
+}
+function takeoff(button){
+  const r=(button?.querySelector('svg')||button)?.getBoundingClientRect()
+  if(r&&!r.width&&button) {const b=button.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}}
+  if(!r||!r.width||r.bottom<0||r.top>innerHeight)return null
+  return {x:r.left+r.width/2,y:r.top+r.height/2}
+}
+function fadeDirectory(){
+  if(!motionAllowed()||innerWidth<=800)return
+  const list=$('#directory')
+  const r=list.getBoundingClientRect()
+  const back=list.cloneNode(true)
+  back.className='directory-fade'
+  back.removeAttribute('id')
+  back.inert=true
+  back.setAttribute('aria-hidden','true')
+  back.style.cssText=`position:fixed;top:${r.top}px;left:${r.left}px;width:${r.width}px;height:${r.height}px;background:white;pointer-events:none;z-index:4`
+  document.body.append(back)
+  back.scrollTop=list.scrollTop
+  fly(back,[{opacity:1,transform:'translateX(0)'},{opacity:0,transform:'translateX(-22px)'}],460).onfinish=()=>back.remove()
+}
+function reveal(){
+  if(!motionAllowed())return
+  const r=ticket.getBoundingClientRect()
+  const p=launchPoint||{x:r.left+r.width/2,y:r.top+65}
+  const dx=p.x-r.left, dy=p.y-r.top
+  const pulse=document.createElement('div')
+  pulse.className='ticket-pulse'
+  pulse.style.left=p.x-23+'px'
+  pulse.style.top=p.y-23+'px'
+  document.body.append(pulse)
+  fly(pulse,[{transform:'scale(.7)',opacity:1},{transform:'scale(3.2)',opacity:0}],440).onfinish=()=>pulse.remove()
+  const height=$('#poster').offsetHeight
+  const fold=Math.max(0,r.height-height)
+  fly(ticket,[
+    {transform:`translate(${dx-22}px,${dy-14}px) rotate(-10deg) scale(.115)`,clipPath:`inset(0 0 ${fold}px round 65px)`},
+    {offset:.43,transform:`translate(${dx*.37-r.width*.24}px,${dy*.32-75}px) rotate(5deg) scale(.72)`,clipPath:`inset(0 0 ${fold}px round 24px)`},
+    {offset:.72,transform:'translate(0,0) rotate(0) scale(1)',clipPath:`inset(0 0 ${fold}px round 0px)`},
+    {transform:'translate(0,0) rotate(0) scale(1)',clipPath:'inset(0 0 0px round 0px)'}
+  ],780,0,'cubic-bezier(.32,.08,.19,1)')
+  fly($('#stub'),[
+    {transform:'perspective(850px) rotateX(-86deg)',transformOrigin:'top',opacity:.25},
+    {transform:'perspective(850px) rotateX(0deg)',transformOrigin:'top',opacity:1}
+  ],430,390)
+  if(vigo){
+    ticket.querySelectorAll('#title span').forEach((tile,i)=>{
+      const side=i%2?1:-1
+      fly(tile,[{transform:`translate(${side*36}px,-48px) rotateY(${side*105}deg)`,opacity:0},
+        {transform:'translate(0,0) rotateY(0deg)',opacity:1}],375,180+(i%4)*55+Math.floor(i/4)*100)
+    })
+    fly($('.rande'),[{transform:'translateY(100%)'},{transform:'translateY(0)'}],430,280)
+  }else fly($('#title'),[{transform:'translateY(25px) skew(-6deg)',opacity:0},{transform:'translateY(0) skew(-6deg)',opacity:1}],330,200)
+  ;['time','#stub h3','#stub p','#actions','#notice'].forEach((selector,i)=>{
+    fly($(selector),[{opacity:0,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],240,490+i*48)
+  })
+}
+function returnTicket(){
+  if(!motionAllowed()||!launchPoint)return
+  const r=ticket.getBoundingClientRect()
+  const ghost=ticket.cloneNode(true)
+  ghost.classList.add('ticket-return')
+  ghost.inert=true
+  ghost.setAttribute('aria-hidden','true')
+  ghost.style.cssText=`position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;overflow:hidden`
+  document.body.append(ghost)
+  ghost.scrollTop=ticket.scrollTop
+  const {x,y}=launchPoint
+  fly(ghost,[
+    {transform:'translate(0,0) scale(1)',clipPath:'inset(0 0 0% round 0px)',opacity:1},
+    {offset:.38,transform:'translate(0,0) scale(.93)',clipPath:'inset(0 0 65% round 18px)',opacity:1},
+    {transform:`translate(${x-r.left-18}px,${y-r.top-12}px) scale(.09)`,clipPath:'inset(0 0 65% round 36px)',opacity:0}
+  ],370,0,'cubic-bezier(.5,0,.4,1)').onfinish=()=>ghost.remove()
+}
+
+function openEvent(e,a){
+  if(showing){
+    if(active===a)return
+    closeEvent(false)
+  }
+  stopFlight()
+  setupTicket(a)
+  origin=e?.currentTarget||$('#list button')
+  if(location.protocol.startsWith('http'))history.replaceState(null,'','?evento='+a.id+'#'+a.id)
+  launchPoint=takeoff(e?.currentTarget)
+  previousView=map&&{center:map.getCenter(),zoom:map.getZoom()}
+  fadeDirectory()
+  showing=true
+
+  ticket.hidden=false
+  document.body.classList.add('show-event')
+  ticket.scrollTop=0
+  window.scrollTo(0,0)
+  $('#close').focus({preventScroll:true})
+
+  declutter()
+  focusVenue()
+  reveal()
+}
+function closeEvent(restore=true){
+  stopFlight()
+  if(restore)returnTicket()
+  showing=false
+  if(location.protocol.startsWith('http'))history.replaceState(null,'',location.pathname)
+  ticket.hidden=true
+  document.body.classList.remove('show-event')
+  map?.resize()
+  if(restore){
+    if(previousView)map?.easeTo({...previousView,duration})
+    else national()
+    origin?.focus({preventScroll:true})
+  }
+
+  const target=origin?.dataset.site
+  render()
+  if(restore&&tab==='saved'&&!saved.has(active.id))render()
+  if(restore)Array.from(document.querySelectorAll('#list button')).find(b=>b.dataset.site===target)?.focus({preventScroll:true})
+
+  declutter()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&showing&&!$('#newsletter').open)closeEvent()})
+if(initial)openEvent(null,initial)
