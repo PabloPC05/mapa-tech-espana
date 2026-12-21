@@ -35,8 +35,6 @@ nav button[aria-pressed=true],nav button:hover{border-color:#050505;color:#000}
 #list .result .thumb{width:52px;height:52px;border-radius:6px}
 #list .result .thumb img{width:46px;height:46px}
 #list .bookmark .icon{display:block;flex:none;width:20px;height:20px;margin:0}
-#list .bookmark:hover{background:#dededc}
-.bookmark[aria-pressed=true] svg,#save[aria-pressed=true] svg{fill:currentColor}
 #list.empty button{display:block;width:auto;color:black;padding:9px 0;text-decoration:underline;font-size:13px}
 #ticket .fallback-icon{margin:18px 0 8px;display:grid;width:44px;height:44px;place-items:center;border:1px solid #ffffff73;border-radius:9px}
 .fallback-icon .icon{width:25px;height:25px}
@@ -104,9 +102,6 @@ main,.show-event main{height:calc(100dvh - 99px)}
   outline:2px solid #222;outline-offset:-2px;box-shadow:none
 }
 #list article .bookmark{display:flex;align-items:center;justify-content:center;gap:0;width:40px;height:40px;padding:0;margin:0;background:transparent;color:#161616;border-radius:8px}
-#list article .bookmark:hover{background:#dededc;box-shadow:none}
-#list article .bookmark[aria-pressed=true]{background:#171717;color:#fff}
-#list article .bookmark[aria-pressed=true] svg{filter:none}
 #list article .result:hover .thumb,#list article .result:focus-visible .thumb{outline:0}
 #regions button:disabled{opacity:.42;cursor:default}
 .registration{border-top:1px solid #8885;margin:12px 0;padding-top:10px}
@@ -200,3 +195,27 @@ html,body,#list,#ticket,.show-event #ticket{overscroll-behavior:none}
   @keyframes zoom-line{from{transform:scaleX(0)}to{transform:scaleX(1)}}
   @keyframes zoom-notice{0%,100%{opacity:0;transform:translateX(7px)}15%,82%{opacity:1;transform:none}}
 }
+/* Favoritos */
+.star{display:inline-grid;place-items:center;position:relative;flex:none;pointer-events:none}
+#list article .bookmark,#actions #save,.star svg{transition:background-color .18s,color .18s,fill .18s,border-color .18s}
+#list article .bookmark{box-shadow:none}
+#actions #save{background:transparent;color:var(--ink)}
+#list article .bookmark[aria-pressed=true],#actions #save[aria-pressed=true]{background:#ffd13d36;color:#492f00;border-color:#ba8300}
+#list .bookmark[aria-pressed=true] svg,#actions #save[aria-pressed=true] svg,nav [data-tab=saved][aria-pressed=true] svg{fill:#ffcc29;color:#966000;filter:none}
+@media(hover:hover){
+  #list article .bookmark:hover,#actions #save:hover{background:#ffcf2938;color:#694300;border-color:#ba8300;box-shadow:none}
+  #list article .bookmark:hover svg,#actions #save:hover svg,nav [data-tab=saved]:hover svg{fill:#ffca2866;color:#966000}
+  #list article .bookmark[aria-pressed=true]:hover svg,#actions #save[aria-pressed=true]:hover svg{fill:#ffcc29}
+}
+@media(prefers-reduced-motion:no-preference){
+  .star.lit svg{animation:light-star .34s cubic-bezier(.2,.7,.25,1)}
+  .star.lit:after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid #ecae04;animation:star-ring .44s ease-out both}
+  @keyframes light-star{from{transform:scale(.6) rotate(-22deg)}to{transform:none}}
+  @keyframes star-ring{from{opacity:1;transform:scale(.5)}to{opacity:0;transform:scale(1.16)}}
+}
+@media(prefers-reduced-motion:reduce){
+  #list article .bookmark,#actions #save,.star svg{transition:none}
+}
+.favorite-flight{position:fixed;z-index:100;pointer-events:none;width:24px;height:24px;filter:drop-shadow(0 1px 3px #0004)}
+.favorite-flight svg{display:block;width:100%;height:100%;color:#925c00;fill:#ffd23d}
+@media(prefers-reduced-motion:reduce){.favorite-flight{display:none}}

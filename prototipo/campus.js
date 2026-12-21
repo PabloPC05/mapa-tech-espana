@@ -96,7 +96,7 @@ const glyphs={
   Meetups:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m1 3q5 1 5 6"/>',
   Eventos:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/>',
   Novedades:'<path d="M4 5h16v16H4zM8 9h8M8 13h8M8 17h4"/>',
-  Guardados:'<path d="M5 3h14v18l-7-5-7 5z"/>',
+  Favoritos:'<path d="m12 2.4 3.04 6.15 6.79.99-4.92 4.79 1.16 6.77L12 17.9l-6.07 3.2 1.16-6.77-4.92-4.79 6.79-.99Z"/>',
 
   Compartir:'<path d="M12 15V2m-5 5 5-5 5 5M5 11H3v10h18V11h-2"/>'
 }
@@ -113,13 +113,64 @@ function inset(){
   if(mobile())return {top:Math.min(126,h*.32),left:22,right:29,bottom:collapsed?96:Math.max(98,Math.round(h*.29)+38)}
   return {top:55,left:collapsed?72:Math.min(390,w*.44),right:70,bottom:64}
 }
+const favoriteFlights=new Map()
+function flyFavorite(star,id){
+  const count=$('#nSaved')
+  if(!motionAllowed()||!star.animate||!count.offsetWidth)return
+  const from=star.getBoundingClientRect(),to=count.getBoundingClientRect()
+  const x=from.left+from.width/2,y=from.top+from.height/2
+  const dx=to.left+to.width/2-x,dy=to.top+to.height/2-y
+  const arc=Math.min(100,Math.abs(dy)*.22)*(x<innerWidth/2?1:-1)
+  const copy=document.createElement('span')
+  copy.className='favorite-flight'
+  copy.innerHTML=symbol('Favoritos')
+  copy.style.left=x-12+'px'
+  copy.style.top=y-12+'px'
+  document.body.append(copy)
+  const frames=Array.from({length:21},(_,i)=>{
+    const t=i/20
+    const px=dx*t+arc*4*t*(1-t),py=dy*t*(1.55-.55*t)
+    return {transform:`translate(${px}px,${py}px) rotate(${72*t}deg) scale(${1-.52*t})`,
+      opacity:Math.min(1,t*8,(1-t)*10)}
+  })
+  const anim=copy.animate(frames,{duration:580,easing:'cubic-bezier(.35,0,.2,1)'})
+  favoriteFlights.set(id,anim)
+  anim.oncancel=anim.onfinish=()=>{
+    copy.remove()
+    if(favoriteFlights.get(id)!==anim)return
+    favoriteFlights.delete(id)
+    if(saved.has(id)&&motionAllowed())count.animate([
+      {backgroundColor:'#ffcf29',color:'#422900'},
+      {backgroundColor:'#efefed',color:'#111'}
+    ],{duration:480,easing:'ease-out'})
+  }
+}
+function favoriteControl(button,event,withText=false){
+  button.innerHTML='<span class="star">'+symbol('Favoritos')+'</span>'
+  const caption=document.createTextNode('')
+  if(withText)button.append(caption)
+  const star=button.querySelector('.star')
+  star.addEventListener('animationend',e=>{if(e.animationName==='star-ring')star.classList.remove('lit')})
+  function sync(){
+    const selected=saved.has(event.id)
+    const added=selected&&button.getAttribute('aria-pressed')==='false'
+    button.setAttribute('aria-pressed',String(selected))
+    button.setAttribute('aria-label',(selected?'Quitar de favoritos':'Añadir a favoritos')+' · '+event.name)
+    if(withText)caption.data=selected?'En favoritos':'Favorito'
+    if(added)flyFavorite(star,event.id)
+    star.classList.toggle('lit',added&&motionAllowed())
+  }
+  sync()
+  return sync
+}
 function toggleSaved(a){
+  favoriteFlights.get(a.id)?.cancel()
   if(saved.has(a.id))saved.delete(a.id)
   else saved.add(a.id)
   $('#nSaved').textContent=agenda.filter(e=>saved.has(e.id)).length
   try{localStorage.setItem(a.key,saved.has(a.id)?'yes':'no')}
-  catch{return 'Guardado solo durante esta sesión'}
-  return saved.has(a.id)?'Guardado en este navegador':'Eliminado de guardados'
+  catch{return saved.has(a.id)?'Añadido a favoritos solo durante esta sesión':'Eliminado de favoritos solo durante esta sesión'}
+  return saved.has(a.id)?'Añadido a favoritos':'Eliminado de favoritos'
 }
 function render(){
   const query=normalize($('#query').value.trim())
@@ -151,7 +202,7 @@ function updateList(){
   list.replaceChildren()
   list.classList.toggle('empty',!rows.length)
   if(!rows.length){
-    list.textContent=tab==='saved'&&$('#nSaved').textContent==='0'?'Pulsa el marcador de una tarjeta para guardar un evento.':visible.length?'No hay eventos en esta zona.':'No se han encontrado eventos.'
+    list.textContent=tab==='saved'&&$('#nSaved').textContent==='0'?'Pulsa la estrella de un evento para añadirlo a favoritos.':visible.length?'No hay eventos en esta zona.':'No se han encontrado eventos.'
     if(visible.length){
       const reset=document.createElement('button')
       reset.textContent='Ver toda España ↗'
@@ -175,13 +226,7 @@ function updateList(){
     btn.onclick=e=>openEvent(e,a)
     const save=document.createElement('button')
     save.className='bookmark'
-    save.innerHTML=symbol('Guardados')
-    const sync=()=>{
-      const label=saved.has(a.id)?'Quitar de guardados':'Guardar'
-      save.setAttribute('aria-label',label+' · '+a.name)
-      save.setAttribute('aria-pressed',saved.has(a.id))
-    }
-    sync()
+    const sync=favoriteControl(save,a)
     save.onclick=()=>{
       const message=toggleSaved(a)
       $('#confirmation').textContent=message
@@ -735,12 +780,7 @@ function setupTicket(a){
     }
   }
   const save=$('#save')
-  function sync(){
-    save.innerHTML=symbol('Guardados')+(saved.has(a.id)?'Guardado':'Guardar')
-    save.setAttribute('aria-pressed',saved.has(a.id))
-    $('#nSaved').textContent=saved.size
-  }
-  sync()
+  const sync=favoriteControl(save,a,true)
   save.onclick=()=>{
     note.textContent=toggleSaved(a)
     sync()

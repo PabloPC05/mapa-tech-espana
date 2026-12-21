@@ -25,7 +25,7 @@ function hackVigoCard(card){
       <small>Vigo · Sede por anunciar</small>
       <h3>El hackathon de Vigo</h3>
       <p>Crea un proyecto en equipo y preséntalo al final del fin de semana. Puedes venir con tu equipo o formarlo allí.</p>
-      <div id="actions"><a href="https://hackvigo.com/registro" target="_blank" rel="noopener">Preinscribirme ↗</a><button id="save">☆ Guardar</button></div>
+      <div id="actions"><a href="https://hackvigo.com/registro" target="_blank" rel="noopener">Preinscribirme ↗</a><button id="save">☆ Favorito</button></div>
       <small id="notice" role="status">Preinscripción en la web oficial</small>
       <a class="source" href="https://hackvigo.com/" target="_blank" rel="noopener">Fuente y logotipo · HackVigo ↗</a>
     </div>`
