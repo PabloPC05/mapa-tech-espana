@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
+import actualidad
 import agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -57,6 +58,10 @@ def rows(c):
                         city=geo['name'] if geo else None,region=geo['region'] if geo else None,province=geo['province'] if geo else None,
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
                     for link in item['channels']:estilos.host(link['url'])
+                    profile=c.execute("SELECT value_json FROM evidence WHERE organization_id=? AND field_path='profile' ORDER BY id DESC LIMIT 1",(ident,)).fetchone()
+                    if profile:
+                        item['profile']=json.loads(profile[0])
+                        estilos.host(item['profile'])
                 else:
                     item.update(programOrHackathon=r['program_or_hackathon'],stage=r['stage'],lastConfirmedAt=r['last_confirmed_at'],
                                 organizationIds=[],originEventId=r['origin_event_id'])
@@ -109,6 +114,7 @@ def directory(root,kind,records,events):
         fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),('Municipio',r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)
         links={v['url']:v['kind'].capitalize() for v in r.get('channels',[])}
+        if r.get('profile'):links[r['profile']]='Ficha del equipo'
         if r['website']:links[r['website']]='Sitio web'
         for i,source in enumerate(r['sources']):links.setdefault(source['url'],'Fuente '+str(i+1))
         actions=''.join(agenda_html.link(u,t+' ↗') for u,t in links.items())
@@ -135,13 +141,12 @@ def cancellations(c):
     return result
 
 
-def generate(stage,records,meta,assets,cancelled):
+def generate(stage,records,meta,assets,cancelled,news,community):
     paths={}
     for kind,name in FILES.items():
         body={**meta,kind:records[kind]}
         if kind=='events':
-            body.update(cancelled=cancelled,headlines=[dict(title=i['name'],source=i.get('organizer') or i['city'],
-                published=i['verifiedAt'],eventId=i['id'],url=i['url'],kind='Convocatoria') for i in records[kind]])
+            body.update(cancelled=cancelled,headlines=news,community=community)
             agenda_html.generate(body,stage)
         else:directory(stage,kind,records[kind],records['events'])
         paths[name]=encoded(body)
@@ -177,7 +182,9 @@ def publish(c,root,*,migrate=False,assets_override=None):
             previous=json.loads((root/name).read_text())[kind]
             if counts[kind]*10<len(previous)*7:raise ValueError('Caída superior al 30 % en '+kind)
     cancelled=cancellations(c)
-    revision=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
+    news=actualidad.latest(c)
+    community=actualidad.upcoming(c)
+    revision=student.key(data,cancelled,news,community,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
     if baseline.get('revision')==revision and (root/'manifest.json').exists():
         current=json.loads((root/'manifest.json').read_text())
         if (current.get('revision')==revision and all((root/f/'index.html').is_file() for f in ('agenda',*BASES.values()))
@@ -188,7 +195,7 @@ def publish(c,root,*,migrate=False,assets_override=None):
         stage=Path(tmp)
         for name in ['index.html','historia.html']:
             if (root/name).exists():shutil.copy2(root/name,stage/name)
-        generate(stage,data,meta,assets,cancelled)
+        generate(stage,data,meta,assets,cancelled,news,community)
         audit=auditar.audit(root=stage)
         if audit['errores']:raise ValueError(str(audit['errores'][:2]))
         manifest=json.loads((stage/'manifest.json').read_bytes())

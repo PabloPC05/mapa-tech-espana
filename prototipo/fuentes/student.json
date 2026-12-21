@@ -124,6 +124,27 @@
         "https://hackasturias.com/",
         "https://instagram.com/hackasturias"
       ]
+    },
+    {
+      "adapter": "formula",
+      "url": "https://fsecosystem.es/equipos"
+    },
+    {
+      "adapter": "uc3m",
+      "url": "https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/"
+    },
+    {
+      "adapter": "association",
+      "url": "https://etsiidia.asociacioniacus.es/quienes-somos/",
+      "id": "iacus",
+      "name": "IACUS",
+      "quote": "Somos una comunidad estudiantil vinculada a la Escuela Técnica Superior de Ingeniería Informática",
+      "university": "Universidad de Sevilla",
+      "city": "Sevilla",
+      "kind": "Asociación estudiantil",
+      "links": [
+        "https://etsiidia.asociacioniacus.es/programa/"
+      ]
     }
   ],
   "events": [
@@ -230,6 +251,50 @@
       "organization": null,
       "adapter": "event",
       "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    },
+    {
+      "adapter": "event",
+      "id": "etsiidia2027sevilla",
+      "name": "ETSIIdIA 2027",
+      "city": "Sevilla",
+      "quote": "organizado por IACUS",
+      "organization": "iacus",
+      "dateMode": "day",
+      "venue": "ETSII de la Universidad de Sevilla",
+      "url": "https://etsiidia.asociacioniacus.es/programa/",
+      "type": "Conferencias"
+    },
+    {
+      "adapter": "event",
+      "id": "hackuc3m2027",
+      "name": "HackUC3M ’27",
+      "city": "Leganés",
+      "quote": "Estudiantes que pasan dos días en el campus de Leganés",
+      "dateMode": "range",
+      "venue": "EPS · Campus de Leganés",
+      "url": "https://hackuc3m.com/",
+      "signup": "#inscripcion"
+    },
+    {
+      "adapter": "event",
+      "id": "astirobotics2027",
+      "name": "ASTI Robotics Challenge",
+      "city": "Burgos",
+      "quote": "alumnos de Bachillerato, Formación Profesional y Universidad",
+      "dateMode": "day",
+      "type": "Competiciones",
+      "url": "https://www.astichallenge.com/",
+      "signup": "https://forms.gle/yr1L6mSYw66Mku1K9"
+    },
+    {
+      "adapter": "event",
+      "id": "humanai2027madrid",
+      "name": "Human AI",
+      "city": "Madrid",
+      "quote": "Estudiantes de grado Estudiantes de máster Estudiantes de doctorado Estudiantes de FP",
+      "dates": "25 y 26 de febrero de 2027",
+      "venue": "Círculo de Bellas Artes",
+      "url": "https://humanai.solstic.io/"
     }
   ],
   "startups": [
@@ -271,8 +336,9 @@
   ],
   "watch": [
     {
-      "adapter": "program",
-      "url": "https://www.ucm.es/rss/rss.php?weid=1598"
+      "adapter": "rss",
+      "url": "https://www.ucm.es/rss/rss.php?weid=1598",
+      "publisher": "Compluemprende · UCM"
     },
     {
       "adapter": "program",
@@ -293,6 +359,37 @@
     {
       "adapter": "program",
       "url": "https://gpul.org/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "IDEAS · UPV",
+      "url": "https://www.upv.es/entidades/ideas/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "Innovación · UPV Gandia",
+      "url": "https://gandiainnova.webs.upv.es/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "RITSI",
+      "url": "https://ritsi.org/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "UGR Emprendedora",
+      "url": "https://ugremprendedora.ugr.es/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "Deusto Emprende",
+      "url": "https://blogs.deusto.es/iedeusto/feed/"
+    },
+    {
+      "adapter": "student_calendar",
+      "publisher": "Expresso",
+      "url": "https://luma.com/expresso",
+      "quote": "Con GPUL y The Exponential Fellowship."
     }
   ]
 }

@@ -1,5 +1,9 @@
 # Medición de la agenda
 
+## Portada de la comunidad · 21 de diciembre de 2026
+
+La comparación se hace con la propuesta de revisión del catálogo v2. La agenda pasa de 9 a 13 eventos por cuatro fuentes seleccionadas y verificadas. Los nuevos directorios incorporan 23 equipos de Formula Student y 9 asociaciones UC3M. Con IACUS se llega a 65 organizaciones, 12 comunidades autónomas con al menos una localización y un proyecto. La captura de los canales devuelve 20 noticias de cinco fuentes y una convocatoria asociada de Expresso. Estos dos últimos grupos se cuentan aparte.
+
 ## Revisión del catálogo estudiantil · propuesta para revisión
 
 El ensayo del 21 de diciembre sobre una copia de SQLite mantuvo 9 eventos. El filtro de tecnología apartó 15 asociaciones y quedan 32 organizaciones. Las notas de Bisounds y Kreios Space tienen más de 24 meses y queda Myko. La caída bloqueó la actualización automática. El árbol de esta rama contiene una muestra independiente para revisar esas bajas antes de aceptar la nueva referencia.

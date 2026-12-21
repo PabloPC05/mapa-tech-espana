@@ -6,6 +6,7 @@ from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
+import actualidad
 import estilos, geografia, db, descubrir
 
 ROOT=Path(__file__).parent
@@ -31,6 +32,8 @@ def document(url):
 def setup(c):
     for sql in [
         'CREATE TABLE IF NOT EXISTS venue_points(event_id TEXT PRIMARY KEY REFERENCES events,signature TEXT,place TEXT)',
+        'CREATE TABLE IF NOT EXISTS community_links(url TEXT PRIMARY KEY,title TEXT,publisher TEXT,city TEXT,start TEXT,end TEXT,feed TEXT)',
+        'CREATE TABLE IF NOT EXISTS press(url TEXT PRIMARY KEY,title TEXT,publisher TEXT,published TEXT,feed TEXT)',
         'CREATE TABLE IF NOT EXISTS documents(digest TEXT PRIMARY KEY,body TEXT NOT NULL)',
         'CREATE TABLE IF NOT EXISTS monitored(url TEXT PRIMARY KEY,kind TEXT,last_attempt TEXT,last_ok TEXT,error TEXT,failures INTEGER DEFAULT 0)',
         'CREATE TABLE IF NOT EXISTS activity(organization_id TEXT REFERENCES organizations, event_id TEXT REFERENCES events, day TEXT, PRIMARY KEY(organization_id,event_id))',
@@ -145,6 +148,7 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
 def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
+    if kind in ('formula','uc3m'):return actualidad.directory(c,src,doc)
     if kind=='ieee':
         if 'Ramas de Estudiantes' not in text:raise ValueError('Índice IEEE desconocido')
         for node in soup.select('.tmm_member .tmm_names'):
@@ -207,7 +211,11 @@ def monitored(c,src,doc):
 def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
-    try:return document(src['url'])
+    try:
+        if src['adapter']=='rss':
+            raw,url=estilos.fetch(src['url'],binary=True)
+            return url,raw,None
+        return document(src['url'])
     except Exception as exc:return exc
 
 def each(c,sources,process):
@@ -462,10 +470,8 @@ def channels(c,config):
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
-    if 'rss' in url:
-        from defusedxml import ElementTree
-        xml=estilos.fetch(url,binary=True)[0]
-        links=[(n.findtext('title') or '',n.findtext('link') or '') for n in ElementTree.fromstring(xml).findall('.//item')]
+    if src['adapter']=='student_calendar':return actualidad.community(c,src,doc)
+    if src['adapter']=='rss':links=actualidad.feed(c,src,text,url)
     else:links=[(plain(a),a['href']) for a in soup.select('a[href]')]
     count=0
     for title,href in links:

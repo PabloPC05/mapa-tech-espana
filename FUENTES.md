@@ -4,6 +4,13 @@
 
 El registro vigente es `prototipo/fuentes/student.json`. IEEE España, asociaciones de Industriales UPM, RITSI y GDG on Campus alimentan el directorio junto con colectivos documentados en sus webs. Se consultan los canales públicos compatibles y las páginas de las convocatorias acreditadas. Instagram y GitHub se conservan como enlaces. Las noticias de programas y premios generan candidatos para revisión. La pertenencia de fundadores se acredita por separado.
 
+### Portada y actualidad
+
+- El directorio lee las tarjetas activas de [Formula Student España](https://fsecosystem.es/equipos) y las asociaciones tecnológicas de [UC3M](https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/). La ficha externa de un equipo sirve para consultar la fuente. No se le atribuyen actividades de terceros por aparecer en un directorio.
+- Los canales RSS de iniciativas universitarias alimentan `agenda.json.headlines`. Se conservan el título, la fecha original y los enlaces a la publicación y al canal. Se muestran hasta 30 noticias de los últimos 120 días, sin duplicados de URL. Las noticias no generan eventos ni acreditan startups.
+- El calendario de [Expresso](https://luma.com/expresso) alimenta `agenda.json.community`. Las fichas enlazadas requieren un organizador coincidente y fechas válidas. Las convocatorias de canales asociados se muestran en Actualidad, sin contarlas como eventos verificados del mapa ni guardar direcciones privadas.
+- Nuevas fuentes de eventos con revisión de evidencia en cada ciclo completo: [IACUS](https://etsiidia.asociacioniacus.es/programa/), [HackUC3M](https://hackuc3m.com/), [Human AI](https://humanai.solstic.io/) y [ASTI Robotics Challenge](https://www.astichallenge.com/).
+
 ## Histórico del prototipo anterior
 
 El [seguimiento local](SEGUIMIENTO.md) combina registros editoriales, índices de eventos y anuncios de organizadores. El archivo `prototipo/fuentes/informe.json` muestra por separado las coincidencias en bruto y el catálogo publicado tras deduplicar y revisar.

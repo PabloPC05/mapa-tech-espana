@@ -206,7 +206,7 @@ function pressList(){
     if(!a)continue
     a.className='press-item'
     const line=document.createElement('small')
-    line.textContent=item.source+' · Revisado el '+new Date(item.published).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'Europe/Madrid'})
+    line.textContent=item.source+' · '+new Date(item.published).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'Europe/Madrid'})
     const title=document.createElement('strong')
     title.textContent=item.title+' ↗'
     a.append(line,title)

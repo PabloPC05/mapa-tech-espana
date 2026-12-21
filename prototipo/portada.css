@@ -1,0 +1,94 @@
+.home main [hidden]{display:none!important}
+.home .hero{padding-block:clamp(35px,3vw,65px)}
+.home .hero h1{font-size:clamp(38px,5vw,95px)}
+.home .hero p{margin:12px 0 24px;max-width:48ch;font-size:clamp(15px,1.22vw,21px)}
+.cover-search{background:white;color:#101010;display:flex;gap:14px;align-items:center;padding:0 18px;border-radius:10px;width:min(510px,100%);height:54px}
+.cover-search:focus-within{outline:2px solid white;outline-offset:4px}
+.cover-search input{border:0;outline:0;font:600 16px "Plus Jakarta Sans",sans-serif;min-width:0;width:100%;background:transparent;color:inherit}
+.cover-search input::placeholder{color:#646464}
+.cover-search svg,.modes svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#eventos{padding:0 var(--edge) 60px}
+#eventos .bar,.modes,.modes>*,.more,.topics,.people section>a{display:flex;align-items:center}
+#eventos .bar,.more{justify-content:space-between}
+#eventos .bar{padding:34px 0 26px;gap:16px;flex-wrap:wrap}
+.modes{border:1px solid #dedede;padding:4px;border-radius:12px;gap:3px}
+#eventos button{border:0;color:inherit;background:none;padding:0;font:inherit}
+.modes>*,#eventos .modes button{font-size:14px;font-weight:800;justify-content:center;gap:9px;padding:11px 16px;border-radius:8px;transition:background .22s}
+.modes a:hover,#eventos .modes button:hover{background:#eee}
+#eventos .modes [aria-current=true],#eventos .modes [aria-pressed=true]{background:#101010;color:white}
+.columns,.people{display:grid;grid-template-columns:minmax(0,1.68fr) minmax(0,1fr);gap:clamp(36px,5vw,110px)}
+#eventos iframe{border:1px solid #ddd;border-radius:14px;height:clamp(590px,76dvh,830px);margin-bottom:36px}
+#eventos iframe:not([hidden])+.columns{display:block}
+#eventos iframe:not([hidden])+.columns aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5vw}
+#eventos iframe:not([hidden])+.columns #actualidad{margin:0}
+#eventos #propios{padding:0}
+#eventos :is(aside,.people) h2{font-size:clamp(24px,2vw,41px)}
+#eventos #features{margin-top:19px}
+#features .spot{container-type:inline-size}
+#features .art{min-height:clamp(182px,44cqw,285px)}
+#features .spot-info{padding:11px 5%}
+#actualidad{margin-top:34px}
+.topics{gap:clamp(18px,2vw,38px);overflow:auto;scrollbar-width:none;box-shadow:inset 0 -1px #ddd}
+#eventos .topics button{padding:3px 0 15px;white-space:nowrap;position:relative;font-size:14px;color:#686868;font-weight:750}
+.topics button:after{content:'';position:absolute;inset:auto 0 0;height:3px;background:#111;transform:scaleX(0);transition:transform .23s}
+#eventos .topics button:is(:hover,[aria-pressed=true]){color:black}
+.topics button:is(:hover,[aria-pressed=true]):after{transform:scaleX(1)}
+.entry{display:grid;grid-template-columns:58px 56px 1fr auto;align-items:center;gap:clamp(14px,1.6vw,32px);padding:24px 0;border-bottom:1px solid #ddd}
+.entry time{display:grid;gap:4px;text-align:center;font-size:30px;font-weight:800;line-height:1.1;letter-spacing:-.05em}
+.entry time small,.entry em,#press small,.people small{font:600 12px/1.45 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.045em;font-style:normal;color:#595959}
+.entry em{display:block}
+.entry strong,#press strong,.people strong{display:block;font-size:clamp(19px,1.6vw,32px);line-height:1.23;letter-spacing:-.04em;margin:4px 0}
+.entry .badge{height:56px;width:56px;display:grid;place-items:center;border:1px solid #e1e1e1;border-radius:12px;background:#fafafa;font:700 19px monospace;overflow:hidden}
+.entry .badge img{max-width:88%;max-height:46px;object-fit:contain}
+.entry .badge.dark{background:#151515}
+.entry b{font:24px Arial;transition:transform .22s}
+.entry:hover b{transform:translate(2px,-3px)}
+.entry:hover strong,#press a:hover strong,.people a:hover strong{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.more,.people section>a,#eventos #moreNews{font-size:14px;font-weight:800;margin-top:22px}
+#press a,.people div a{display:block;padding:17px 0;border-bottom:1px solid #ddd}
+#press strong,.people strong{font-size:clamp(17px,1.28vw,26px);line-height:1.35}
+.people{border-top:2px solid;margin-top:48px;padding-top:32px}
+#eventos button:focus-visible{outline:2px solid;outline-offset:-2px}
+@media(max-width:940px){
+ .columns,.people,#eventos iframe:not([hidden])+.columns aside{grid-template-columns:1fr;gap:32px}
+ #eventos .bar{padding-block:24px 20px}
+ .home .hero h1{font-size:clamp(35px,9vw,54px)}
+ .home .hero p{max-width:32ch;margin-bottom:19px}
+ .cover-search{height:48px;padding:0 10px;gap:8px}
+ .cover-search input::placeholder{font-size:13px}
+ .entry{grid-template-columns:44px 1fr auto;gap:12px;padding:17px 0}
+ .entry .badge{display:none}
+ .entry time{font-size:24px}
+ .entry em,.entry time small{font-size:11px}
+ .entry strong{font-size:18px}
+ .topics{gap:19px}
+ #eventos .topics button{font-size:13px;padding-bottom:12px}
+ #eventos #features{margin-top:16px}
+}
+@media(max-width:640px){
+ .modes{width:100%}
+ .modes>*,#eventos .modes button{flex:1;font-size:13px;padding:10px 4px;gap:6px}
+ .modes svg{width:16px}
+ #eventos iframe{width:calc(100% + 10vw);margin-inline:-5vw;border:0;border-radius:0}
+}
+.entry div>small{font-size:13px;font-weight:550;color:#575757}
+.entry div{min-width:0;overflow-wrap:anywhere}
+.home h1,.home main h2{letter-spacing:-.048em}
+.home .entry strong{letter-spacing:-.035em}
+.home .columns>*,.home .people>*{min-width:0}
+#eventos .modes a[aria-current=true]:hover{background:#101010}
+#eventos .modes svg{height:20px}
+#eventos iframe:not([hidden])+.columns aside{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:940px){
+ .columns,.people,#eventos iframe:not([hidden])+.columns aside{grid-template-columns:minmax(0,1fr)}
+ .home .topics{flex-wrap:wrap;column-gap:16px;row-gap:0}
+ #eventos .topics button{font-size:12px;padding:8px 0}
+ .home .entry strong{font-size:17px}
+ .home .entry div>small{font-size:12px}
+ .entry{grid-template-columns:40px minmax(0,1fr) 20px}
+ .home .cover-search{width:min(510px,100%)}
+}
+@media(min-width:375px) and (max-width:640px){
+ .home .topics{column-gap:0;justify-content:space-between}
+ #eventos .topics button{font-size:clamp(11px,3vw,13px)}
+}
