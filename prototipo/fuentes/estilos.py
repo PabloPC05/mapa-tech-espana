@@ -153,6 +153,15 @@ def request(url,binary=False,*,clean=False,html=False):
     redirect=redirect.decode('utf-8','replace')
     return text,int(status),redirect
 
+def read_with_retry(url,*args,pause=0,**options):
+    """Una segunda lectura ante interrupción del transporte. Nunca repetir un rechazo HTTP."""
+    try:return request(url,*args,**options)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+        if isinstance(exc,subprocess.CalledProcessError) and exc.returncode not in (16,18,28,52,55,56,92):raise
+        time.sleep(max(1,pause))
+        return request(url,*args,**options)
+
+
 def policy(domain):
     # No mantener el candado de red de un host al seguir un salto a otro.
     with policy_locks[domain]:
@@ -166,7 +175,7 @@ def policy(domain):
             for _ in range(6):
                 destination = host(target)
                 with locks[destination]:
-                    text, code, redirect = request(target)
+                    text, code, redirect = read_with_retry(target)
                 if code in (301,302,303,307,308) and redirect:
                     target = urljoin(target, redirect)
                     continue
@@ -196,13 +205,7 @@ def fetch(url,binary=False,*,max_delay=10,validate_html=None):
             pause=rules.crawl_delay(AGENT) or 0
             if pause>max_delay:raise ValueError('espera larga')
             time.sleep(max(0,last[domain]+pause-time.monotonic()))
-            try:
-                text,code,redirect=request(url,binary,html=True) if validate_html else request(url,binary)
-            except subprocess.CalledProcessError as exc:
-                # Lectura interrumpida. Solo un segundo GET, sin reintentar un rechazo o un bloqueo.
-                if exc.returncode not in (16,18,52,55,56,92):raise
-                time.sleep(max(1,pause))
-                text,code,redirect=request(url,binary,html=True) if validate_html else request(url,binary)
+            text,code,redirect=read_with_retry(url,binary,pause=pause,**({'html':True} if validate_html else {}))
             if code==200:
                 return text,url
             if not (300<=code<400 and redirect):raise ValueError('HTTP '+str(code))

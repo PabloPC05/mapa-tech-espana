@@ -38,6 +38,19 @@ class HttpCache(unittest.TestCase):
         self.assertEqual(estilos.fetch(self.url)[0],'OK')
         self.assertEqual(self.curl.call_count,3)
 
+    def test_timeout_once_per_resource_and_no_retry_on_denial(self):
+        import subprocess
+        timeout=subprocess.CalledProcessError(28,'curl')
+        self.curl.side_effect=[timeout,response(404),timeout,response(200,b'OK')]
+        self.assertEqual(estilos.fetch(self.url)[0],'OK')
+        self.assertEqual(self.curl.call_count,4)
+        self.curl.side_effect=[response(429)]
+        with self.assertRaisesRegex(ValueError,'429'):estilos.fetch(self.url+'-2')
+        self.assertEqual(self.curl.call_count,5)
+        self.curl.side_effect=[timeout,timeout]
+        with self.assertRaises(subprocess.CalledProcessError):estilos.fetch(self.url+'-3')
+        self.assertEqual(self.curl.call_count,7)
+
     def test_persistent_binary_and_text(self):
         body = b'\xff\nraw\n'
         self.curl.side_effect = [response(404), response(200, body, b'W/"v1"'), response(304)]

@@ -28,6 +28,10 @@ Un tercer rastreo partió otra vez de cero y obtuvo 61 eventos de 23 dominios. C
 
 Tras corregir la lectura de espacios, se volvió a consultar exclusivamente esa URL sobre una copia de la tercera base. La prueba recuperó el taller, conservó la cita y pasó de 61 a 62 eventos. Una segunda lectura del mismo documento mantuvo 62. Esta comprobación es incremental y se contabiliza aparte del rastreo completo.
 
+El cuarto rastreo desde cero publicó 60 eventos. Recuperó 50 de las 52 altas automáticas y 8 de las 12 editoriales con coincidencia completa, además de las dos coincidencias sin fin acreditado. Fallaron 17 de las 280 URL monitorizadas. El taller de la Complutense entró directamente. La web de la Olimpiada Informática de Extremadura agotó el tiempo de espera. Al repetir el rastreo de las fases regionales sobre una copia de esa base, se recuperaron Mérida y Cáceres y el total pasó a 62. Se ha limitado a uno el reintento por interrupción de transporte o por tiempo de espera agotado.
+
+En un ciclo completo con historial se conservaron los 64 identificadores previos. Hubo 18 errores entre 510 URL monitorizadas, que incluyen las consultas anteriores todavía vigentes. Los recuentos de URL incluyen canales, índices y páginas de detalle. Los errores pueden afectar a una URL sin causar la pérdida de un evento.
+
 ### Verificación local
 
 Una copia restaurada de SQLite mantuvo los eventos al simular una interrupción de todas las fuentes. El control de publicación impidió una caída de más del 30 %. Dos publicaciones consecutivas de los mismos datos produjeron un manifiesto idéntico. Se comprobó el acceso a Impacthon desde la portada en Chromium y WebKit.
