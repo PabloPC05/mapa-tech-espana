@@ -151,3 +151,116 @@ class Talks(TestCase):
         result=contrast(past,new)
         self.assertEqual(result['eventos'],dict(redescubierta=1,reclasificada=1,repeticion=1,nueva=1))
         self.assertEqual((result['titulos_charlas'],result['titulos_ia']),(3,1))
+
+    def test_calendar_export_and_feed_scope(self):
+        src=dict(self.src,_channel=self.site,url=self.site+'agenda/')
+        doc=page(src['url'],'<a href="?ical=1">Calendario</a><a href="https://otro.example.org/all.ics">Calendario</a>'
+                      '<link rel="alternate" type="application/rss+xml" href="/feed/">')
+        agendas.feed_links(self.c,src,doc)
+        agendas.feed_links(self.c,src,doc)
+        self.assertEqual([r[0] for r in self.c.execute("SELECT url FROM organization_channels WHERE kind='ical'")],
+                         [src['url']+'?ical=1'])
+        rss='<rss><channel><item><title>Xerrada</title><link>'+self.url+'</link></item><item><title>Seminari</title><link>https://otro.example.org/ia</link></item></channel></rss>'
+        found=[]
+        with patch.object(student.estilos,'fetch',return_value=(rss.encode(),self.site+'feed/')):
+            agendas.feeds(self.c,[self.src],lambda source,url:found.append(url))
+        self.assertEqual(found,[self.url])
+        self.assertFalse(release.rows(self.c)['events'])
+
+    def test_published_by_club_not_reposted_and_not_future(self):
+        for author,stamp,expected in [('Invitado','2026',None),('Club','2027',None),('Club','2026','2026-12-01')]:
+            rss='<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item><title>Xerrada</title><link>'+self.url+'</link><dc:creator>'+author+'</dc:creator><pubDate>Tue, 01 Dec '+stamp+' 12:00:00 +0100</pubDate></item></channel></rss>'
+            agendas.publication(self.c,self.src,(self.site+'feed/',rss,None),panorama.rss_items(rss)[0])
+            self.assertEqual(self.c.execute("SELECT last_activity_at FROM organizations WHERE id=?",(self.org,)).fetchone()[0],expected)
+        self.assertFalse(release.rows(self.c)['events'])
+
+    def test_missing_end_same_one_day_event(self):
+        from medir_descubrimiento import contrast
+        a=dict(id='a',url=self.url,type='Charlas',start='2027-02-01',end='2027-02-01',name='IA')
+        result=contrast([a],[dict(a,id='b',end=None,name='IA en la ciudad')])
+        self.assertEqual(result['eventos'],{'titulo_modificado':1})
+
+    def test_multi_session_replacement_with_no_prior_date(self):
+        def read(days,cancel=False):
+            rows=[dict(self.row,startDate=day,endDate=day,
+                       eventStatus='EventCancelled' if cancel and pos==0 else 'EventScheduled')
+                  for pos,day in enumerate(days)]
+            student.structured(self.c,self.src,page(self.url,
+                 '<script type="application/ld+json">'+json.dumps(rows)+'</script>'))
+        read(['2027-01-20','2027-01-26'])
+        read(['2027-01-21','2027-01-26'])
+        self.assertEqual(sorted(e['start'] for e in release.rows(self.c)['events']),['2027-01-21','2027-01-26'])
+        read(['2027-01-21','2027-01-26'],True)
+        self.assertEqual([e['start'] for e in release.rows(self.c)['events']],['2027-01-26'])
+        self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='missing_occurrence'").fetchone())
+
+    def test_organizer_requires_role_and_unique_official_site(self):
+        symposium.detail(self.c,dict(url=self.url),self.jsonld(organizer={}))
+        for label,expected in [('Patrocina',None),('Organiza',self.org)]:
+            doc=page(self.url,f'<p>{label}</p><div><a href="{self.site}">Club</a></div>')
+            agendas.credit(self.c,doc)
+            self.assertEqual(release.rows(self.c)['events'][0]['organizationId'],expected)
+
+    def test_campus_prefetch_orders_current_before_archive(self):
+        import rastreo
+        profile='https://gdg.community.dev/gdg-on-campus-facultad-spain/'
+        base='https://gdg.community.dev/events/details/google-gdg-on-campus-facultad-spain-presents-'
+        student.channel(self.c,self.org,profile,self.directory)
+        src=dict(self.c.execute('SELECT * FROM organization_channels WHERE url=?',(profile,)).fetchone(),name='Club')
+        def item(day):
+            return dict(chapter_id=7,title='Charla de IA',url=base+str(day)+'/',start_date=f'2026-12-{day}T08:30:00Z')
+        props=dict(chapterData=dict(id=7,title='Club',url=profile),
+                   customBlockData=dict(prefetchedData=[item(15),item(28),dict(item(29),chapter_id=8)]))
+        node='<script id="__NEXT_DATA__">'+json.dumps(dict(props=dict(pageProps=props)))+'</script>'
+        queue=[]
+        charlas.chapter(self.c,src,page(profile,node),lambda src,target:queue.append(dict(src,url=target)))
+        self.assertEqual([e['url']for e in queue],[base+'28/'])
+        entries={base+str(day)+'/':(0,dict(src,url=base+str(day)+'/')) for day in range(10,18)}
+        entries[queue[0]['url']]=(0,queue[0])
+        self.assertEqual(rastreo.batch(self.c,{'club':entries})[0]['url'],base+'28/')
+        self.assertEqual(self.c.execute('SELECT last_activity_at FROM organizations').fetchone()[0],'2026-12-15')
+        data=dict(props=dict(pageProps=dict(eventData=dict(title='Charla de IA',url=base+'28/',
+                  start_date_iso='2026-12-28T08:30:00Z',end_date_iso='2026-12-28T10:30:00Z',status='Published'))))
+        student.structured(self.c,queue[0],page(base+'28/','<script id="__NEXT_DATA__">'+json.dumps(data)+'</script>'))
+        self.assertFalse(release.rows(self.c)['events'])
+        self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='incomplete_chapter_event'").fetchone())
+
+    def test_news_and_incomplete_details_have_review(self):
+        import convocatorias
+        source=self.site+'news'
+        url=self.site+'noticias/datos'
+        doc=page(source,'<a href="/noticias/datos">Datathon de estudantes</a>')
+        article=page(url,'<main><h1>Datathon de estudantes</h1><p>Para alumnado de grao.</p></main>')
+        with patch.object(student,'document',return_value=article):
+            convocatorias.news(self.c,dict(adapter='school_news',url=source),doc)
+        src=dict(self.src,adapter='detail')
+        student.structured(self.c,src,page(self.url,'<main><h1>Xerrada IA</h1><time datetime="2027-03-16">Marzo</time></main>'))
+        student.structured(self.c,src,self.jsonld(location={}))
+        reasons={v[0]for v in self.c.execute("SELECT reason FROM review_queue")}
+        self.assertTrue({'school_news_review','future_unstructured','incomplete_structured_event'}<=reasons)
+        self.assertFalse(release.rows(self.c)['events'])
+
+    def test_speaker_card_uses_venue_not_chapter_city(self):
+        src=dict(self.src,adapter='detail',url=self.url,_channel=self.site,club_city='Barcelona')
+        html="""<h1>Club x IA aplicada</h1><p>Ponente: Aula Abierta</p>
+        <div><i class="fa-calendar"></i>14/01/2027 10:30 - 12:00</div>
+        <div><i class="fa-map-marker-alt"></i>Aula 24, Barcelona</div>"""
+        student.structured(self.c,src,page(self.url,html.replace('Barcelona','por anunciar')))
+        self.assertFalse(release.rows(self.c)['events'])
+        student.structured(self.c,src,page(self.url,html))
+        record,=release.rows(self.c)['events']
+        self.assertEqual((record['start'],record['city'],record['type']),('2027-01-14','Barcelona','Charlas'))
+        student.structured(self.c,src,page(self.url,html.replace('2027','2026')))
+        self.assertEqual(self.c.execute("SELECT last_activity_at FROM organizations").fetchone()[0],'2026-01-14')
+
+    def test_duplicates_need_same_site_institution_city_and_alias(self):
+        import listados
+        other=student.organization(self.c,(self.directory,'Club Barcelona',None),'Club Barcelona','Club',
+                              'Club Barcelona','UPC','Barcelona',[self.site])
+        foreign=student.organization(self.c,(self.directory,'Club Barcelona',None),'Club Barcelona','Club',
+                              'Club Barcelona','UB','Barcelona',[self.site])
+        listados.consolidate(self.c)
+        self.assertEqual(len(release.rows(self.c)['organizations']),3)
+        self.c.execute("UPDATE organization_channels SET enabled=0 WHERE organization_id=?",(foreign,))
+        listados.consolidate(self.c)
+        self.assertEqual(self.c.execute('SELECT status FROM organizations WHERE id=?',(other,)).fetchone()[0],'archived')

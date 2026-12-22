@@ -74,3 +74,128 @@ def scan(c,config):
                 supplement(c,'event',ident,(url,child['anchor'],None),'listing',child['url'],child['anchor'])
         each(c,rastreo.batch(c,{url:pending},limit=4),detail,nested=True)
     each(c,list(sources.values()),parse)
+
+
+def feed_links(c,src,doc):
+    """Descubrir exportaciones enlazadas, sin construir rutas de API por conjetura."""
+    import campus_sources
+    from student import channel,supplement,now
+    url,_,page=doc
+    home=src.get('_channel') or src['url']
+    host=charlas.domain(home)
+    if (src.get('x_signal') or src.get('kind')!='website' or not page or not host
+            or charlas.domain(url)!=host or host in charlas.PLATFORMS
+            or campus_sources.institutional(home,src.get('source_url'))):return
+    prefix=urlsplit(home).path.rstrip('/')+'/'
+    if not (urlsplit(url).path+'/').startswith(prefix):return
+    seen=set()
+    for a in page.select('a[href],link[rel~=alternate][href],link[type="text/calendar"][href]'):
+        href=a['href'].strip()
+        if href.startswith('webcal://'):href='https://'+href[9:]
+        target=descubrir.public_url(href,url)
+        if not target or charlas.domain(target)!=host:continue
+        parsed=urlsplit(target)
+        if parsed.fragment or not parsed.path.startswith(prefix):continue
+        if a.name=='link' and a.get('type')=='application/rss+xml' and not parsed.query:
+            if 'comments' in parsed.path or 'rss' in seen:continue
+            kind='rss'
+        elif ((parsed.path.lower().endswith('.ics') and not parsed.query)
+              or parsed.query=='ical=1' and parsed.path.rstrip('/')==urlsplit(url).path.rstrip('/')):
+            kind='ical'
+            if kind in seen:continue
+            channel(c,src['organization_id'],target,url,adapter=kind)
+        else:continue
+        seen.add(kind)
+        c.execute('INSERT OR REPLACE INTO talk_links VALUES(?,?,?,?,?)',(src['id'],target,url,kind,now()))
+        supplement(c,'organization',src['organization_id'],(url,str(a),None),'calendar',target,str(a))
+
+
+def feeds(c,sources,queue):
+    """Un titular RSS sirve para encontrar una ficha. Su publicación no fecha el acto."""
+    import panorama
+    from student import each
+    by_id={s['id']:s for s in sources}
+    selected={}
+    for channel,feed in c.execute("""SELECT channel,url FROM talk_links WHERE kind='rss'
+            AND datetime(observed)>datetime('now','-7 days') ORDER BY observed DESC,url"""):
+        if channel in by_id:
+            selected.setdefault(channel,dict(url=feed,adapter='rss',owner=channel))
+    def parse(c,src,doc):
+        home=by_id[src['owner']]
+        if charlas.domain(home['url'])!=charlas.domain(doc[0]):raise ValueError('RSS de otro dominio')
+        prefix=urlsplit(home['url']).path.rstrip('/')+'/'
+        for node in panorama.rss_items(doc[1]):
+            publication(c,home,doc,node)
+            title=node.findtext('title') or ''
+            target=descubrir.public_url(node.findtext('link'),doc[0])
+            if not target or charlas.domain(target)!=charlas.domain(doc[0]):continue
+            if not urlsplit(target).path.startswith(prefix):continue
+            if charlas.navigation(target,title):
+                queue(dict(home,_listing=doc[0]),target)
+    each(c,list(selected.values()),parse)
+
+
+def publication(c,home,doc,node):
+    """Actividad editorial acreditada. No equivale a haber celebrado un evento."""
+    from email.utils import parsedate_to_datetime
+    from zoneinfo import ZoneInfo
+    from student import supplement
+    import estilos
+    title=node.findtext('title') or ''
+    author=node.findtext('{http://purl.org/dc/elements/1.1/}creator') or ''
+    source=descubrir.public_url(node.findtext('link'),doc[0])
+    stamp=node.findtext('pubDate') or ''
+    if (not source or charlas.domain(source)!=charlas.domain(home['url'])
+            or len(estilos.norm(author))<4 or estilos.norm(author)!=estilos.norm(home['name'])
+            or not charlas.navigation(source,title)):return
+    if not urlsplit(source).path.startswith(urlsplit(home['url']).path.rstrip('/')+'/'):return
+    try:
+        posted=parsedate_to_datetime(stamp)
+        if not posted.tzinfo:return
+        day=posted.astimezone(ZoneInfo('Europe/Madrid')).date()
+    except (ValueError,TypeError,OverflowError):return
+    if not 0<(descubrir.today()-day).days<=365:return
+    org=home['organization_id']
+    last=c.execute("SELECT last_activity_at FROM organizations WHERE id=? AND status='active'",(org,)).fetchone()
+    if not last or last[0] and last[0]>=str(day):return
+    raw=doc[1].decode('utf-8','replace') if isinstance(doc[1],bytes) else doc[1]
+    if not all(x in raw for x in (author,stamp,source,title)):return
+    for field,value,quote in [('lastActivityAt',str(day),stamp),('publication',source,source),
+                              ('publicationAuthor',author,author),('publicationTitle',title,title)]:
+        supplement(c,'organization',org,(doc[0],raw,None),field,value,quote)
+    c.execute("UPDATE organizations SET last_activity_at=?,activity_state='active' WHERE id=?",(str(day),org))
+
+
+def credit(c,doc):
+    """El bloque Organiza de una ficha puede identificar un canal de club ya acreditado."""
+    from student import plain,destination,hold,supplement
+    if not doc or not doc[2]:return
+    url,_,page=doc
+    if not re.search(r'\b(?:organiza|organitza|organised by|organized by)\b',doc[1],re.I):return
+    rows=[row for row in c.execute("""SELECT id,source_url,organization_id FROM events WHERE status='active'
+             AND NOT EXISTS(SELECT 1 FROM approved_sources p WHERE p.kind='event' AND p.entity_id=events.id)""")
+          if destination(row[1])==destination(url)]
+    if len(rows)!=1:return
+    links={}
+    for label in page.select('p,h2,h3,h4,h5,strong,span'):
+        if not re.fullmatch(r'(?:organiza|organitza|organised by|organized by)\s*:?',plain(label),re.I):continue
+        logos=label.find_next_sibling()
+        if not logos or len(plain(logos))>180 or logos.find(['h2','h3','h4']):continue
+        for anchor in ([logos] if logos.name=='a' else logos.select('a[href]')):
+            target=descubrir.public_url(anchor.get('href'),url)
+            if not target:continue
+            links[destination(target)]=str(label)+str(logos)
+    if not links:return
+    owners={}
+    for org,link in c.execute("""SELECT ch.organization_id,ch.url FROM organization_channels ch
+              JOIN organizations o ON ch.organization_id=o.id WHERE o.status='active'
+              AND ch.kind='website' AND ch.enabled AND ch.verified_at IS NOT NULL"""):
+        if destination(link) in links:owners[org]=links[destination(link)]
+    if not owners:return
+    event,_,known=rows[0]
+    if len(owners)>1 or known and known not in owners:
+        hold(c,'event',url,'ambiguous_organizer',dict(organizations=sorted(owners)))
+        return
+    org,quote=next(iter(owners.items()))
+    supplement(c,'event',event,(url,quote,'Organiza + a[href]'),'organizationId',org,quote)
+    c.execute("UPDATE events SET organization_id=? WHERE id=? AND organization_id IS NULL",(org,event))

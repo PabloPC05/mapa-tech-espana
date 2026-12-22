@@ -69,7 +69,8 @@ def batch(c,details,limit=6):
     for group in details.values():
         def order(pair):
             priority,link=pair
-            return previous.get((link['id'],link['url']),0),priority
+            last=previous.get((link['id'],link['url']),0)
+            return not bool(link.get('_upcoming')),last,priority,link.get('_upcoming','')
         chosen.extend(link for _,link in sorted(group.values(),key=order)[:limit])
     c.executemany("INSERT OR REPLACE INTO detail_visits VALUES(?,?,?,?)",
                   [(link['id'],link['url'],turn,now()) for link in chosen])
@@ -663,3 +664,25 @@ def check_status(c,src,doc):
                 if c.execute('''SELECT 1 FROM evidence v WHERE v.event_id=? AND v.field_path='eligibility'
                         AND v.source_url=? AND v.document_sha256=?''',(ident,url,sha256(raw.encode()).hexdigest())).fetchone():
                     c.execute('UPDATE events SET verified_at=? WHERE id=?',(now(),ident))
+
+
+def reconcile_series(c,org,listing,records,observed):
+    """Una fecha que desaparece de una lista y se sustituye por otra no debe duplicar la serie."""
+    from student import hold
+    if len(records)<2 or not observed:return
+    rows=list(c.execute("""SELECT DISTINCT e.id,e.name,e.source_url,e.start FROM events e
+        JOIN source_records sr ON sr.event_id=e.id JOIN sources s ON sr.source_id=s.source_id
+        WHERE e.organization_id=? AND e.status='active' AND e.state='confirmed'
+              AND s.url=? AND sr.missing_since IS NULL""",(org,listing)))
+    current=[r for r in rows if r['id'] in observed]
+    for old in rows:
+        if old['id'] in observed:continue
+        family=[r for r in current if same_url(r['source_url'],old['source_url'])
+                and estilos.norm(r['name'])==estilos.norm(old['name'])]
+        if not family:continue
+        if not all(observed.values()):
+            hold(c,'event',listing,'listing_incomplete',dict(id=old['id']))
+            continue
+        if any(r['start']==old['start'] for r in family):continue
+        text='\n'.join(raw for _,raw in records)
+        review_status(c,old['source_url'],text,ident=old['id'],reason='missing_occurrence',source=listing)

@@ -319,9 +319,9 @@ def usable_channel(url):
     from urllib.parse import urlsplit
     try:domain=estilos.host(url)
     except ValueError:return False
-    return '.' in domain and not any(domain==s or domain.endswith('.'+s) for s in (
+    return '.' in domain and not domain.endswith('.') and not any(domain==s or domain.endswith('.'+s) for s in (
         'facebook.com','linkedin.com','x.com','twitter.com','youtube.com','youtu.be','threads.net',
-        'tiktok.com','twitch.tv','discord.gg','discord.com','wa.me','t.me','linktr.ee'))
+        'urldefense.com','tiktok.com','twitch.tv','discord.gg','discord.com','wa.me','t.me','linktr.ee'))
 
 
 def channel(c,ident,url,source,adapter=None):
@@ -331,7 +331,7 @@ def channel(c,ident,url,source,adapter=None):
     except ValueError:return
     kind={'luma.com':'luma','lu.ma':'luma','instagram.com':'instagram','meetup.com':'meetup',
           'github.com':'github','eventbrite.es':'eventbrite','eventbrite.com':'eventbrite'}.get(domain,'website')
-    if urlsplit(url).path.endswith('.ics'):kind='ical'
+    if adapter=='ical' or urlsplit(url).path.endswith('.ics'):kind='ical'
     c.execute('''INSERT INTO organization_channels(id,organization_id,kind,url,adapter,source_url,verified_at,enabled,next_check_at)
         VALUES(?,?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET verified_at=excluded.verified_at,source_url=excluded.source_url''',
         (key(ident,url),ident,kind,url,adapter or kind,source,now(),now()))
@@ -501,7 +501,10 @@ def each(c,sources,process,*,nested=False):
                 c.execute('SAVEPOINT one_source')
                 ancestry=tuple(x for x in (src.get('_channel'),src.get('_listing'),src.get('x_signal'),src['url']) if x)
                 token=TRACE.set(TRACE.get()+ancestry)
-                try:process(c,src,doc)
+                try:
+                    process(c,src,doc)
+                    if doc and doc[2] and src['adapter'] not in ('chapter_profile','symposium_detail'):
+                        agendas.credit(c,doc)
                 except Exception as exc:
                     c.execute('ROLLBACK TO one_source')
                     doc=exc
@@ -916,7 +919,14 @@ def structured(c,src,doc):
                 return change(c,org,url,dict(name=bevy.get('title'),startDate=bevy.get('start_date_iso')),state,
                               (url,str(node.string),'__NEXT_DATA__.props.pageProps.eventData.status'))
         row=descubrir.gdg_event(str(soup),url)
+        if not row and node:
+            day=descubrir.iso_day(bevy.get('start_date_iso')) or src.get('_upcoming')
+            if day and day>=str(descubrir.today()):
+                hold(c,'event',url,'incomplete_chapter_event',dict(start=day,organization=org,
+                     title=bevy.get('title'),channel=src.get('_channel'),selector='__NEXT_DATA__.props.pageProps.eventData'))
+                return
         if node and row and row['end']>=str(descubrir.local_day(row['city'])):
+            if charlas.TALK.search(row['name']) and row['type']=='Meetups':row['type']='Charlas'
             raw=str(node.string)
             if not organizer_matches(c,src,row):
                 hold(c,'event',url,'chapter_mismatch',row)
@@ -943,6 +953,7 @@ def structured(c,src,doc):
         try:items=list(descubrir.events(json.loads(raw)))
         except ValueError:continue
         records.extend((row,str(raw)) for row in items)
+    observed={}
     for row,raw in records:
         found=True
         target=descubrir.public_url(row.get('url') or url,url)
@@ -974,7 +985,11 @@ def structured(c,src,doc):
             if span:row=dict(row,startDate=str(span[0]),endDate=str(span[1]))
         if target.rstrip('/')==url.rstrip('/'):target=url
         item=panorama.session(row,target,dict(kind=src['kind'],url=url))
-        if not item:continue
+        if not item:
+            if (descubrir.iso_day(row.get('startDate')) or '')>=str(descubrir.today()):
+                hold(c,'event',url,'incomplete_structured_event',dict(title=row.get('name'),start=row['startDate'],
+                     organization=org,target=target,selector='JSON-LD Event'))
+            continue
         if not descubrir.iso_day(row.get('endDate')):
             item.update(end=None,endUnknown=True)
             item.pop('endAt',None)
@@ -1006,10 +1021,17 @@ def structured(c,src,doc):
             for field in ('start','end'):
                 quote=next(m[0] for pat in evidencia.DATES for m in pat.finditer(original_description) if m.groupdict().get('last'))
                 supplement(c,'event',ident,(url,raw,None),field,item[field],json_quote(raw,quote))
-        if ident:rastreo.signup(c,ident,url,item,signup)
+        if ident:
+            observed[ident]=True
+            rastreo.signup(c,ident,url,item,signup)
         if ident and src.get('anchor'):
             supplement(c,'event',ident,(src.get('_listing',src['direct'][0]),src['anchor'],'a[href]'),'channelLink',target,src['anchor'])
+    if len(records)>1:
+        if len(observed)!=len(records):observed[None]=False
+        rastreo.reconcile_series(c,org,url,records,observed)
+    if not found and charlas.club_card(c,src,doc):return
     if not found and campus.plain_session(c,src,doc):return
+    if not found and src.get('adapter')=='detail':charlas.future_review(c,src,doc)
     if not found and (charlas.TALK.search(text) or re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I)):
         result=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
         if result:hold(c,'event',url,'model_review',result)
@@ -1074,7 +1096,8 @@ def channels(c,config,scheduled=False):
     year=descubrir.today().year
     def queue(src,target,anchor=None):
         org=src['organization_id']
-        if target in known:return
+        target=target.partition('#')[0]
+        if not target or target in known or target.rstrip('/')==src['url'].rstrip('/'):return
         years=[int(v) for v in re.findall(r'(?<!\d)20\d{2}(?!\d)',target)]
         if years and max(years)<year:return
         if charlas.domain(target) in ('docs.google.com','forms.gle','forms.office.com'):return
@@ -1087,11 +1110,14 @@ def channels(c,config,scheduled=False):
         topic=re.sub(r'[-_/]+',' ',target+' '+(plain(anchor) if anchor else ''))
         if charlas.TALK.search(topic):priority-=2
         if charlas.AI.search(topic):priority-=2
-        details.setdefault(org,{}).setdefault(target,(priority,link))
+        if src.get('_upcoming'):priority=-10
+        group=details.setdefault(org,{})
+        if target not in group or priority<group[target][0]:group[target]=(priority,link)
     for src,target in campus.gdg_links(c,sources):queue(src,target)
     embeds=[]
     def chapter(c,src,doc):
         charlas.observe(c,src,doc)
+        charlas.chapter(c,src,doc,queue)
     chapters=[dict(s,adapter='chapter_profile') for s in sources if estilos.host(s['url'])=='gdg.community.dev']
     each(c,chapters,chapter)
     sources=[s for s in sources if estilos.host(s['url'])!='gdg.community.dev']
@@ -1135,6 +1161,7 @@ def channels(c,config,scheduled=False):
         else:
             if src.get('kind')=='website' and same_landing(src['url'],doc[0]):
                 charlas.observe(c,src,doc)
+                agendas.feed_links(c,src,doc)
                 if doc[2].select_one('blockquote.twitter-tweet'):embeds.append((src,doc))
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
@@ -1150,15 +1177,7 @@ def channels(c,config,scheduled=False):
                 base=estilos.host(doc[0]).removeprefix('www.')
                 subpage=(host in ('talks.'+base,'events.'+base,'agenda.'+base) and not campus.institutional(doc[0]))
                 if host!=base and host not in campus.PLATFORMS and not subpage:continue
-                if (same_landing(src['url'],doc[0]) and host==estilos.host(src['url']).removeprefix('www.')
-                        and host not in campus.PLATFORMS and urlsplit(target).path.endswith('.ics')
-                        and not urlsplit(target).query and not urlsplit(target).fragment
-                        and urlsplit(target).path.startswith(urlsplit(src['url']).path.rstrip('/')+'/')):
-                    if not c.execute('SELECT 1 FROM organization_channels WHERE organization_id=? AND url=?',
-                                     (src['organization_id'],target)).fetchone():
-                        channel(c,src['organization_id'],target,doc[0])
-                        supplement(c,'organization',src['organization_id'],(doc[0],str(a),'[href]'),'calendar',target,str(a))
-                    continue
+                if urlsplit(target).query=='ical=1':continue
                 if not subpage and urlsplit(target).path in ('','/'):continue
                 if re.search(r'\.(?:pdf|jpg|webp|png|svg|zip|ics|jpeg)$',urlsplit(target).path,re.I):continue
                 if not subpage and host not in campus.PLATFORMS and not (charlas.navigation(target,plain(a)) or
@@ -1173,6 +1192,7 @@ def channels(c,config,scheduled=False):
             return
         c.execute("UPDATE organization_channels SET failures=0,last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     each(c,sources,parse)
+    agendas.feeds(c,sources,queue)
     for src,doc in embeds:charlas.embedded(c,src,doc,queue)
     charlas.signals(c,[*sources,*chapters],queue)
     batch=rastreo.batch(c,details)
@@ -1187,13 +1207,14 @@ def channels(c,config,scheduled=False):
         if not (charlas.navigation(src['url'],'') and not re.search(r'/\d+(?:/|$)',path)):return
         base=charlas.domain(home)
         if not base or charlas.domain(doc[0]) not in (base,'talks.'+base,'agenda.'+base,'events.'+base):return
+        agendas.feed_links(c,src,doc)
         for a in doc[2].select('a[href]'):
             target=descubrir.public_url(a['href'],doc[0])
-            if not target or target in (home,doc[0]) or (src['organization_id'],target) in visited:continue
+            if not target or urlsplit(target).query=='ical=1' or target in (home,doc[0]) or (src['organization_id'],target) in visited:continue
             host=charlas.domain(target)
             if a.find_parent("blockquote",class_="twitter-tweet"):continue
             if host not in campus.PLATFORMS and (host!=charlas.domain(doc[0]) or not charlas.navigation(target,plain(a))):continue
-            if re.search(r'\.(?:jpg|jpeg|webp|png|svg|pdf|zip)$',urlsplit(target).path,re.I):continue
+            if re.search(r'\.(?:jpg|jpeg|webp|png|svg|pdf|zip|ics)$',urlsplit(target).path,re.I):continue
             inner=dict(src,url=home,_listing=doc[0])
             inner.pop('direct',None)
             queue(inner,target,a)
@@ -1259,6 +1280,7 @@ def refresh(c,scheduled=False):
         each(c,config[name],handler)
         c.commit()
     each(c,missing_profiles(c),campus.profile)
+    listados.consolidate(c)
     channels(c,config,scheduled=scheduled)
     agendas.scan(c,config)
     each(c,config['watch'],watch)

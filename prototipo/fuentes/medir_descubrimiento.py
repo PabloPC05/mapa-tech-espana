@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def identity(event):
     # Una sesión en otra ciudad o en otra fecha no recupera la misma ficha.
     from convocatorias import identity as source_identity
-    return (source_identity(event['url']),event.get('city'),event.get('start'),event.get('end'))
+    return (source_identity(event['url']),event.get('city'),event.get('start'),event.get('end') or event.get('start'))
 
 
 def compare(baseline,trial,seeds):
@@ -60,6 +60,7 @@ def contrast(previous,events):
     stats=Counter()
     channels={}
     detail=[]
+    changes=[]
     for event in sorted(events,key=lambda e:(e.get('start') or '9999',e['id'])):
         key=identity(event)
         title=norm(event['name'])
@@ -72,13 +73,14 @@ def contrast(previous,events):
         else:kind='nueva'
         titles.add(title)
         stats[kind]+=1
-        if event['type']!='Charlas':continue
         row=dict(titulo=event['name'],ciudad=event.get('city'),fecha=event.get('start'),
-                 fuente=event['url'],ia=bool(AI.search(event['name'])),resultado=kind)
+                 tipo=event['type'],fuente=event['url'],ia=bool(AI.search(event['name'])),resultado=kind)
+        if kind!='redescubierta':changes.append(row)
+        if event['type']!='Charlas':continue
         detail.append(row)
         channel=domain(event['url'])
         channels.setdefault(channel,Counter())[kind]+=1
-    return dict(eventos=dict(stats),sesiones_charlas=len(detail),
+    return dict(eventos=dict(stats),cambios=changes,sesiones_charlas=len(detail),
                 titulos_charlas=len({norm(e['titulo'])for e in detail}),
                 titulos_ia=len({norm(e['titulo'])for e in detail if e['ia']}),
                 ciudades=sorted({e['ciudad'] for e in detail if e['ciudad']}),

@@ -262,14 +262,28 @@ def follow(c,source,doc,accept,process,extra=None,limit=5,own=False):
         each(c,rastreo.batch(c,{url:work},limit=limit),process,nested=True)
 
 
+def school_topic(text):
+    import charlas
+    return (charlas.TALK.search(text) or charlas.AI.search(text) or
+            re.search(r'\b(?:tech challenge|hacka(?:th|t)[oó]n|data(?:th|t)[oó]n|ctf|taller(?:es)?|obradoiros?|workshops?|meetups?)\b',text,re.I))
+
+
 def article(c,src,doc):
     if domain(doc[0])!=domain(src['url']):raise ValueError('Cambio de boletín')
+    from student import hold,plain
+    body=doc[2].select_one('article,main,[role=main]') or doc[2]
+    title=plain(body.find('h1') or doc[2].find('title') or body)[:200]
+    topic=school_topic(title) or school_topic(src['url'].replace('-',' '))
+    if topic:
+        hit=re.search(r'.{0,80}(?:alumnado|alumnos|estudiant|estudant|universitari|graos?|grados?|m[aá]ster).{0,170}',plain(body),re.I)
+        hold(c,'event',doc[0],'school_news_review',dict(title=title,source=src.get('parent'),
+             quote=hit[0] if hit else title,link=src.get('trail',[])[-1][-1] if src.get('trail') else None))
     follow(c,src,doc,lambda a:bool(re.search(r'(techchallenge|hackathon|hacka?ton)',a['href'],re.I)),detail)
 
 
 def news(c,src,doc):
     from student import plain
-    follow(c,src,doc,lambda a:bool(re.search(r'\b(?:tech challenge|hackathon|ctf)\b',plain(a),re.I))
+    follow(c,src,doc,lambda a:bool(school_topic(plain(a)))
            and '/noticias/' in a['href'],article,own=True)
 
 

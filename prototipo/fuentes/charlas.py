@@ -28,6 +28,9 @@ def setup(c):
         event TEXT,source TEXT,PRIMARY KEY(event,source))""")
     c.execute("""CREATE TABLE IF NOT EXISTS school_offers(
         url TEXT PRIMARY KEY,title TEXT,dates TEXT,territory TEXT,source TEXT,quote TEXT,observed TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS social_contacts(
+        organization_id TEXT NOT NULL REFERENCES organizations,kind TEXT,url TEXT,directory TEXT,seen TEXT,
+        PRIMARY KEY(organization_id,url))""")
     c.execute("""CREATE TABLE IF NOT EXISTS directory_profiles(
         id TEXT PRIMARY KEY,organization_id TEXT NOT NULL REFERENCES organizations,
         handle TEXT NOT NULL,directory TEXT NOT NULL,seen TEXT NOT NULL,
@@ -99,6 +102,18 @@ def links_in_card(c,org,url,anchors):
             supplement(c,'organization',org,(url,str(a),None),'xReference',handle,str(a))
             continue
         if not href.startswith(('https://','http://')):continue
+        platform=domain(href)
+        profiles={'linkedin.com':('LinkedIn',r'/(?:company|school)/[\\w.-]+/?'),
+                  'youtube.com':('YouTube',r'/(?:@[\\w.-]+|(?:channel|c|user)/[\\w.-]+)/?'),
+                  't.me':('Telegram',r'/[a-zA-Z0-9_]{5,32}'),
+                  'linktr.ee':('Linktree',r'/[a-zA-Z0-9._]+/?')}
+        if platform in profiles:
+            label,pattern=profiles[platform]
+            if re.fullmatch(pattern,urlsplit(href).path):
+                target='https://'+platform+urlsplit(href).path.rstrip('/')
+                c.execute('INSERT OR REPLACE INTO social_contacts VALUES(?,?,?,?,?)',(org,label,target,url,now()))
+                supplement(c,'organization',org,(url,str(a),None),'contact',target,str(a))
+            continue
         for target in campus_sources.websites([a],url):
             host=domain(target)
             if not host or host in {'wa.link','linktr.ee','docs.google.com','forms.gle','tiktok.com'}:continue
@@ -232,37 +247,53 @@ def observe_results(c,previous,when,config):
     manual={v['id'] for v in config['events']}
     manual.update(r[0] for r in c.execute("SELECT entity_id FROM approved_sources WHERE kind='event'"))
     configured={s['url'] for group in ('directories','watch','events') for s in config.get(group,[])}
+    direct={s['url'] for group in ('directories','watch','events') for s in config.get(group,[])
+            if s.get('id') or s.get('adapter') in ('program','congreso_estudiantes','filosofia','cyberlehia')}
+    direct.update(url for directory in config.get('directories',[]) for url in directory.get('links',[]))
+    configured.update(direct)
     origins=defaultdict(set)
     for eid,feed in c.execute("SELECT event,source FROM observed_links"):origins[eid].add(feed)
-    by_url={url:(source,oid) for url,source,oid in c.execute(
+    by_url={(url,oid):source for url,source,oid in c.execute(
         'SELECT url,source_url,organization_id FROM organization_channels WHERE enabled AND verified_at IS NOT NULL')}
     totals=Counter()
-    discovered=dict(c.execute("SELECT url,directory FROM discovered_agendas"))
+    discovered=dict(c.execute("SELECT url,directory FROM discovered_agendas WHERE datetime(seen)>=datetime('now','-15 days')"))
+    channel_totals=defaultdict(Counter)
     new=[]
     for eid,name,kind,city,src,org in c.execute("""SELECT e.id,e.name,e.category,m.name,e.source_url,e.organization_id
             FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id WHERE e.status='active'
-            AND e.state='confirmed' AND e.end>=? ORDER BY e.start,e.id""",(str(descubrir.today()),)):
+            AND e.state='confirmed' AND coalesce(e.end,e.start)>=? ORDER BY e.start,e.id""",(str(descubrir.today()),)):
         title=estilos.norm(name)
         if eid in manual:status='manual'
         elif eid in known:
-            status=('reclasificada' if known[eid][1]!=kind else
+            status=('titulo_modificado' if known[eid][0]!=title else
+                    'reclasificada' if known[eid][1]!=kind else
                     'reactivada' if known[eid][2]!='active' else
                     'redescubierta' if eid in origins else 'conservada')
         else:status='repeticion' if title in seen else 'nueva'
         seen.add(title)
         totals[status]+=1
-        if status in ('nueva','repeticion','reclasificada'):
-            chain=sorted(origins[eid])
-            channels=[u for u in chain if u in by_url and by_url[u][1]==org]
-            agendas=[u for u in chain if u in discovered]
-            configured_roots=[u for u in chain if u in configured]
-            channel=next(iter(channels or agendas or configured_roots),None)
-            directory=by_url[channel][0] if channel in channels else discovered.get(channel)
+        chain=sorted(origins[eid])
+        channels=[u for u in chain if (u,org) in by_url]
+        agendas=[u for u in chain if u in discovered]
+        configured_roots=[u for u in chain if u in configured]
+        channel=next(iter(channels or agendas or configured_roots),None)
+        directory=by_url[channel,org] if channel in channels else discovered.get(channel)
+        if eid in manual:origin='manual'
+        elif src in configured or channel in direct:origin='ficha_configurada'
+        elif channel in configured:origin='indice_configurado'
+        elif any(domain(u)=='x.com' for u in chain):origin='pista_x'
+        elif channels or agendas:origin='descubierto'
+        else:origin='sin clasificar'
+        if status!='conservada':channel_totals[origin][status]+=1
+        if status in ('nueva','repeticion','reclasificada','titulo_modificado'):
             new.append(dict(id=eid,titulo=name,tipo=kind,ciudad=city,estado=status,
                 ia=bool(AI.search(name)),ficha=src,directorio=directory,canal=channel,
-                origen='configurado' if channel in configured else 'descubierto' if channels or agendas else 'sin clasificar',
-                recorrido=chain))
+                origen=origin,recorrido=chain))
     report=dict(eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
+        por_origen=dict(channel_totals),pendientes_fecha=c.execute(
+            "SELECT count(*) FROM events WHERE status='active' AND state='pending'").fetchone()[0],
+        fuentes_enlazadas=dict(c.execute('''SELECT kind,count(DISTINCT url) FROM talk_links
+            WHERE datetime(observed)>datetime('now','-7 days') GROUP BY kind''')),
         canales_nuevos=sum(key not in previous['channels'] for key, in c.execute(
             "SELECT id FROM organization_channels WHERE enabled AND verified_at IS NOT NULL")),
         organizaciones_nuevas=sum(key not in previous['organizations'] for key, in c.execute(
@@ -282,7 +313,7 @@ def metrics(c):
     for name,source,region,city in c.execute("""SELECT e.name,e.source_url,
            coalesce(m.region,'Sin territorio'),m.name
            FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id
-           WHERE e.status='active' AND e.category='Charlas' AND e.state='confirmed' AND e.end>=?""",
+           WHERE e.status='active' AND e.category='Charlas' AND e.state='confirmed' AND coalesce(e.end,e.start)>=?""",
            (str(descubrir.today()),)):
         label=estilos.norm(name)
         titles.add(label)
@@ -346,3 +377,169 @@ def offers(c):
         if upcoming:result.append(dict(url=url,title=title,source=name+' · Solicitud para centros',city=zone,
             start=upcoming[0],end=upcoming[-1],availableDates=upcoming,kind='Visita bajo reserva'))
     return sorted(result,key=lambda r:(not bool(AI.search(r['title'])),r['start'],r['url']))
+
+
+def chapter(c,src,doc,queue):
+    """Los próximos eventos de un capítulo tienen prioridad sobre el archivo mensual."""
+    from student import destination,supplement,json_quote,organizer_matches
+    from zoneinfo import ZoneInfo
+    import descubrir
+    node=doc[2].find('script',id='__NEXT_DATA__')
+    if not node or not node.string:return
+    raw=str(node.string)
+    try:
+        props=json.loads(raw)['props']['pageProps']
+        group=props['chapterData']
+        entries=props['customBlockData']['prefetchedData']
+        if (not group.get('id') or destination(group['url'])!=destination(src['url'])
+                or destination(group['url'])!=destination(doc[0])
+                or estilos.norm(group['title'])!=estilos.norm(src['name'])):return
+    except (TypeError,KeyError,ValueError,AttributeError):return
+    def walk(obj):
+        if isinstance(obj,dict):
+            if obj.get('chapter_id')==group['id'] and obj.get('start_date'):yield obj
+            else:
+                for v in obj.values():yield from walk(v)
+        elif isinstance(obj,list):
+            for v in obj:yield from walk(v)
+    past=[]
+    today=descubrir.today()
+    for item in walk(entries):
+        url=descubrir.public_url(item.get('url'),doc[0])
+        if not url or not item.get('title') or not organizer_matches(c,src,dict(url=url)):continue
+        if item.get('is_hidden') or item.get('status') in ('Cancelled','Canceled','Draft'):continue
+        try:
+            stamp=datetime.fromisoformat(item['start_date'])
+            if not stamp.tzinfo:continue
+            day=stamp.astimezone(ZoneInfo('Europe/Madrid')).date()
+        except (ValueError,TypeError,OverflowError):continue
+        if day>=today:
+            queue(dict(src,_upcoming=str(day)),url)
+        elif (today-day).days<=365:past.append((day,url,item['start_date']))
+    if past:
+        day,target,stamp=max(past)
+        ident=src['organization_id']
+        last=c.execute('SELECT last_activity_at FROM organizations WHERE id=?',(ident,)).fetchone()
+        if last and (not last[0] or last[0]<str(day)):
+            # El archivo prueba actividad pública del capítulo, no asistencia ni aforo.
+            supplement(c,'organization',ident,(doc[0],raw,None),'lastActivityAt',str(day),json_quote(raw,stamp))
+            supplement(c,'organization',ident,(doc[0],raw,None),'activityListing',target,json_quote(raw,target))
+            c.execute("""UPDATE organizations SET last_activity_at=?,activity_state='active'
+                         WHERE id=? AND status='active'""",(str(day),ident))
+
+
+def future_review(c,src,doc):
+    """Texto libre con indicios de fecha. No derivar sede, inscripción o día de una mención."""
+    from student import hold,plain
+    import descubrir,evidencia
+    url,text,soup=doc
+    if not soup:return
+    for card in soup.select('article,.event-card,[itemtype$="/Event"]')[:35] or [soup.find('main') or soup]:
+        excerpt=plain(card)
+        if not (TALK.search(excerpt) or AI.search(excerpt) or re.search(r'\b(?:meetup|taller|datathon|workshop|hackathon|CTF)\b',excerpt,re.I)):continue
+        stamp=next((x['datetime'] for x in card.select('time[datetime]')
+                   if (descubrir.iso_day(x['datetime']) or '')>=str(descubrir.today())),None)
+        point=0
+        if not stamp:
+            for pattern in evidencia.DATES:
+                for m in pattern.finditer(excerpt):
+                    try:_,end=evidencia.interval(m.group())
+                    except (ValueError,TypeError):continue
+                    if end>=descubrir.today():
+                        point=m.start()
+                        stamp=m.group()
+                        break
+                if stamp:break
+        if not stamp:
+            match=re.search(r'\b(?:20\d\d-\d\d-\d\d|\d{1,2}[/-]\d{1,2}[/-]20\d\d)\b',excerpt)
+            if match:
+                try:
+                    value=match[0].replace('/','-')
+                    day=datetime.strptime(value,'%Y-%m-%d' if len(value.split('-')[0])==4 else '%d-%m-%Y').date()
+                    if day>=descubrir.today():point=match.start();stamp=match[0]
+                except ValueError:pass
+        if stamp:
+            hold(c,'event',url,'future_unstructured',dict(organization=src.get('organization_id'),
+                 quote=excerpt[max(point-120,0):point+230],stamp=stamp,channel=src.get('_channel') or src.get('url',url)))
+
+
+def social_links(c):
+    """Referencias públicas de contacto, fuera de la cola de descargas."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='directory_profiles'").fetchone():return {}
+    ids={row[0]:row[1] for row in c.execute('SELECT id,organization_id FROM organization_channels')}
+    ids.update({d['id']:d['organization_id'] for d in directories(c)})
+    links=defaultdict(list)
+    for org,kind,url in c.execute('''SELECT organization_id,kind,url FROM social_contacts
+            WHERE datetime(seen)>=datetime('now','-30 days') AND url IN
+             (SELECT url FROM social_contacts GROUP BY url HAVING count(DISTINCT organization_id)=1)
+             ORDER BY url'''):
+        links[org].append(dict(kind=kind,url=url))
+    for handle,kind,owner in ownership(c):
+        if kind=='club' and owner in ids:
+            links[ids[owner]].append(dict(kind='x',url='https://x.com/'+handle))
+    return links
+
+
+def club_card(c,src,doc):
+    """Tarjeta de ponencia con calendario, ponente y lugar explícitos en la propia web."""
+    import descubrir,geografia,panorama,rastreo,campus_sources
+    from student import plain,supplement,organizer_matches,hold
+    url,text,page=doc
+    home=src.get('_channel')
+    if (src.get('adapter')!='detail' or not home or src.get('x_signal')
+            or domain(url)!=domain(home) or domain(home) in PLATFORMS
+            or campus_sources.institutional(home,src.get('source_url'))
+            or len(page.select('h1'))!=1):return
+    dates=page.select('i.fa-calendar, i.fa-calendar-alt, i.fa-calendar-days')
+    places=page.select('i.fa-map-marker-alt, i.fa-location-dot, i.fa-map-marker')
+    if len(dates)!=1 or len(places)!=1:return
+    day=plain(dates[0].parent)
+    where=plain(places[0].parent)
+    title=plain(page.h1)
+    if not (6<len(title)<=170 and where in text and day in text and title in text):return
+    speaker=re.search(r'\b(?:ponente|speaker|relator|ponent|hizlaria)\s*:\s*[\w-]+',text,re.I)
+    if not speaker:return
+    m=re.fullmatch(r'(\d{1,2}/\d{1,2}/20\d\d) (\d\d?:\d\d) [-–] (\d\d?:\d\d)',day)
+    if not m:return
+    try:
+        stamp=datetime.strptime(m[1],'%d/%m/%Y').date()
+        start,end=[datetime.strptime(t,'%H:%M').time() for t in m.groups()[1:]]
+    except ValueError:return
+    if end<=start or re.search(r'\b(?:cancelad[ao]|ajornat|aplazad[ao]|postponed|online|suspendid[ao])\b',text,re.I):return
+    # El dominio solo no demuestra que la asociación anuncie un acto propio.
+    brand=src['name'].split(' (')[0].strip()
+    if len(brand)<4 or not re.search(r'(?<!\w)'+re.escape(brand)+r'(?!\w)',title,re.I):return
+    if not organizer_matches(c,src,dict(url=url,organizer=src['name'])):return
+    oid=src['organization_id']
+    today=descubrir.today()
+    if stamp<today:
+        if (today-stamp).days<=365:
+            last=c.execute('SELECT last_activity_at FROM organizations WHERE id=?',(oid,)).fetchone()
+            if last and (not last[0] or last[0]<str(stamp)):
+                supplement(c,'organization',oid,doc,'lastActivityAt',str(stamp),day)
+                supplement(c,'organization',oid,doc,'activityListing',url,title)
+                c.execute("UPDATE organizations SET last_activity_at=?,activity_state='active' WHERE id=? AND status='active'",
+                          (str(stamp),oid))
+        return True
+    # La ciudad ha de leerse en un segmento de la sede, nunca heredarse de la asociación.
+    cities={}
+    for segment in re.split(r'[,;·]',where):
+        matches=re.fullmatch(r'(?:EPS |Campus (?:de )?)?([\w À-ÿ-]+?)(?: \([A-Z0-9]+\))?',segment.strip())
+        if not matches:continue
+        city=geografia.canonical_city(matches[1])
+        if city:cities[city]=matches[1]
+    if len(cities)!=1 or src.get('club_city') and geografia.canonical_city(src['club_city']) not in cities:
+        hold(c,'event',url,'venue_review',dict(title=title,quote=where,date=day))
+        return True
+    city,quote=next(iter(cities.items()))
+    if (stamp-today).days>365:return
+    category=panorama.category(title)
+    if category=='Conferencias':category='Charlas'
+    event=dict(name=title,url=url,city=city,type=category,start=str(stamp),end=str(stamp),
+               startAt=datetime.combine(stamp,start).isoformat(),endAt=datetime.combine(stamp,end).isoformat(),
+               place=dict(venue=where,source=url))
+    fields={k:(event[k],day) for k in ('start','end','startAt','endAt')}
+    fields.update(name=(title,title),city=(city,quote),eligibility=('organizer',title),
+                  **{'place.venue':(where,where),'speaker':(speaker[0],speaker[0])})
+    rastreo.session(c,oid,event,doc,fields,single=True)
+    return True

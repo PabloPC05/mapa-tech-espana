@@ -21,6 +21,8 @@ def location_key(event):
 
 
 def rows(c):
+    import charlas
+    socials=charlas.social_links(c)
     result={name:[] for name in FILES}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
@@ -76,6 +78,7 @@ def rows(c):
                         activityStatus=review[0] if review else ('active' if r['last_activity_at'] else 'pending'),
                         city=geo['name'] if geo else None,region=geo['region'] if geo else None,province=geo['province'] if geo else None,
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
+                    item['channels'].extend(socials.get(ident,[]))
                     for link in item['channels']:estilos.host(link['url'])
                     profile=c.execute("SELECT value_json FROM evidence WHERE organization_id=? AND field_path='profile' ORDER BY id DESC LIMIT 1",(ident,)).fetchone()
                     if profile:

@@ -207,3 +207,40 @@ def registry(c,src,doc):
             charlas.links_in_card(c,ident,url,anchors)
         count+=1
     if not count:raise ValueError('Registro sin fichas reconocibles')
+
+
+def consolidate(c):
+    """Una misma web, campus y marca. Mantener el historial de los alias."""
+    from student import hold,reviewed,supplement,channel
+    from collections import defaultdict
+    groups=defaultdict(list)
+    for row in c.execute("""SELECT o.id,o.name,o.university_id,o.municipality_id,m.name city,ch.url,
+             o.source_url,(SELECT count(*) FROM events e WHERE e.organization_id=o.id) uses
+             FROM organizations o JOIN organization_channels ch ON ch.organization_id=o.id
+             LEFT JOIN municipalities m ON m.id=o.municipality_id
+             WHERE o.status='active' AND ch.kind='website' AND ch.enabled AND ch.verified_at IS NOT NULL
+             ORDER BY uses DESC,o.rowid"""):
+        groups[row['url']].append(row)
+    for url,rows in groups.items():
+        if len(rows)<2:continue
+        def aliases(row):
+            short=row['name'].split(' (')[0].replace('@','at')
+            key=estilos.norm(short)
+            city=estilos.norm(row['city'] or '')
+            return {key,key.removesuffix(city)}-{''}
+        a,b=rows[:2]
+        same=aliases(a)&aliases(b)
+        if (len(rows)!=2 or not a['university_id'] or not a['municipality_id'] or
+                a['university_id']!=b['university_id'] or a['municipality_id']!=b['municipality_id']
+                or not any(len(k)>=4 for k in same) or b['uses'] or reviewed(c,'organization',b['id'])):
+            hold(c,'organization',url,'shared_website',dict(ids=sorted(r['id']for r in rows)))
+            continue
+        if not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(a['id'],)).fetchone():continue
+        ref=c.execute("""SELECT e.source_url,d.body,e.quote FROM evidence e JOIN documents d ON e.document_sha256=d.digest
+            WHERE e.organization_id=? AND e.field_path='name' AND e.quote IS NOT NULL
+            ORDER BY e.id DESC LIMIT 1""",(b['id'],)).fetchone()
+        if not ref:continue
+        supplement(c,'organization',a['id'],(ref[0],ref[1],None),'directoryAlias',b['name'],ref[2])
+        for link,source,kind in c.execute("SELECT url,source_url,adapter FROM organization_channels WHERE organization_id=? AND enabled",(b['id'],)).fetchall():
+            channel(c,a['id'],link,source,kind)
+        c.execute("UPDATE organizations SET status='archived',status_reason='directory_alias' WHERE id=?",(b['id'],))
