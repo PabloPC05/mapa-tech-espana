@@ -31,6 +31,7 @@ def enrich(c,events):
         if first in logos:
             logos[event['id']]={k:v for k,v in logos[first].items() if k not in ('point','address','venue','geo')}
     for event in events:
+        if event.get('modality')=='online':continue
         brand=logos.get(event['id'],{})
         place=event.get('place') or {}
         if brand.get('point') and not place.get('point') and brand.get('geo') and brand.get('source')==event['url']:
@@ -74,7 +75,7 @@ def cycle(c,mode,root,warnings=None):
                 student.each(c,selected,handler)
                 partial=True
     if full:
-        student.refresh(c)
+        student.refresh(c,scheduled=mode=='tick')
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_scanned',?)",(student.now(),))
         c.commit()
         estilos.prune_cache()

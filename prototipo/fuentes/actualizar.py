@@ -108,7 +108,11 @@ def update(c,mode):
             import worker,student
             report['scope']='student'
             report['estudiantil']={}
+            started=student.now()
+            complete_before=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
+            success=False
             report['estudiantil']=worker.cycle(c,mode,tracker.ROOT,report['alertas'])
+            success=True
             return
         if not c.execute('SELECT 1 FROM events').fetchone():
             tracker.seed(c)
@@ -176,15 +180,22 @@ def update(c,mode):
         report['ultimaEjecucion']=tracker.now().isoformat()
         if report.get('scope')=='student':
             import rastreo
+            config={}
             try:
                 report.update(student.discovery_counts(c))
-                report['calidad']=rastreo.metrics(c,student.configuration())
+                config=student.configuration()
+                report['calidad']=rastreo.metrics(c,config)
+                complete=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
+                effective='full' if complete and complete!=complete_before else mode
+                if not success:c.rollback()
+                report['ultimas_72h']=rastreo.history(c,started,effective,success)
                 stale=report['calidad']['sin_verificar_72h']
                 if stale:report['alertas'].append(f'Fichas sin verificar en 72 horas · {len(stale)}')
             except (OSError,ValueError,TypeError,KeyError) as exc:
                 report['alertas'].append('Medición incompleta · '+error_text(exc))
-            report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored')]
-            report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion'] if r['failures']>=3)
+            report['monitorizacion']=list(rastreo.monitored_sources(c,config))
+            report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion']
+                                     if r['vigente'] and r['failures']>=3)
             report['catalogo']={t:dict(c.execute(f'SELECT status,count(*) FROM {t} GROUP BY status')) for t in student.TABLE.values()}
             report['review_queue']=dict(c.execute('SELECT kind,count(*) FROM review_queue GROUP BY kind'))
             report['submissions']=dict(c.execute('SELECT status,count(*) FROM submissions GROUP BY status'))

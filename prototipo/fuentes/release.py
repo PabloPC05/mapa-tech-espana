@@ -37,7 +37,7 @@ def rows(c):
                       sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
             if table=='events':
                 data=json.loads(r['payload'])
-                for field in ('type','city','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
+                for field in ('type','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 for field in ('place','registration'):
                     for k in ('url','source'):

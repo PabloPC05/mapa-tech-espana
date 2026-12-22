@@ -343,8 +343,24 @@ def cyberlehia(c,src,doc):
         if opening and closing and opening<=closing<stamp:
             item['registration']=dict(source=url,url=target,opens=str(opening),closes=str(closing))
             for field in ('opens','closes'):fields['registration.'+field]=(item['registration'][field],window[0])
-    if save_event(c,ident,item,None,doc,fields,reschedule=True) and item.get('registration'):
-        proof(c,'event',ident,(url,str(anchor),'a[href]'),'registration.url',target,str(anchor))
+    def publish(code,record,evidence):
+        if save_event(c,code,record,None,doc,evidence,reschedule=True) and record.get('registration'):
+            proof(c,'event',code,(url,str(anchor),'a[href]'),'registration.url',target,str(anchor))
+    publish(ident,item,fields)
+    phase=re.search(r'Primera fase \(Online CTF\): Del (\d{1,2}) al (\d{1,2}) de ([a-z]+)\.',text,re.I)
+    if not phase:return
+    first,last=[day(n+' de '+phase[3]+' de '+year[1]) for n in phase.group(1,2)]
+    if not first or not last or not (first<=last<stamp and descubrir.today()<=last):return
+    title='CyberLehia '+year[1]+' · CTF en línea'
+    remote=dict(name=title,url=url,type='CTF',city=None,region='País Vasco',modality='online',
+                start=str(first),end=str(last))
+    remote_fields=dict(eligibility=('audience',audience),name=(title,year[0]),year=(year[1],year[0]),
+                       modality=('online',phase[0]),region=('País Vasco',audience),
+                       start=(str(first),phase[0]),end=(str(last),phase[0]))
+    if item.get('registration') and opening<=last:
+        remote['registration']=dict(item['registration'])
+        for attr in ('opens','closes'):remote_fields['registration.'+attr]=fields['registration.'+attr]
+    publish(key('cyberlehia','ctf',year[1]),remote,remote_fields)
 
 
 def ciberseg(c,src,doc):
@@ -353,7 +369,7 @@ def ciberseg(c,src,doc):
     from bs4 import BeautifulSoup
     url,text,soup=doc
     if url!=src['url']:raise ValueError('Cambio de sede electrónica')
-    audience=require(r'Delegaciones de Estudiantes de la Escuela Politécnica Superior',text)[0]
+    audience=re.search(r'Delegaciones de Estudiantes de la Escuela Politécnica Superior',text)
     venue=require(r'Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá',text)[0]
     title=next(plain(h) for h in soup.select('h3') if 'JORNADAS DE SEGURIDAD Y CIBERDEFENSA' in plain(h))
     when=require(r'\b(\d{1,2}) y ('+DATE+')',text)
@@ -378,7 +394,15 @@ def ciberseg(c,src,doc):
             fields['startAt']=(item['startAt'],hour)
         save_event(c,ident,item,None,page,fields,reschedule=True,
                    extra_proofs=[((site,location,None),'city',city,city)])
-    save(doc,title,'Conferencias',venue,first,last,when[0],audience)
+    if audience:
+        save(doc,title,'Conferencias',venue,first,last,when[0],audience[0])
+    else:
+        # La prioridad del alumnado en los talleres no acredita las charlas del congreso.
+        from student import hold
+        ident=key('ciberseg',first.year,estilos.norm(title))
+        c.execute("""UPDATE events SET status='quarantine',status_reason='missing_eligibility'
+                     WHERE id=? AND status='active' AND source_url=?""",(ident,url))
+        hold(c,'event',url,'missing_eligibility',dict(name=title))
     link=next((a for a in soup.select('a[href]') if plain(a)=='Talleres'),None)
     if link is None:return
     target=descubrir.public_url(link['href'],url)

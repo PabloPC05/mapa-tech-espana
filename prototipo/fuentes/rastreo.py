@@ -1,9 +1,52 @@
 """Planificación e identidad de las sesiones de los canales estudiantiles."""
+from datetime import datetime,timedelta,timezone
 import json
+import socket
+import subprocess
 import estilos
 
 
+def diagnostic(exc):
+    # No registrar la orden de curl, cabeceras ni la URL de una redirección.
+    if isinstance(exc,socket.gaierror):return 'dns'
+    if isinstance(exc,(TimeoutError,subprocess.TimeoutExpired)):return 'timeout'
+    if isinstance(exc,subprocess.CalledProcessError):
+        return {6:'dns',7:'conexion',28:'timeout',35:'tls',60:'certificado'}.get(exc.returncode,'transporte')
+    if isinstance(exc,ValueError):
+        msg=str(exc)
+        if msg in ('robots','robots sin confirmar','espera larga'):return msg
+        if msg.startswith('HTTP ') and len(msg)==8 and msg[5:].isdigit():return msg
+        return 'validacion'
+    return 'interno'
+
+
+def channel_failure(c,source):
+    if not source.get('organization_id') or not source.get('id'):return
+    c.execute("""UPDATE organization_channels SET failures=failures+1,
+        next_check_at=datetime('now',CASE WHEN failures=0 THEN '+12 hours'
+             WHEN failures=1 THEN '+24 hours' ELSE '+48 hours' END) WHERE id=? AND url=?""",
+        (source['id'],source['url']))
+
+
+def history(c,started,mode,ok):
+    c.execute("""CREATE TABLE IF NOT EXISTS scan_history(
+        started TEXT PRIMARY KEY,finished TEXT,mode TEXT,success INTEGER,attempts INTEGER,errors INTEGER)""")
+    c.execute("""INSERT OR REPLACE INTO scan_history
+        SELECT ?,datetime('now'),?,?,count(*),count(error) FROM monitored
+        WHERE datetime(last_attempt)>=datetime(?)""",(started,mode,int(ok),started))
+    c.execute("DELETE FROM scan_history WHERE finished<datetime('now','-30 days')")
+    c.commit()
+    return dict(c.execute("""SELECT min(started) desde,count(*) ciclos,
+        count(CASE WHEN success THEN 1 END) correctos,
+        count(CASE WHEN mode='full' AND success THEN 1 END) completos,
+        coalesce(max(gap),0) intervalo_maximo_minutos
+        FROM (SELECT *,round((julianday(started)-julianday(lag(started) OVER (ORDER BY started)))*1440,1) gap
+        FROM scan_history WHERE datetime(started)>=datetime('now','-72 hours'))""").fetchone())
+
+
 def setup(c):
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='monitored'").fetchone():
+        c.execute("DELETE FROM monitored WHERE kind='convocatoria' AND datetime(last_attempt)<datetime('now','-90 days')")
     c.execute("""CREATE TABLE IF NOT EXISTS detail_visits(
         channel TEXT, url TEXT, turn INTEGER NOT NULL, visited TEXT NOT NULL,
         PRIMARY KEY(channel,url))""")
@@ -141,6 +184,14 @@ def due(c,config,stamp):
             yield group,src
 
 
+def monitored_sources(c,config):
+    """Conservar el historial. No alertar por índices que ya no están configurados."""
+    configured={row['url'] for row in config.get('watch',()) if row.get('adapter')=='symposium'}
+    for row in c.execute('SELECT * FROM monitored ORDER BY url'):
+        current=row['kind']!='symposium' or 'watch' not in config or row['url'] in configured
+        yield dict(row,vigente=current)
+
+
 def metrics(c,config):
     from collections import Counter
     manual={e['id'] for e in config['events']}
@@ -149,7 +200,12 @@ def metrics(c,config):
          FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id WHERE e.status='active'"""))
     origins=Counter(estilos.host(row[1]).removeprefix('www.') for row in rows if row[0] not in manual)
     auto=[row for row in rows if row[0] not in manual]
-    return dict(automaticos_por_dominio=dict(origins.most_common()),
+    errors=Counter((r['error'] or 'desconocido').partition(' · ')[0] for r in monitored_sources(c,config)
+                   if r['vigente'] and r['failures'])
+    return dict(errores_por_motivo=dict(errors.most_common()),
+                canales_en_espera=c.execute("""SELECT count(*) FROM organization_channels
+                    WHERE enabled AND failures>0 AND datetime(next_check_at)>datetime('now')""").fetchone()[0],
+                automaticos_por_dominio=dict(origins.most_common()),
                 urls_distintas_automaticas=len({r[1] for r in auto}),
                 automaticos_por_categoria=dict(Counter(r[8] for r in auto).most_common()),
                 dominios_automaticos=len(origins),
@@ -160,7 +216,7 @@ def metrics(c,config):
                 con_fecha=sum(bool(row[6]) for row in rows),
                 sin_verificar_72h=[r[0] for r in c.execute("""SELECT id FROM events WHERE status='active'
                     AND datetime(verified_at)<datetime('now','-72 hours') ORDER BY id""")],
-                fuentes_con_error=c.execute('SELECT count(*) FROM monitored WHERE failures>0').fetchone()[0],
+                fuentes_con_error=sum(errors.values()),
                 detalles_intentados=c.execute('SELECT count(*) FROM detail_visits').fetchone()[0])
 
 

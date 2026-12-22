@@ -395,6 +395,12 @@
     }
   ],
   "watch": [
+    {"adapter": "rss", "section": "student_security", "publisher": "Tecnología Educativa · Canarias", "url": "https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/category/ciberseguridad/feed/"},
+    {"adapter": "hack_directory", "url": "https://saraoia.com/hackathons"},
+    {"adapter": "school_visits", "url": "https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes"},
+    {"adapter": "fp_sitemap", "url": "https://www.caixabankdualiza.es/post-sitemap.xml"},
+    {"adapter": "stem_programs", "url": "https://astifoundation.com/"},
+    {"adapter": "school_news", "url": "https://www.fic.udc.es/es/rss"},
     {"adapter": "cyberlehia", "url": "https://cyberlehia.fpeuskadi.eus/es/conoce-cyberlehia/fases-y-bases/"},
     {"adapter": "ciberseg", "url": "https://ciberseg.uah.es/", "location": "https://escuelapolitecnica.uah.es/es/escuela/localizacion/"},
     {"adapter": "symposium", "url": "https://eventos.comillas.edu/sitemap.xml"},

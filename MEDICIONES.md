@@ -1,5 +1,43 @@
 # Medición de la agenda
 
+## Tercera medición del 22 de diciembre de 2026
+
+### Qué se recupera partiendo de cero
+
+El catálogo con historial conserva 67 eventos, 100 organizaciones y 4 proyectos. Para medir cuántos eventos puede reconstruir el rastreador por sí solo, se creó una copia sin SQLite ni caché y se vació exclusivamente el array `events` de `student.json`. Se conservaron los índices, directorios y canales. Al comparar dos ejecuciones se cuenta una sola vez cada coincidencia de URL, municipio, inicio y fin. Se normalizan la barra final, el prefijo www y los parámetros publicitarios. Las rutas de Joomla de la URJC con el mismo identificador y título de artículo se consideran equivalentes. Las dos sesiones de Móstoles tienen fechas distintas.
+
+| Indicador | Base en `1865f40` | Ensayo sin semillas |
+|---|---:|---:|
+| Eventos reconstruidos | 57 | 64 |
+| Editoriales recuperados | 3 de 13 | 10 de 13 |
+| Hackathones | 3 | 9 |
+| CTF | 0 | 1 |
+
+La agenda publicada contabiliza 54 altas automáticas y 13 editoriales. Siete de estas últimas se han encontrado por primera vez en índices independientes. Se conservan sus identificadores anteriores y su clasificación editorial. El ensayo reconstruye las 54 automáticas y 10 editoriales. La cobertura de la muestra conocida es del 95,5 %. No hay un censo nacional completo con el que calcular el porcentaje de eventos existentes que se descubren. FIRST LEGO League aporta 28 sedes. Los 64 eventos proceden de 25 dominios.
+
+| Punto de partida | Resultado corroborado en la convocatoria |
+|---|---|
+| [Directorio de hackathones](https://saraoia.com/hackathons) | [BeyondCode](https://luma.com/6hfklip9) en Fuenlabrada y [HackUC3M](https://www.hackuc3m.com/) en Leganés |
+| [Orientación de la URJC](https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes) | [Dos sesiones del mismo taller](https://www.urjc.es/universidad/institutos-y-centros/9268-hackathon-resolviendo-problemas-reales-de-empresas) en Móstoles |
+| [Índice de Dualiza](https://www.caixabankdualiza.es/post-sitemap.xml) | [Hackathon FP UP](https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/) en Valladolid |
+| [Fundación ASTI](https://astifoundation.com/) | [Final de robótica](https://astichallenge.com/) en Burgos |
+| [Boletín de la FIC](https://www.fic.udc.es/es/rss) | [Final de HPE CDS](https://cdstechchallenge.com/) en Las Rozas de Madrid |
+
+Siguen dependiendo de la ficha inicial [Captura a Bandeira](https://capturaabandeira.es/), [Human AI](https://humanai.solstic.io/) e [Impacthon](https://impacthon.osix.tech/). La revisión de una URL ya conocida es distinta de descubrirla.
+
+### Cambios observados durante las pruebas
+
+- [CyberLehia](https://cyberlehia.fpeuskadi.eus/es/conoce-cyberlehia/fases-y-bases/) publica un CTF en línea del 14 al 18 de enero de 2027 para alumnado de FP de Euskadi y una final presencial en Bilbao. Solo la final lleva municipio. Se comprobó la ficha a 390 y 1440 píxeles en WebKit.
+- La [portada de Ciberseg](https://ciberseg.uah.es/) dejó de mencionar a las delegaciones de estudiantes como organizadoras. La jornada general pasó a revisión. Se mantuvieron dos [talleres](https://ciberseg.uah.es/talleres) que dan prioridad a estudiantes. Una primera ejecución había perdido los tres registros por depender de una misma frase.
+- [La convocatoria canaria de la National Cyber League](https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/2026/11/18/ciberliga-2026/) entra como noticia. La fecha y hora por centro siguen pendientes.
+- En la prueba aislada de 64 eventos fallaron 17 de las 273 URL monitorizadas. El dominio, la causa del fallo y el último intento están en el informe privado. Un error de red conserva los datos verificados previamente.
+
+### Comprobaciones y operación
+
+Desde la raíz, `python prototipo/fuentes/medir_descubrimiento.py --sin-semillas` repite la medición. La cola rota entre ciclos y las páginas de origen pueden cambiar. La prueba local de recuperación restauró una copia de SQLite, comprobó la integridad y las claves externas, publicó dos veces con idéntica revisión, conservó 67 fichas ante una interrupción total simulada y rechazó una caída superior al 30 %. La auditoría leyó las 67 fichas sin JavaScript y encontró 43 páginas de ciudad.
+
+El informe privado distingue los ciclos correctos de las fuentes individuales con errores. `ultimas_72h` muestra el primer inicio observado en la ventana, los ciclos, los barridos completos correctos y el intervalo máximo entre inicios. El historial local comienza con esta versión y se conserva 30 días. Los datos iniciales aún no acreditan 72 horas de funcionamiento continuo. En los barridos programados, un canal de organización con fallos espera 12, 24 y después 48 horas. Una actualización explícita con `--full` permite reintentar. Los índices de Symposium retirados quedan identificados como históricos.
+
 ## Segunda medición del 22 de diciembre de 2026
 
 Se comparó `64b9de6` con dos ejecuciones completas sobre el historial y un reintento de siete páginas que habían redirigido a la plantilla antigua de Symposium. Se conservan las 13 fichas editoriales de `student.json`. En el conjunto publicado no se perdió ninguno de los 58 identificadores anteriores.

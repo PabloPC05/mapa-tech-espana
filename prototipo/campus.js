@@ -33,7 +33,7 @@ function install({data,colors,logos,revision}){
     const location=a.place||logos[a.id]
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
     const coords=location?.point||a.coords
-    const site=[a.city||a.region||'Sede por anunciar','','',...(coords||[])]
+    const site=[a.modality==='online'?'En línea · '+a.region:a.city||a.region||'Sede por anunciar','','',...(coords||[])]
     const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
     return {...a,town:a.city,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}

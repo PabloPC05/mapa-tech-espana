@@ -13,12 +13,20 @@ TECH=re.compile(r'rob[oó]tica|software libre|inteligencia artificial|cibersegur
 def feed(c,src,raw,url):
     root=ElementTree.fromstring(raw)
     if root.tag!='rss' or root.find('channel') is None:raise ValueError('RSS no reconocido')
+    security=src.get('section')=='student_security'
     links=[]
     for node in root.findall('./channel/item')[:80]:
         title=' '.join((node.findtext('title') or '').split())
         link=descubrir.public_url(node.findtext('link'),url)
         if not link or estilos.host(link)!=estilos.host(url) or not 8<len(title)<240:continue
-        if not TOPIC.search(title) or re.search(r'máster en|últimas plazas|horario de',title,re.I):continue
+        if security:
+            # La noticia puede anunciar una ventana, sin fecha ni sede por centro.
+            from bs4 import BeautifulSoup
+            from student import plain
+            if not re.search(r'\b(?:CTF|ciberliga|cyber league|captura la bandera)\b',title,re.I):continue
+            body=plain(BeautifulSoup(node.findtext('{*}encoded') or node.findtext('description') or '','html.parser'))
+            if not re.search(r'\b(?:dirigid[oa]|destinad[oa]|abiert[oa]) (?:al alumnado|a (?:los )?estudiantes)\b',body,re.I):continue
+        elif not TOPIC.search(title) or re.search(r'máster en|últimas plazas|horario de',title,re.I):continue
         try:
             published=parsedate_to_datetime(node.findtext('pubDate') or '')
             if not published.tzinfo:continue

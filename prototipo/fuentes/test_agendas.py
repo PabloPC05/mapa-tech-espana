@@ -78,7 +78,12 @@ class Agendas(TestCase):
         La inscripción estará abierta del 1 de diciembre de 2026 al 13 de enero de 2027.
         <a href="/registro">Inscríbete</a>"""
         for _ in range(2):programas.cyberlehia(self.c,src,page(src['url'],body))
-        record,=release.rows(self.c)['events']
+        remote,record=sorted(release.rows(self.c)['events'],key=lambda x:x['start'])
+        self.assertEqual((remote['type'],remote['modality'],remote['start'],remote['end'],remote.get('region')),
+                         ('CTF','online','2027-01-14','2027-01-18','País Vasco'))
+        self.assertIsNone(remote['city'])
+        self.assertIsNone(remote['coords'])
+        self.assertFalse(remote.get('place'))
         self.assertEqual((record['city'],record['start'],record['registration']['closes']),
                          ('Bilbao','2027-03-17','2027-01-13'))
         with self.assertRaises(ValueError):

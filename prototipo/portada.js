@@ -93,7 +93,7 @@
     }else badge.textContent=({Hackathons:'</>',CTF:'⚑',Competiciones:'⌘',Conferencias:'◎'})[e.type]||'✳'
     const body=make('div')
     const type=e.type==='Hackathons'?'Hackathon':e.type
-    body.append(make('em',[type,e.city].filter(Boolean).join(' · ')),make('strong',e.name))
+    body.append(make('em',[type,e.modality==='online'?e.region:e.city].filter(Boolean).join(' · ')),make('strong',e.name))
     const range=e.start&&e.end&&e.end!==e.start?new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',timeZone:'UTC'}).formatRange(new Date(e.start),new Date(e.end)):''
     const extra=[e.expected||range,e.place?.venue||(e.organizer!==e.name?e.organizer:'')].filter(Boolean).join(' · ')
     if(extra)body.append(make('small',extra))

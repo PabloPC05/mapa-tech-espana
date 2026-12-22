@@ -53,6 +53,7 @@ def hold(c,kind,source,reason,row):
 
 def proof(c,kind,ident,doc,field,value,quote):
     url,text,selector=doc
+    if isinstance(selector,dict):selector=selector[field]
     structured=isinstance(selector,str)
     if not quote or quote not in text:raise ValueError('Falta cita literal de '+field)
     digest=sha256(text.encode()).hexdigest()
@@ -272,8 +273,20 @@ def directories(c,src,doc):
         organization(c,doc,src['name'],src['kind'],src['quote'],src.get('university'),src.get('city'),links,src['id'])
 
 def monitored(c,src,doc):
+    if src['adapter']=='convocatoria':
+        # No reemplazar el control de una portada o canal por el de un enlace anidado.
+        saved=c.execute('SELECT kind FROM monitored WHERE url=?',(src['url'],)).fetchone()
+        if saved and saved[0]!='convocatoria':return
     if isinstance(doc,Exception):
-        err=type(doc).__name__+(' '+str(doc)[:90] if isinstance(doc,ValueError) else '')
+        rastreo.channel_failure(c,src)
+        err=rastreo.diagnostic(doc)+' · '+type(doc).__name__
+        if isinstance(doc,ValueError) and err.startswith('validacion'):
+            # No volcar valores de la respuesta en la telemetría.
+            import traceback
+            frames=traceback.extract_tb(doc.__traceback__)
+            if frames:
+                site=frames[-1]
+                err+=' · '+Path(site.filename).name+' '+site.name+' '+str(site.lineno)
         c.execute('''INSERT INTO monitored VALUES(?,?,?,NULL,?,1) ON CONFLICT(url) DO UPDATE SET
             failures=failures+1,last_attempt=excluded.last_attempt,error=excluded.error''',(src['url'],src['adapter'],now(),err))
         return
@@ -283,7 +296,7 @@ def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
     try:
-        if src['adapter'] in ('rss','school_calendar','symposium'):
+        if src['adapter'] in ('rss','school_calendar','symposium','fp_sitemap'):
             raw,url=estilos.fetch(src['url'],binary=True)
             return url,raw,None
         return document(src['url'])
@@ -302,7 +315,7 @@ def each(c,sources,process,*,nested=False):
                 finally:c.execute('RELEASE one_source')
             monitored(c,src,doc)
             if not nested:c.commit()
-            if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
+            if isinstance(doc,Exception):print(src['url'],type(doc).__name__,rastreo.diagnostic(doc),flush=True)
 
 
 def startup(c,src,doc):
@@ -356,16 +369,23 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
                       (now(),ident))
             c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
             return
-    item.update(id=ident,coords=geografia.coords(item['city'],{}),origin=estilos.host(item['url']))
-    if not item['coords']:raise ValueError('Municipio sin confirmar')
+    online=item.get('modality')=='online'
+    if online and (fields.get('modality',(None,))[0]!='online' or item.get('city') or item.get('place') or item.get('coords')
+                   or not {'modality','region','eligibility'}<=fields.keys()
+                   or fields['region'][0]!=item.get('region') or not item.get('region')):
+        raise ValueError('Prueba en línea sin ámbito acreditado o con sede física')
+    item.update(id=ident,coords=None if online else geografia.coords(item['city'],{}),origin=estilos.host(item['url']))
+    if not online and not item['coords']:raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if old and old['status']=='active':
         if any(before.get(k)!=v for k,v in item.items()) or set(before)-set(item)-{'sponsors'}:
             c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
-    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=? WHERE id=?',
-              ('organizer' if org else 'audience',org,town(c,item['city']),ident))
-    c.execute("UPDATE events SET timezone=CASE WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife') THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?",(ident,))
+    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,modality=? WHERE id=?',
+              ('organizer' if org else 'audience',org,None if online else town(c,item['city']),item.get('modality'),ident))
+    c.execute("""UPDATE events SET timezone=CASE WHEN ?='Canarias' OR
+        (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
+        THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(item.get('region'),ident))
     extra=[proof(c,'event',ident,*args) for args in extra_proofs]
     if eligibility_doc:
         parent,body,quote=eligibility_doc
@@ -581,13 +601,14 @@ def change(c,org,target,row,state,doc):
     c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
 
 
-def channels(c,config):
+def channels(c,config,scheduled=False):
     import conectores
     known={e['url'] for e in config['events']}
     sources=[dict(r) for r in c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
        WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
-       ORDER BY ch.next_check_at,ch.id""") if r['url'] not in known]
+       AND (?=0 OR ch.failures=0 OR ch.next_check_at IS NULL OR datetime(ch.next_check_at)<=datetime('now'))
+       ORDER BY ch.next_check_at,ch.id""",(int(scheduled),)) if r['url'] not in known]
     details={}
     year=descubrir.today().year
     def queue(src,target,anchor=None):
@@ -644,7 +665,7 @@ def channels(c,config):
                 if host not in campus.PLATFORMS and not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
                 if urlsplit(target).path in ('','/'):continue
                 queue(src,target,a if same_landing(src['url'],doc[0]) else None)
-        c.execute("UPDATE organization_channels SET last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
+        c.execute("UPDATE organization_channels SET failures=0,last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     each(c,sources,parse)
     batch=rastreo.batch(c,details)
     each(c,batch,structured)
@@ -652,7 +673,8 @@ def channels(c,config):
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
-    import programas
+    import programas,convocatorias
+    if src['adapter'] in convocatorias.SOURCES:return convocatorias.index(c,src,doc)
     if src['adapter']=='symposium':
         import symposium
         return symposium.index(c,src,doc)
@@ -685,13 +707,13 @@ def missing_profiles(c):
         AND e.id=(SELECT max(p.id) FROM evidence p WHERE p.organization_id=o.id AND p.field_path='profile')
     ''')]
 
-def refresh(c):
+def refresh(c,scheduled=False):
     config=configuration()
     for name,handler in [('directories',directories),('events',event),('startups',startup),('watch',watch)]:
         each(c,config[name],handler)
         c.commit()
     each(c,missing_profiles(c),campus.profile)
-    channels(c,config)
+    channels(c,config,scheduled=scheduled)
     prepare_candidates(c)
     c.commit()
     for group in ('directories','events','startups','watch'):
@@ -701,6 +723,11 @@ def refresh(c):
 
 def configuration():
     config=json.loads(CONFIG.read_text())
+    # Una noticia fija que ya excede el límite no vuelve a ser una semilla de actualidad.
+    today=descubrir.today()
+    cutoff=today.replace(year=today.year-2,day=28 if (today.month,today.day)==(2,29) else today.day)
+    config['startups']=[s for s in config['startups'] if s.get('adapter')!='program' or not s.get('published')
+                        or datetime.strptime(s['published'].replace('.','/'),'%d/%m/%Y').date()>=cutoff]
     for source in config['watch']:
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])

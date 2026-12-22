@@ -9,7 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def identity(event):
     # Una sesión en otra ciudad o en otra fecha no recupera la misma ficha.
-    return (event['url'].rstrip('/'),event.get('city'),event.get('start'),event.get('end'))
+    from convocatorias import identity as source_identity
+    return (source_identity(event['url']),event.get('city'),event.get('start'),event.get('end'))
 
 
 def compare(baseline,trial,seeds):
@@ -44,7 +45,7 @@ def measure(sample):
     stats=json.loads((sample/'fuentes/informe.json').read_bytes())
     if stats.get('eventos_manuales')!=0 or stats.get('eventos_descubiertos')!=report['sin_semillas']:
         raise ValueError('El informe y la publicación no coinciden')
-    report['urls_monitorizadas']=len(stats['monitorizacion'])
+    report['urls_monitorizadas']=sum(r.get('vigente',True) for r in stats['monitorizacion'])
     report['fuentes_con_error']=stats['calidad']['fuentes_con_error']
     return report
 
