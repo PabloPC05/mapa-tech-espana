@@ -127,3 +127,48 @@ class Recorrido(TestCase):
         self.assertEqual(data['nuevos'][0]['id'],'b')
         self.assertEqual(data['por_canal'],{self.home:1})
         self.assertEqual(data['ciclos_publicados'],2)
+
+    def test_society_register_is_not_its_homepage(self):
+        c=self.c
+        root='https://facultad.campus.es/estudiantes'
+        url='https://facultad.campus.es/clubes'
+        roster='https://www.campus.es/registro/asociacionismo/grupos'
+        src=dict(root=root,parent=root,url=url,depth=1,kind='groups',adapter='campus_index',university='Universidad del Campus')
+        doc=page(url,f'''<main><h1>Asociaciones de estudiantes</h1>
+             <li><a href="{roster}">Club de Linux</a></li>
+             <li><a href="https://otro.es/asociaciones/">Club de Electrónica</a></li>
+             <li><a href="https://cuentas.campus.es/asociaciones/">Club de Robótica</a></li>
+             </main>''')
+        red.observe(c,src,doc)
+        red.cards(c,src,doc)
+        self.assertEqual(list(r[0]for r in c.execute("SELECT url FROM campus_paths")),[roster])
+        self.assertFalse(c.execute('SELECT 1 FROM organization_channels WHERE source_url=?',(url,)).fetchone())
+        self.assertFalse(red.related('https://centro.edu.es/','https://edu.es/asociaciones/'))
+        self.assertFalse(red.related(root,'https://www.campus.es/blog/'))
+
+    def test_alias_needs_the_same_site_and_campus(self):
+        ident=student.organization(self.c,(self.root,'GLUG',None),'GLUG','Club','GLUG','Universidad del Campus',
+                                  links=['https://glug.example.org/agenda/'])
+        src=dict(root=self.root,parent=self.root,url=self.directory,depth=1,kind='groups',
+                 adapter='campus_index',university='Universidad del Campus')
+        doc=page(self.directory,'<h1>Asociaciones</h1><li><a href="http://glug.example.org/">GLUG (Grupo Linux)</a></li>')
+        red.cards(self.c,src,doc)
+        self.assertEqual(self.c.execute('SELECT name FROM organizations WHERE id=?',(ident,)).fetchone()[0],'GLUG')
+        self.assertTrue(self.c.execute("SELECT 1 FROM organization_channels WHERE organization_id=? AND url='https://glug.example.org/'",(ident,)).fetchone())
+        self.assertEqual(red.metrics(self.c)['colectivos'],1)
+        self.assertEqual(self.c.execute('SELECT count(*) FROM organizations').fetchone()[0],1)
+
+    def test_national_card_separates_organization_and_campus(self):
+        src=dict(url=self.directory,adapter='ceet')
+        html='''<div class="tmm_socios"><div class="tmm_member">
+          <h3 class="tmm_names">Delegación de Estudiantes</h3>
+          <div class="tmm_job">Escuela de Telecomunicación</div>
+          <p class="tmm_desc">Universidad de Granada</p>
+          <a class="tmm_sociallink" href="https://x.com/DelegacionTel">X</a>
+          <a class="tmm_sociallink" href="https://instagram.com/universidad/">Centro</a>
+          <a class="tmm_sociallink" href="https://www.escuela.es/">Escuela</a></div></div>'''
+        student.directories(self.c,src,page(self.directory,html))
+        group=release.rows(self.c)['organizations'][0]
+        self.assertIsNone(group['city'])
+        self.assertIsNone(group['website'])
+        self.assertEqual([x['url']for x in group['channels']],['https://x.com/delegaciontel'])

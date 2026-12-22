@@ -23,6 +23,21 @@ def setup(c):
         PRIMARY KEY(directory,organization))""")
 
 
+REGISTRY=re.compile(r'/(?:asociacionismo|associacionisme|asociaci[oó]ns?(?:es)?|associacions|student-clubs)(?:[-/]|$)',re.I)
+
+
+def related(root,link):
+    host=charlas.domain(root)
+    target=charlas.domain(link)
+    if not host or not target:return False
+    if host==target:return True
+    # Una facultad puede apuntar al censo central. La dirección inversa no
+    # autoriza recorrer blogs, sitios de terceros ni cualquier otro subdominio.
+    return (bool(re.fullmatch(r'[a-z0-9-]+\.(?:es|edu|gal|cat|eus)',target))
+            and target not in {'com.es','org.es','gob.es','edu.es','nom.es'}
+            and host.endswith('.'+target) and bool(REGISTRY.search(urlsplit(link).path)))
+
+
 def observe(c,src,doc):
     from student import plain,now
     url,_,page=doc
@@ -30,21 +45,23 @@ def observe(c,src,doc):
     if not page or (not depth and src['adapter'] not in COLLEGES|OFFICIAL):return
     root=src.get('root',src.get('url',url))
     host=charlas.domain(root)
-    if not host or charlas.domain(url)!=host:return
+    if not host or not related(root,url):return
     if depth:
         agendas.discover(c,dict(url=root,adapter='campus_index'),doc)
     if depth>=3:return
     found=set()
     for a in page.select('a[href]'):
         label=plain(a)
-        if GROUPS.fullmatch(label):kind='groups'
-        elif depth==0 and PORTAL.fullmatch(label):kind='portal'
-        else:continue
         link=descubrir.public_url(a['href'],url)
         if not link:continue
         link=urldefrag(link)[0]
         p=urlsplit(link)
-        if (p.query or p.scheme!='https' or host!=charlas.domain(link) or not p.path.strip('/')
+        if GROUPS.fullmatch(label):kind='groups'
+        elif depth==0 and PORTAL.fullmatch(label):kind='portal'
+        elif (src.get('kind')=='groups' and REGISTRY.search(p.path)
+              and (TECH.search(label) or campus.TECH_GROUP.search(label))):kind='groups'
+        else:continue
+        if (p.query or p.scheme!='https' or not related(root,link) or not p.path.strip('/')
             or link.rstrip('/') in {u.rstrip('/') for u in (root,url,src.get('parent',url))}
             or agendas.MEDIA.search(p.path) or len(str(a))>4096):continue
         stamp=now()
@@ -75,14 +92,12 @@ def cards(c,src,doc):
         name=plain(names[0])
         if (not 5<=len(name)<=130 or name not in text or not (TECH.search(name) or campus.TECH_GROUP.search(name))
             or campus.OUTSIDE.search(name) or EXCLUDE.search(name) or charlas.TALK.search(name)):continue
-        # Un listado de asociaciones profesionales, empresas o titulaciones no es elegible.
-        if not re.search(r'estudian|estudan|estudiant|alumn[oa]|student|ikasle',headers[0]+' '+name,re.I):continue
         links=[]
         for a in block.select('a[href]'):
             if not (a==names[0] or names[0] in a.parents or a in names[0].parents or
                     re.fullmatch(r'(?:web|sitio web|página web|web oficial|instagram|github|twitter|x|linkedin|https?://\S+)',plain(a),re.I)):continue
-            target=descubrir.public_url(a['href'],url)
-            if (not target or charlas.domain(target)==charlas.domain(url)
+            target=descubrir.public_url(re.sub('^http:', 'https:', a['href']),url)
+            if (not target or related(src['root'],target) or REGISTRY.search(urlsplit(target).path)
                 or charlas.domain(target) in charlas.PLATFORMS or urlsplit(target).query):continue
             links.append(a)
         uni=src.get('university')
@@ -90,7 +105,21 @@ def cards(c,src,doc):
             candidates={n for n, in c.execute('SELECT name FROM universities') if n in text}
             if len(candidates)!=1:continue
             uni=candidates.pop()
-        oid=organization(c,doc,name,'Asociación estudiantil',name,uni)
+        # Para abreviaturas exigir ya el mismo canal y la misma universidad.
+        from student import university
+        aliases={estilos.norm(name.partition(' (')[0])}
+        aliases.update(estilos.norm(v) for v in re.findall(r'\(([A-Z0-9]{3,15})\)',name))
+        hosts={charlas.domain(re.sub('^http:', 'https:', a['href'])) for a in links}
+        matches={oid for oid,label,link in c.execute('''SELECT o.id,o.name,ch.url FROM organizations o
+            JOIN organization_channels ch ON ch.organization_id=o.id
+            WHERE o.status='active' AND o.university_id=? AND ch.enabled AND ch.verified_at IS NOT NULL''',
+            (university(c,uni),)) if estilos.norm(label) in aliases and charlas.domain(link) in hosts}
+        if len(matches)==1:
+            oid=next(iter(matches))
+            supplement(c,'organization',oid,doc,'directoryAlias',name,name)
+        elif not matches and re.search(r'estudian|estudan|alumn[oa]|student|ikasle',headers[0]+' '+name,re.I):
+            oid=organization(c,doc,name,'Asociación estudiantil',name,uni)
+        else:continue
         if not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(oid,)).fetchone():continue
         supplement(c,'organization',oid,doc,'studentDirectory',headers[0],headers[0])
         c.execute("INSERT OR REPLACE INTO campus_members VALUES(?,?,?)",(src['url'],oid,now()))
@@ -110,12 +139,12 @@ def scan(c,config):
         link=src['url']
         root=src['root']
         if root not in roots or link in roots or used[charlas.domain(root)]>=3:continue
-        if roots[root]['adapter'] not in COLLEGES|OFFICIAL or charlas.domain(link)!=charlas.domain(root):continue
+        if roots[root]['adapter'] not in COLLEGES|OFFICIAL or not related(root,link):continue
         used[charlas.domain(root)]+=1
         selected.append(dict(src,university=roots[root].get('university'),adapter='campus_index',_channel=root))
         if len(selected)>=36:break
     def parse(c,src,doc):
-        if charlas.domain(doc[0])!=charlas.domain(src['root']):raise ValueError('Directorio fuera de ámbito')
+        if not related(src['root'],doc[0]):raise ValueError('Directorio fuera de ámbito')
         observe(c,src,doc)
         if src['kind']=='groups':cards(c,src,doc)
         c.execute("UPDATE campus_paths SET checked=?,reads=reads+1 WHERE url=?",(now(),src['url']))
