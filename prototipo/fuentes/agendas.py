@@ -43,7 +43,7 @@ def scan(c,config):
     sources={}
     for root,url in c.execute("""SELECT directory,url FROM discovered_agendas
             WHERE datetime(seen)>datetime('now','-15 days') ORDER BY url,directory"""):
-        if root in roots and url not in configured:
+        if root in roots and url not in configured and not url.endswith('/sitemap.xml'):
             sources.setdefault(url,dict(url=url,_channel=root,adapter='discovered_index'))
 
     def parse(c,src,doc):

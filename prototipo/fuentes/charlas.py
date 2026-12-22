@@ -5,7 +5,8 @@ from http.client import HTTPSConnection, HTTPException
 from urllib.parse import urlsplit,urlencode
 import json,os,re
 
-import estilos
+import estilos,descubrir
+from bs4 import BeautifulSoup
 
 TALK=re.compile(r"\b(?:charlas?|xerrad(?:a|es)|pon[eè]ncia(?:s)?|seminari(?:o?s?)?|seminars?|talks?|tech[ -]?talks?|hitzaldi(?:a|ak)?|solasaldi(?:a|ak)?|relatorios?|faladoiros?|palestras?|coloquios?|col·loqui|keynotes?|lectures?|webinars?|mesa redonda|taula rodona)\b",re.I)
 AI=re.compile(r"\b(?:ia|ai|iak|llms?|rag|genai|chatgpt|gemini|aprendizaje autom[aá]tico|machine learning|deep learning|intel(?:·l|l)?ig[eèê]ncia artificial|intelixencia artificial|artificial intelligence|adimen artifiziala|modelos? de lenguaje|agents? [di]'?ia|agentes? de ia)\b",re.I)
@@ -229,6 +230,51 @@ def signals(c,sources,queue):
         hold(c,'source','https://api.x.com/','x_unavailable',dict(error=type(error).__name__))
 
 
+def virtual_session(soup,url,bevy):
+    """Bevy traduce el título del JSON-LD y a veces marca is_virtual_event=False.
+    El capítulo y la URL identifican la ficha. Las dos fuentes deben coincidir en fechas.
+    """
+    from convocatorias import local_stamp
+    slug=bevy.get('chapter_slug') or ''
+    chapter=bevy.get('chapter_title') or ''
+    if (not slug.startswith('gdg-on-campus-') or not slug.endswith('-spain')
+            or not re.search(r', (?:Spain|España)$',chapter)
+            or not urlsplit(url).path.startswith('/events/details/google-'+slug+'-presents-')
+            or str(bevy.get('url')).rstrip('/')!=url.rstrip('/') or not bevy.get('id')
+            or bevy.get('status')!='Published' or bevy.get('is_hidden') or not bevy.get('title')
+            or bevy.get('venue_city') or bevy.get('venue_address') or bevy.get('venue_zip_code')
+            or bevy.get('venue_name') and not re.fullmatch(r'virtual|online|en línea',str(bevy['venue_name']),re.I)):return
+    rows=[]
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:rows.extend((record,str(script.string)) for record in descubrir.events(json.loads(script.string)))
+        except (ValueError,TypeError):continue
+    if len(rows)!=1:return
+    data,raw=rows[0]
+    place=data.get('location')
+    if (data.get('eventAttendanceMode')!='https://schema.org/OnlineEventAttendanceMode'
+            or data.get('eventStatus')!='https://schema.org/EventScheduled'
+            or not isinstance(place,dict) or place.get('@type')!='VirtualLocation'
+            or str(data.get('url',url)).rstrip('/')!=url.rstrip('/')):return
+    a,b=bevy.get('start_date_iso'),bevy.get('end_date_iso')
+    if not a or not b or a!=data.get('startDate') or b!=data.get('endDate'):return
+    try:
+        start,end=local_stamp(a,{}),local_stamp(b,{})
+        if not start or not end or datetime.fromisoformat(b)<datetime.fromisoformat(a) or end<start:return
+    except (TypeError,ValueError,OverflowError):return
+    title=bevy['title']
+    desc=BeautifulSoup(bevy.get('description') or '','html.parser').get_text(' ',strip=True)
+    label=title+' '+desc[:320]
+    if re.search(r'\b(?:workshop|taller|obradoiro)\b',label,re.I):kind='Talleres'
+    elif re.search(r'\b(?:hackathon|hackatón)\b',title,re.I):kind='Hackathons'
+    elif TALK.search(title) or is_presentation(bevy):kind='Charlas'
+    else:kind='Meetups'
+    item=dict(name=chapter+' · '+title,organizer=chapter,city=None,modality='online',
+        region='España',start=start,end=end,startAt=a,endAt=b,type=kind,
+        origin=estilos.host(url),url=url,sourceId='gdg-'+str(bevy['id']))
+    if bevy.get('registration_required'):item['registration']=dict(url=url)
+    return item,raw
+
+
 def is_presentation(event):
     """El título del capítulo a menudo omite el formato anunciado en el detalle."""
     from bs4 import BeautifulSoup
@@ -236,7 +282,7 @@ def is_presentation(event):
     body=plain(BeautifulSoup(event.get('description') or '', 'html.parser'))
     if re.search(r'\b(?:workshop|taller|hackathon|competition|concurso|curso)\b',body+' '+str(event.get('title')),re.I):
         return False
-    return bool(re.search(r'\b(?:(?:esta |la )?(?:charla|ponencia|conferencia)|(?:a |this )?(?:talk|session) by)\b',body,re.I))
+    return bool(re.search(r'\b(?:(?:esta |la )?(?:charla|ponencia|conferencia)|this talk|talk by|session by|xerrada|faladoiro|hitzaldia)\b',body,re.I))
 
 
 def navigation(href,label):
@@ -244,10 +290,32 @@ def navigation(href,label):
     return bool(TALK.search(text) or AGENDA.search(text) or AI.search(text))
 
 
+def coverage(c):
+    """Medir municipios por INE. Un evento en línea no añade una ciudad."""
+    return {table:{tuple(r) for r in c.execute(f"""SELECT DISTINCT m.id,m.province,m.region
+        FROM {table} t JOIN municipalities m ON t.municipality_id=m.id
+        WHERE t.status='active' {extra}""",args)}
+        for table,extra,args in [('organizations','',()),
+            ('events',"AND t.state='confirmed' AND coalesce(t.end,t.start)>=?",(str(descubrir.today()),))]}
+
+
+def coverage_delta(c,previous):
+    results={}
+    for table,areas in coverage(c).items():
+        old=previous.get('geography',{}).get(table,set())
+        results[table]={}
+        for i,key in enumerate(('municipios','provincias','territorios')):
+            current={row[i] for row in areas if row[i]}
+            before={row[i] for row in old if row[i]}
+            results[table][key]=dict(total=len(current),altas=sorted(current-before),bajas=sorted(before-current))
+    return results
+
+
 def initial(c):
     c.execute('DELETE FROM observed_links')
     return dict(events={r[0]:(estilos.norm(r[1]),r[2],r[3]) for r in c.execute(
         'SELECT id,name,category,status FROM events')},
+        geography=coverage(c),
         channels={r[0] for r in c.execute('SELECT id FROM organization_channels')},
         organizations={r[0] for r in c.execute('SELECT id FROM organizations')},
         offers={estilos.norm(r[0]) for r in c.execute('SELECT title FROM school_offers')})
@@ -307,8 +375,9 @@ def observe_results(c,previous,when,config,*,periodic=False):
             ordered=indices_web.trace(c,org,channel,ordered)
         ordered.append(src)
         if directory:
-            import red_estudiantil
+            import red_estudiantil,red_nacional
             ordered=red_estudiantil.trace(c,directory)+ordered
+            ordered=red_nacional.ancestry(c,ordered[0] if ordered else directory)+ordered
         if status!='conservada':channel_totals[origin][status]+=1
         entry=dict(id=eid,titulo=name,tipo=kind,ciudad=city,estado=status,
             ia=bool(AI.search(name)),ficha=src,directorio=directory,canal=channel,
@@ -319,7 +388,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
     diario.stage(c,when,sightings)
     found_offers={estilos.norm(r['title']):r for r in offers(c)}
     fresh=[r for k,r in found_offers.items() if k not in previous.get('offers',set())]
-    report=dict(modo='sondeo' if periodic else 'completo',eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
+    report=dict(modo='sondeo' if periodic else 'completo',cobertura=coverage_delta(c,previous),eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
         reservas=dict(titulos=len(found_offers),nuevos=len(fresh),nuevos_ia=sum(bool(AI.search(r['title'])) for r in fresh),
                       fuentes=[r['url'] for r in fresh]),
         por_origen=dict(channel_totals),pendientes_fecha=c.execute(
@@ -336,7 +405,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
 
 
 def metrics(c):
-    import descubrir,red_estudiantil,diario,indices_web
+    import descubrir,red_estudiantil,diario,indices_web,red_nacional
     groups=defaultdict(set)
     titles=set()
     cities=set()
@@ -357,7 +426,7 @@ def metrics(c):
     last=c.execute('SELECT started,report FROM discovery_runs ORDER BY id DESC LIMIT 1').fetchone()
     full=c.execute("""SELECT started,report FROM discovery_runs
         WHERE coalesce(json_extract(report,'$.modo'),'completo')='completo' ORDER BY id DESC LIMIT 1""").fetchone()
-    return dict(novedades_diarias=diario.metrics(c),indices_web=indices_web.metrics(c),red=red_estudiantil.metrics(c),sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
+    return dict(novedades_diarias=diario.metrics(c),red_nacional=red_nacional.metrics(c),indices_web=indices_web.metrics(c),red=red_estudiantil.metrics(c),sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
         ultimo_ciclo=dict(inicio=last[0],**json.loads(last[1])) if last else None,
         ultimo_barrido=dict(inicio=full[0],**json.loads(full[1])) if full and full!=last else None,
         oportunidades_para_centros=len(offers(c)),perfiles_x=dict(Counter(k for h,k,_ in ownership(c))),

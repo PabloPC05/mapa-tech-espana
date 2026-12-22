@@ -154,7 +154,7 @@ def gdg_links(c,sources):
         monitored(c,index,None)
         successes+=1
         for link,slug in re.findall(r'<loc>(https://gdg\.community\.dev/events/details/google-([\w-]+?)-presents-[\w-]+/?)</loc>',xml):
-            if slug in chapters:yield chapters[slug],link
+            if slug in chapters:yield dict(chapters[slug],_listing=url),link
 
     from rastreo import channel_failure
     from student import now

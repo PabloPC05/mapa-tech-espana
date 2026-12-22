@@ -48,7 +48,7 @@ def reconcile(c,url,scope,kind,current,complete=True):
 
 def directory(c,src,doc,parse):
     # Excluir resultados paginados, rotatorios o incompletos.
-    if src['adapter'] not in {'formula','uma','upm','ieee','uc3m','fib','etsiinf','etsisi','fdi','ceet','etsit','urjc','telecos','ub',*REGISTERS}:
+    if src['adapter'] not in {'esn','formula','uma','upm','ieee','uc3m','fib','etsiinf','etsisi','fdi','ceet','etsit','urjc','telecos','ub',*REGISTERS}:
         return parse(c,src,doc)
     members=set()
     token=seen_groups.set(members)

@@ -1,5 +1,39 @@
 # Medición de la agenda
 
+## Cobertura nacional y descubrimiento autónomo · 22 de diciembre de 2026
+
+El rastreador incorpora tres puntos de partida configurados. [CRUE](https://www.crue.org/universidades/) identifica las universidades y sus webs. El cruce con los [clientes de Symposium](https://symposium.events/clientes/) identifica agendas propias. [ESN España](https://www.esn-spain.org/secciones) permite localizar secciones estudiantiles y sus webs. Los enlaces a actividades proceden de las páginas descargadas. La institución o el campus por sí solos siguen siendo insuficientes para publicar una actividad.
+
+### Dos barridos con SQLite vacía
+
+La comparación se hizo contra `79196cf` con las mismas respuestas disponibles para ambos motores. Se vaciaron `events` y `startups` de la configuración. Se conservaron los directorios, índices y páginas de programas previos. Cada versión decidió qué URLs visitar. Cada barrido usó la base del anterior de su propia versión.
+
+| Métrica al terminar la segunda vuelta | Control | Actual |
+|---|---:|---:|
+| Eventos | 90 | 93 |
+| Municipios con eventos | 49 | 51 |
+| Comunidades con eventos | 16 | 16 |
+| Organizaciones | 589 | 624 |
+| Municipios con organizaciones | 44 | 52 |
+| Provincias con organizaciones | 32 | 36 |
+| URLs distintas de canales web de organizaciones | 194 | 232 |
+| Startups | 6 | 6 |
+| Títulos distintos de charlas / de IA | 2 / 1 | 2 / 1 |
+| URLs solicitadas, contando fallos | 1.633 | 2.322 |
+
+En la primera vuelta se encontraron un curso en Murcia a través de una agenda nueva y un taller virtual de GDG on Campus ya presente en los documentos del control. En la segunda se descubrió el torneo universitario en Dos Hermanas y se volvieron a verificar las dos altas anteriores. El taller tiene ámbito nacional y carece de marcador. El municipio del torneo procede del recinto, contrastado con la provincia. **Dos altas por agendas aprendidas, una por corrección del lector y cero charlas nuevas de IA.** Diez de los eventos del total proceden de páginas de fichas o programas ya configuradas. Repetir la muestra verifica el recorrido y la rotación, sin medir novedades por día.
+
+Se incorporaron 34 secciones de ESN y una asociación de informática a través del directorio universitario. Cuatro secciones se vincularon a registros existentes. Se añadieron Almería, Burgos, Las Palmas y Valladolid al conjunto de provincias con organizaciones. En una prueba separada de rotación con CRUE se intentaron las 75 portadas, se validaron 57 y se detectaron 18 enlaces a agendas. Las otras 18 portadas tuvieron fallos de acceso, resolución o validación. En el cruce con Symposium se validaron 14 índices adicionales. Un enlace redirigía a una agenda conocida y otro usaba una estructura no compatible.
+
+### Prueba con historial y reproducción
+
+La publicación en un directorio temporal sobre una copia de la base con historial pasó de 96 a 99 eventos y de 592 a 627 organizaciones. Se mantuvieron los siete proyectos. Se verificaron los documentos, las bajas, las duplicidades, los hashes y el HTML. El informe de cada ciclo guarda los cambios territoriales en `calidad.charlas.ultimo_ciclo.cobertura` y las fuentes en `calidad.charlas.red_nacional`.
+
+Para una medición en vivo desde la raíz se usa `python3 prototipo/fuentes/medir_descubrimiento.py --sin-semillas --ciclos 2`. Las fechas y el contenido de las webs cambian. La muestra local privada para repetir los dos ciclos de descubrimiento sin red se conserva en `datos/territorio-20261222/`, fuera del sitio y de Git. Con las dependencias del proyecto se ejecuta `python3 datos/territorio-20261222/repetir.py` y se puede pasar como argumento la ruta de otra versión de `prototipo/fuentes`.
+
+La retrospectiva ampliada procesó 1.154 documentos y mantuvo 23 títulos de IA programados. Se acreditó municipio en 13 casos y quedaron 10 sin determinar. Se registró una redirección entre portales de la misma universidad. Para reproducirla se puede usar el comando de la sección siguiente con `--salida datos/territorio-20261222/historico`.
+
+
 ## Charlas de IA en España del 1 de octubre al 30 de noviembre de 2026
 
 El 22 de diciembre se identificaron **23 títulos distintos programados**, 2 en octubre y 21 en noviembre. La fecha es la de la actividad. El archivo a posteriori no permite reconstruir el día en que se hizo público el anuncio. No está acreditada individualmente la celebración de las 23 sesiones.

@@ -396,7 +396,14 @@ def municipality(row):
     """Solo a partir del lugar citado. Una provincia o el nombre del organizador no bastan."""
     place = row['place']
     postal = re.findall(r'(?<!\d)[0-5]\d{4}(?!\d)', place)
-    explicit = geografia.canonical_city(re.split(r'[,;·]', place)[-1].strip())
+    local = re.sub(r'[,;·]\s*(?:España|ES|Spain)\s*$', '', place, flags=re.I)
+    component = re.split(r'[,;·]', local)[-1].strip()
+    school = re.fullmatch(r'(?:EPS|ETS[Ii]?)\s+(.+?)\s+\([A-Z0-9]{2,12}\)', component)
+    explicit = geografia.canonical_city(school[1] if school else component)
+    if row.get('club') and row.get('town') and row['town'] in row.get('body',''):
+        stated=geografia.canonical_city(row['town'])
+        if explicit and stated and explicit!=stated:return
+        explicit=explicit or stated
     if len(set(postal)) > 1:
         return
     by_code = geografia.event_place({'location': {'address': {'addressCountry':'ES', 'postalCode':postal[0]}}})[0] if postal else None

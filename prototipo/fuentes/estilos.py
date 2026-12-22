@@ -130,7 +130,7 @@ def request(url,binary=False,*,clean=False,html=False):
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
     tag, old_ttl, body = (b'', 0, None) if clean or html else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
-    raw = limited_output(['curl','-q','-gs','--noproxy','*','--proto','=https','--max-time','9',
+    raw = limited_output(['curl','-q','-gs','--compressed','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
         *headers,'-w',('\n%{content_type}' if html else '')+'\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}\nretry-after:%header{retry-after}',
         '--',url],timeout=12)

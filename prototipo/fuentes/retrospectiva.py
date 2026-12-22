@@ -12,17 +12,19 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 import divulgacion as div
 import estilos
 import descubrir
 import symposium
+import red_nacional, indices_web, territorio
 
 
 def registry():
     config = json.loads(Path(__file__).with_name('student.json').read_text())
     return [(s['adapter'],s['url']) for s in config['directories']+config['watch']
-            if s['adapter'] in ('gdg','uc3m','symposium')]
+            if s['adapter'] in ('gdg','uc3m','symposium','crue','symposium_network')]
 
 
 def connect(folder, offline):
@@ -69,7 +71,7 @@ class Capture:
             return
         if sha256(body).hexdigest() != digest:
             raise ValueError('Captura alterada ' + url)
-        return body.decode('utf-8', 'replace')
+        return indices_web.unpack(body).decode('utf-8', 'replace')
 
 
 def campus(get, root, start, end):
@@ -115,26 +117,48 @@ def clubs(get, root):
                 break
 
 
-def sitemaps(get, root):
-    raw = get([root])
+def sitemaps(get, root, parents=(), errors=None):
+    path=[*parents,root]
+    raw = get(path)
     if not raw:
         return
-    for node in ET.fromstring(raw).findall('./{*}url/{*}loc'):
-        url = div.same_site(root, node.text or '')
+    try:
+        tree=ET.fromstring(raw)
+    except (ET.ParseError,DefusedXmlException,ValueError) as exc:
+        if errors is not None:
+            errors.append(dict(route=path,error=type(exc).__name__))
+        return
+    if parents:
+        domain=red_nacional.listing_host(estilos.host(root),tree)
+        root='https://'+domain+'/'
+    for node in tree.findall('./{*}url/{*}loc'):
+        url = div.same_site(root, (node.text or '').strip())
         if url and symposium.PATH.fullmatch(urlsplit(url).path) and div.nearby(unquote(url.split('/')[-1]).replace('-', ' ')):
-            yield [root, url], div.academic
+            yield [*path, url], div.academic
 
 
-def discover(get, start, end, registry_rows):
+def discover(get, start, end, registry_rows, errors=None):
     # Solo índices. Nunca se leen IDs, URLs ni títulos del bloque editorial de eventos.
     seen = set()
-    for adapter, root in registry_rows:
+    roots={kind:url for kind,url in registry_rows if kind in ('crue','symposium_network')}
+    network={}
+    if len(roots)==2:
+        sites={}
+        for kind,root in roots.items():
+            body=get([root])
+            if not body:continue
+            for host,label,anchor in red_nacional.sites(kind,BeautifulSoup(body,'html.parser')):
+                sites[host]=(root,anchor,label)
+        known={estilos.host(u) for k,u in registry_rows if k=='symposium'}
+        for url,proofs in red_nacional.matched(sites,roots,known):
+            network[url]=[u for u,_ in proofs]
+    for adapter, root in [*registry_rows,*(('symposium_network_index',u) for u in network)]:
         if adapter == 'gdg':
             jobs = campus(get, root, start, end)
         elif adapter == 'uc3m':
             jobs = clubs(get, root)
-        elif adapter == 'symposium':
-            jobs = sitemaps(get, root)
+        elif adapter in ('symposium','symposium_network_index'):
+            jobs = sitemaps(get, root, network.get(root,[]), errors)
         else:
             continue
         for path, parser, *args in jobs:
@@ -153,7 +177,7 @@ def discover(get, start, end, registry_rows):
 def evaluate(capture, start, end):
     seen = {}
     rejected, found = [], []
-    for adapter, path, generator in discover(capture.get, start, end, capture.roots):
+    for adapter, path, generator in discover(capture.get, start, end, capture.roots, capture.errors):
         try:
             rows = list(generator)
         except (ValueError, KeyError, TypeError) as exc:
@@ -172,10 +196,12 @@ def evaluate(capture, start, end):
                                      date=str(row['when']), audience=row.get('audience', '')))
                 continue
             seen[identity] = path[-1]
-            proof = {field: row[field] for field in ('name','stamp','form','place','organizer','audience','subject','supporting_stamp')
+            proof = {field: row[field] for field in ('name','stamp','form','place','town','organizer','audience','subject','supporting_stamp')
                      if row.get(field)}
             secondary = row.get('supporting') or (path[:1] if adapter == 'uc3m' else [])
-            found.append(dict(title=title, date=str(row['when']), venue=row['place'], organizer=row['organizer'],
+            town=div.municipality(row)
+            territory=territorio.lugar({'city':town}) if town else dict(province=None,region=None)
+            found.append(dict(city=town,**territory,title=title, date=str(row['when']), venue=row['place'], organizer=row['organizer'],
                               channel=adapter, source=path[-1], route=path, supporting=secondary,
                               evidence=proof, scope='colectivo' if row.get('club') else 'destinatarios',
                               gallery=row.get('gallery', []), listed_attendees=row.get('attendees'),
@@ -265,7 +291,8 @@ def export(folder, capture, start, end):
     found, rejected = evaluate(capture, start, end)
     corroborate(capture, found, start, end)
     summary = dict(from_date=str(start), until=str(end), documents=len(capture.urls),
-                   titles=len(found), by_channel=Counter(r['channel'] for r in found),
+                   titles=len(found), by_territory=Counter(r['region'] or 'pendiente' for r in found),
+                   by_channel=Counter(r['channel'] for r in found),
                    by_month=Counter(r['date'][:7] for r in found),
                    signals=Counter(signal for r in found for signal in r['signals']),
                    program_reports=sum('context' in r for r in found),
@@ -276,11 +303,11 @@ def export(folder, capture, start, end):
         (folder/(label+'.json')).write_text(json.dumps(rows,ensure_ascii=False,indent=2,sort_keys=True)+'\n')
     with (folder/'charlas.csv').open('w', encoding='utf-8-sig', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow(['Fecha','Título','Sede','Organiza','Canal','Ficha','Ruta','Prueba de público','Fuente de público','Fecha literal','Formato','Indicios','Crónica del programa'])
+        writer.writerow(['Fecha','Título','Sede','Organiza','Canal','Ficha','Ruta','Prueba de público','Fuente de público','Fecha literal','Formato','Indicios','Crónica del programa','Municipio','Provincia','Comunidad'])
         for r in found:
             values = [r['date'], r['title'],r['venue'],r['organizer'],r['channel'],r['source'],' → '.join(r['route']),
                              r['evidence']['audience'], (r['supporting'] or r['route'])[-1],r['evidence']['stamp'],r['format'],
-                      ', '.join(r['signals']), r.get('context',{}).get('route',[''])[-1]]
+                      ', '.join(r['signals']), r.get('context',{}).get('route',[''])[-1],r['city'] or '',r['province'] or '',r['region'] or '']
             writer.writerow(["'"+v if v.lstrip().startswith(('=', '+', '-', '@')) else v for v in values])
     report(folder,summary,found)
     return summary

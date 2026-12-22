@@ -66,7 +66,8 @@ class Discovery(TestCase):
         src['name']='Club'
         xml=f'<urlset><loc>{url}</loc><loc>{url.replace(slug,slug+"-otro")}</loc></urlset>'
         with patch.object(campus.estilos,'fetch',side_effect=[ValueError('404'),(xml,''),('<urlset/>','')]):
-            self.assertEqual(list(campus.gdg_links(self.c,[src])),[(src,url)])
+            self.assertEqual(list(campus.gdg_links(self.c,[src])),
+                             [(dict(src,_listing=root+'sitemap-events-2027-02.xml'),url)])
         status=self.c.execute('SELECT failures,last_ok FROM organization_channels WHERE id=?',(src['id'],)).fetchone()
         self.assertEqual(tuple(status),(1,None))
         self.assertTrue(student.organizer_matches(self.c,src,dict(url=url)))

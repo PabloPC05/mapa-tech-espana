@@ -9,7 +9,7 @@ TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurit
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
 AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:para (?:el |la )?alumnado de|diseñad[ao] para que los (?:jóvenes )?estudiantes de|adreça(?:t|da) (?:a |als )?estudiants|dirixi[dt][ao] (?:a |ao )?alumnado|dirigido a:\s*estudiantes|dirigida a:\s*estudiantes)\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
 STUDENT_TEAMS=re.compile(r'\bequipos (?:formados |compuestos )?(?:de|por) estudiantes (?:deberán|participarán|resolverán|competirán|presentarán)\b',re.I)
-AUDIENCE_REVISION=4
+AUDIENCE_REVISION=6
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -26,8 +26,16 @@ def delegation(c,url,text):
     hold(c,'organization',url,'delegation_review',dict(quote=match[0]))
 
 
+STUDENT_DIRECT=re.compile(
+    r"\b(?:dirigi(?:ts?|des?|da)|adreça(?:ts?|des?|da)|destina(?:ts?|des?|da)) (?:a |als |a les )(?:alumnes|estudiants)\b|"
+    r"\b(?:dirixid[ao]s?|destinad[ao]s?) (?:ao alumnado|ao estudantado|a estudantes)\b|"
+    r"\b(?:para (?:o alumnado|estudantes) de|(?:unibertsitateko )?ikasleei zuzenduta(?:ko)?|ikasleentzat antolatuta(?:ko)?)\b|"
+    r"\b(?:reúne|convoca|reunirá) a estudiantes de (?:las universidades|la universidad|grado|bachillerato)\b|"
+    r"\b(?:dirigid[oa]s?|destinad[oa]s?) (?:al estudiantado|al alumnado) de\b",re.I)
+
+
 def audience_match(value):
-    match=AUDIENCE.search(value) or STUDENT_TEAMS.search(value) or re.search(
+    match=AUDIENCE.search(value) or STUDENT_DIRECT.search(value) or STUDENT_TEAMS.search(value) or re.search(
         r"\b(?:designed (?:particularly )?for (?:master.s |undergraduate )?students|"
         r"(?:seminario|charla|ponencia) (?:pretende |busca )?acercar al alumnado de)\b", value, re.I)
     if not match:return
@@ -36,7 +44,7 @@ def audience_match(value):
     if re.search(r'\b(?:atractiv[oa]s?|interesante[s]?|[uú]til(?:es)?|beneficios[oa]s?|recomendables?|ideales?|inter[eé]s|oportunidad)\s*$',left,re.I):return
     # Los mentores y las aplicaciones profesionales no son destinatarios.
     clause=' '.join(re.split(r'[.;!?]',value[match.start():match.end()+160],1)[0].split())
-    if re.search(r'\b(?:cualquier persona|todos los públicos|público general|anyone|everybody|everyone)\b',' '.join(value.split()),re.I):return
+    if re.search(r'\b(?:cualquier persona|todos los públicos|público (?:en )?general|públic general|anyone|everybody|everyone)\b',' '.join(value.split()),re.I):return
     if re.search(r'(?:[,/]|(?:\by\b|\bo\b|\band\b|\bor\b))\s*(?:(?:también |a |los |las |a los |a las )*)'
                  r'(?:profesionales|professionals?|empresas|trabajadores|(?:jóvenes |recién )?titulados|egresados|público|investigadores|investigadoras|docentes|profesores|profesorado|PDI|PAS|researchers|faculty)\b',clause,re.I):return
     return match
@@ -48,8 +56,24 @@ def index(c,src,doc):
     url,raw,_=doc
     domain=estilos.host(src['url'])
     if estilos.host(url)!=domain:raise ValueError('Cambio de agenda')
-    tree=ElementTree.fromstring(raw)
+    from indices_web import unpack
+    tree=ElementTree.fromstring(unpack(raw))
+    if tree.tag.split('}')[-1]=='sitemapindex':
+        # Una versión por agenda. No multiplicar cada convocatoria por sus traducciones.
+        versions={}
+        for node in tree.findall('./{*}sitemap/{*}loc'):
+            child=(node.text or '').strip()
+            if v:=re.fullmatch(r'https://'+re.escape(domain)+r'/sitemap_lang_(es|ca|eu|gl|en)\.xml',child):
+                versions[v[1]]=child
+        target=next((versions[k] for k in ('es','ca','gl','eu','en') if k in versions),None)
+        if not target:raise ValueError('Índice de idiomas no reconocido')
+        raw,final=estilos.fetch(target,binary=True)
+        if final!=target:raise ValueError('Cambio de agenda de idioma')
+        tree=ElementTree.fromstring(unpack(raw))
     if tree.tag.split('}')[-1]!='urlset':raise ValueError('Índice de agenda no reconocido')
+    if src.get('network'):
+        from red_nacional import listing_host
+        domain=listing_host(domain,tree)
     prefix='https://'+domain+'/'
     active=[re.sub(r'/agenda/show_event/(\d+)/',r'/\1/detail/',r[0]) for r in c.execute(
         "SELECT DISTINCT source_url FROM events WHERE status='active' AND organization_id IS NULL AND source_url LIKE ?",
@@ -93,7 +117,10 @@ def index(c,src,doc):
                 AND newer.reason=q.reason AND json_extract(newer.draft,'$.revision')=?)
           ORDER BY q.source""",(prefix+'%',today,AUDIENCE_REVISION)) if u in links and u not in active]
     targets=list(dict.fromkeys([*active,*due,*sorted(stale,key=priority)[:6]]))
-    each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
+    requests=[dict(adapter='symposium_detail',url=u) for u in targets]
+    if 'collect' in src:
+        src['collect'].append([dict(r,_channel=src['_channel'],_listing=src['url'],network=src['network']) for r in requests])
+    else:each(c,requests,detail,nested=True)
 
 
 def located(record):
@@ -101,6 +128,21 @@ def located(record):
     if not isinstance(location,dict):return
     label=str(location.get('name') or '')
     if re.fullmatch(r'centro educativo|online|virtual|por confirmar',label.strip(),re.I):return
+    # Una dirección puede consignar la provincia como localidad. Solo preferir
+    # el municipio explícito del recinto si su provincia coincide con el INE.
+    addr=location.get('address')
+    if isinstance(addr,dict) and geografia._country(addr.get('addressCountry')) in geografia._COUNTRIES:
+        from conectores import PROVINCES, CITY_PROVINCE
+        named=re.search(r'(?:[,·] |\bde |\ben )([^(),·]+?)\s+\(([^()]+)\)\s*$',label,re.I)
+        if named and (province:=PROVINCES.get(estilos.norm(named[2]))):
+            town=geografia.canonical_city(named[1])
+            local=addr.get('addressLocality')
+            if town:
+                if CITY_PROVINCE.get(town)!=province:return
+                if geografia.canonical_city(local)!=town and PROVINCES.get(estilos.norm(local or ''))!=province:return
+                postal=str(addr.get('postalCode') or '')
+                if postal and not postal.startswith(province):return
+                return dict(record,location=dict(location,address=dict(addr,addressLocality=town)))
     if geografia.event_place(record)[0]:return record
     # Algunos portales ponen el aula en addressLocality y la dirección completa en name.
     addr=location.get('address')
@@ -203,10 +245,11 @@ def detail(c,src,doc):
     if charlas.AI.search(title) and item['start']==item['end'] and re.search(
             r'\b(?:seminar(?:io)?|charla|conferencia|ponencia)\b',title+' '+description[:200],re.I):
         item['type']='Charlas'
-    if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
+    if re.search(r'actividad formativa|workshop|taller|\bcurso\b',title,re.I):item['type']='Talleres'
     if re.search(r'\bdatath[oó]n\b',title,re.I):item['type']='Hackathons'
     if re.search(r'\b(?:asignatura|curso)\b',description,re.I) and re.search(r'(?:\d\s*ECTS\b|\bECTS\s*:?\s*\d)',description,re.I):
         item['type']='Talleres'
+    if re.search(r"\btorneo deportivo\b",title,re.I):item["type"]="Competiciones"
     if sites:
         if mode or item.get('city')!=sites[0]:return reject('multiple_locations')
         item['place']=dict(venue=sites[1],source=url)

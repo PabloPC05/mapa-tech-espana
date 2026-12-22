@@ -1,6 +1,6 @@
 """Ingesta estudiantil. El material original se queda en SQLite."""
 from contextvars import ContextVar
-import charlas,agendas,red_estudiantil,indices_web
+import charlas,agendas,red_estudiantil,indices_web,red_nacional
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -32,6 +32,7 @@ def reviewed(c,kind,ident):
 def document(url):
     html,final=estilos.fetch(url,binary=True)
     if isinstance(html,bytes):
+        html=indices_web.unpack(html)
         encoding='iso-8859-15' if b'iso-8859-15' in html[:6000].lower() else 'cp1252' if re.search(br'charset=["\s\']*(?:iso-8859-1|windows-1252)',html[:6000],re.I) else 'utf8'
         html=html.decode(encoding,'replace')
     if html.lstrip().startswith('<?xml'):
@@ -45,6 +46,7 @@ def setup(c):
     charlas.setup(c)
     agendas.setup(c)
     red_estudiantil.setup(c)
+    red_nacional.setup(c)
     indices_web.setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS approved_sources(
         kind TEXT NOT NULL,entity_id TEXT NOT NULL,source_url TEXT NOT NULL,
@@ -391,6 +393,7 @@ def directories(c,src,doc):
 def parse_directory(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
+    if kind in red_nacional.ROOTS:return red_nacional.directory(c,src,doc)
     if kind in listados.REGISTERS:return listados.registry(c,src,doc)
     if kind=='uma':return listados.uma(c,src,doc)
     if kind in campus.FACULTIES:return campus.faculty(c,src,doc)
@@ -447,6 +450,10 @@ def parse_directory(c,src,doc):
                 suffix=re.search(r' - ([^,]+), (?:Spain|España)$',name)
                 if not city and suffix:city=geografia.canonical_city(suffix[1])
                 chapter_id=organization(c,chapter,name,'GDG on Campus',name,name.split(' - ')[0].removeprefix('GDG on Campus '),city,[link],key('gdg',link))
+                # La URL de la delegación es el canal. El índice acredita cómo se encontró.
+                marker=json_quote(script,link)
+                supplement(c,'organization',chapter_id,(url,marker,'localChapters[].url'),'chapterDirectory',link,marker)
+                c.execute('UPDATE organization_channels SET source_url=? WHERE organization_id=? AND url=?',(url,chapter_id,link))
                 if suffix and city==geografia.canonical_city(suffix[1]):
                     supplement(c,'organization',chapter_id,chapter,'city',city,suffix[1])
                 extracted+=1
@@ -689,8 +696,11 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
         item['endUnknown']=True
         fields.pop('end',None)
     online=item.get('modality')=='online'
-    if online and (fields.get('modality',(None,))[0]!='online' or item.get('city') or item.get('place') or item.get('coords')
-                   or not {'modality','region','eligibility'}<=fields.keys()
+    if online and ((fields.get('modality',(None,))[0]!='online' and not any(
+                        field=='modality' and value=='online' and doc[0]==item['url']
+                        for doc,field,value,_ in extra_proofs))
+                   or item.get('city') or item.get('place') or item.get('coords')
+                   or not {'region','eligibility'}<=fields.keys()
                    or fields['region'][0]!=item.get('region') or not item.get('region')):
         raise ValueError('Prueba en línea sin ámbito acreditado o con sede física')
     item.update(id=ident,coords=None if online else geografia.coords(item['city'],{}),origin=estilos.host(item['url']))
@@ -932,7 +942,8 @@ def structured(c,src,doc):
                     organizer_matches(c,src,dict(url=url))):
                 return change(c,org,url,dict(name=bevy.get('title'),startDate=bevy.get('start_date_iso')),state,
                               (url,str(node.string),'__NEXT_DATA__.props.pageProps.eventData.status'))
-        row=descubrir.gdg_event(str(soup),url)
+        remote=charlas.virtual_session(soup,url,bevy) if node else None
+        row=remote[0] if remote else descubrir.gdg_event(str(soup),url)
         if not row and node:
             day=descubrir.iso_day(bevy.get('start_date_iso')) or src.get('_upcoming')
             if day and day>=str(descubrir.today()):
@@ -951,6 +962,13 @@ def structured(c,src,doc):
             facts={'eligibility':('organizer',raw),'session':({k:v for k,v in row.items()
                    if k not in ('registration','sponsorLogos','sponsorSource','sponsors','collaborators')},raw)}
             extra=[]
+            if remote:
+                # Dos pruebas independientes para el capítulo español y la modalidad.
+                if not src.get('id') or not c.execute('''SELECT 1 FROM organization_channels ch JOIN organizations o
+                    ON o.id=ch.organization_id WHERE ch.id=? AND o.id=? AND o.kind='GDG on Campus'
+                    AND ch.enabled AND ch.verified_at IS NOT NULL''',(src['id'],org)).fetchone():return
+                facts['region']=('España',json_quote(raw,bevy['chapter_title']))
+                extra.append(((url,remote[1],'Event.eventAttendanceMode'),'modality','online',remote[1]))
             if row.get('registration'):
                 tickets=next((str(s.string) for s in soup.select('script') if s.string and
                               re.search(r'Globals\.eventInfo\.tickets\s*=',s.string)),None)
@@ -1295,6 +1313,7 @@ def missing_profiles(c):
 def refresh(c,scheduled=False):
     import submit
     config=configuration(c)
+    national_config=config.copy()
     previous=charlas.initial(c)
     started=now()
     if scheduled:
@@ -1311,11 +1330,13 @@ def refresh(c,scheduled=False):
         each(c,config[name],handler)
         c.commit()
     each(c,missing_profiles(c),campus.profile)
-    red_estudiantil.scan(c,config)
+    expanded=red_nacional.campuses(c,config)
+    red_estudiantil.scan(c,expanded)
     listados.verify_sites(c)
     listados.consolidate(c)
     channels(c,config,scheduled=scheduled)
-    agendas.scan(c,config)
+    agendas.scan(c,expanded)
+    red_nacional.scan(c,national_config)
     each(c,config['watch'],watch)
     rastreo.revisit(c,started)
     prepare_candidates(c)

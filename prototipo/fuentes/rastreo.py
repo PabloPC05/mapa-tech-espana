@@ -573,7 +573,9 @@ def check_status(c,src,doc):
                               state,(url,str(node.string),'__NEXT_DATA__.props.pageProps.eventData.status'))
             if bevy.get('status')=='Published':
                 from student import structured,organizer_matches,key
-                event=descubrir.gdg_event(str(soup),url)
+                import charlas
+                remote=charlas.virtual_session(soup,url,bevy)
+                event=remote[0] if remote else descubrir.gdg_event(str(soup),url)
                 if event:
                     for current in c.execute("""SELECT ch.id,ch.organization_id,o.name,e.id eid,e.source_url
                             FROM events e JOIN organizations o ON o.id=e.organization_id

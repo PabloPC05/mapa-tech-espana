@@ -23,6 +23,7 @@ _ALIASES = {
     'Palma de Mallorca': 'Palma', 'Gasteiz': 'Vitoria', 'Bilbo': 'Bilbao', 'Mondragón': 'Arrasate',
     'Donostia-San Sebastián': 'San Sebastián', 'San Sebastián-Donostia': 'San Sebastián',
     'La Laguna': 'San Cristóbal de La Laguna', 'Iruña': 'Pamplona', 'Iruñea': 'Pamplona',
+    'Mahón': 'Maó', 'Villarreal': 'Vila-real', 'Castellón': 'Castelló de la Plana',
     'Elche': 'Elx', 'Ibiza': 'Eivissa', 'Gerona': 'Girona', 'Lérida': 'Lleida',
     'Castellón de la Plana': 'Castelló de la Plana', 'Orense': 'Ourense',
     'Saragossa': 'Zaragoza', 'Xixón': 'Gijón', 'Uviéu': 'Oviedo',

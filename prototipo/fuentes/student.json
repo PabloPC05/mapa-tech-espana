@@ -1,5 +1,7 @@
 {
   "directories": [
+    {"adapter": "crue", "url": "https://www.crue.org/universidades/"},
+    {"adapter": "symposium_network", "url": "https://symposium.events/clientes/"},
     {
       "adapter": "ritsi",
       "url": "https://ritsi.org/socios/",
@@ -312,7 +314,8 @@
     {"adapter": "eina", "url": "https://ceeina.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
     {"adapter": "ciencias_uz", "url": "https://ciencias.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
     {"adapter": "complutense", "url": "https://www.ucm.es/la-casa-del-estudiante/asociaciones-de-estudiantes-ucm", "university": "Universidad Complutense de Madrid"},
-    {"adapter": "registro_upm", "url": "https://www.upm.es/Estudiantes/Asociaciones/RelacionAsociaciones", "university": "Universidad Politécnica de Madrid"}
+    {"adapter": "registro_upm", "url": "https://www.upm.es/Estudiantes/Asociaciones/RelacionAsociaciones", "university": "Universidad Politécnica de Madrid"},
+    {"adapter": "esn", "url": "https://www.esn-spain.org/secciones"}
   ],
   "events": [
     {
