@@ -18,7 +18,7 @@ La agenda publicada contabiliza 54 altas automáticas y 13 editoriales. Siete de
 | Punto de partida | Resultado corroborado en la convocatoria |
 |---|---|
 | [Directorio de hackathones](https://saraoia.com/hackathons) | [BeyondCode](https://luma.com/6hfklip9) en Fuenlabrada y [HackUC3M](https://www.hackuc3m.com/) en Leganés |
-| [Orientación de la URJC](https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes) | [Dos sesiones del mismo taller](https://www.urjc.es/universidad/institutos-y-centros/9268-hackathon-resolviendo-problemas-reales-de-empresas) en Móstoles |
+| [Orientación de la URJC](https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes) | [Dos sesiones del mismo hackathon](https://www.urjc.es/universidad/institutos-y-centros/9268-hackathon-resolviendo-problemas-reales-de-empresas) en Móstoles |
 | [Índice de Dualiza](https://www.caixabankdualiza.es/post-sitemap.xml) | [Hackathon FP UP](https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/) en Valladolid |
 | [Fundación ASTI](https://astifoundation.com/) | [Final de robótica](https://astichallenge.com/) en Burgos |
 | [Boletín de la FIC](https://www.fic.udc.es/es/rss) | [Final de HPE CDS](https://cdstechchallenge.com/) en Las Rozas de Madrid |
@@ -30,7 +30,7 @@ Siguen dependiendo de la ficha inicial [Captura a Bandeira](https://capturaaband
 - [CyberLehia](https://cyberlehia.fpeuskadi.eus/es/conoce-cyberlehia/fases-y-bases/) publica un CTF en línea del 14 al 18 de enero de 2027 para alumnado de FP de Euskadi y una final presencial en Bilbao. Solo la final lleva municipio. Se comprobó la ficha a 390 y 1440 píxeles en WebKit.
 - La [portada de Ciberseg](https://ciberseg.uah.es/) dejó de mencionar a las delegaciones de estudiantes como organizadoras. La jornada general pasó a revisión. Se mantuvieron dos [talleres](https://ciberseg.uah.es/talleres) que dan prioridad a estudiantes. Una primera ejecución había perdido los tres registros por depender de una misma frase.
 - [La convocatoria canaria de la National Cyber League](https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/2026/11/18/ciberliga-2026/) entra como noticia. La fecha y hora por centro siguen pendientes.
-- En la prueba aislada de 64 eventos fallaron 17 de las 273 URL monitorizadas. El dominio, la causa del fallo y el último intento están en el informe privado. Un error de red conserva los datos verificados previamente.
+- En dos pruebas aisladas consecutivas se recuperaron las mismas 64 sesiones. En la primera fallaron 17 de 273 URL. En la repetición sobre `0cdb781` fallaron 15 de 275. Hubo tres errores de negociación TLS, uno de certificado, dos de DNS, dos de conexión, dos de tiempo de espera, dos respuestas HTTP 403, dos prohibiciones de rastreo y una política de robots que no se pudo comprobar. El dominio, la causa del fallo y el último intento están en el informe privado. Un error de red conserva los datos verificados previamente.
 
 ### Comprobaciones y operación
 
