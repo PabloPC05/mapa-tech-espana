@@ -1,6 +1,58 @@
 # Medición de la agenda
 
-## Charlas, canales y novedades · 22 de diciembre de 2026
+## Descubrimiento diario · 22 de diciembre de 2026
+
+**La base con historial pasó de 90 a 93 eventos y de 579 a 593 organizaciones. Sigue teniendo 7 proyectos.** La rotación de un índice universitario preconfigurado encontró tres talleres de la UCM en Madrid para doctorandos, sobre microscopía, análisis químico y caracterización de materiales. Son altas verificables respecto a la base previa. Se leyeron el 22 de diciembre. Las fichas no incluyen una fecha estructurada de primera publicación. Ninguna de las tres es una charla de IA. La agenda conserva tres sesiones de charla y dos títulos, uno de IA.
+
+El barrido con historial utilizó la cola de SQLite y nuevas descargas para los destinos sin respuesta almacenada. Se validó en una copia antes de actualizar la agenda local. Se publicaron dos veces los mismos datos con idéntico manifiesto. Las 93 fichas HTML pasaron la auditoría. El catálogo incluye 11 altas editoriales y 82 que no son editoriales. Esta última cifra incluye fichas preconfiguradas.
+
+La prueba desde cero de los apartados siguientes empleó otras posiciones de la cola y recuperó 89 eventos conocidos frente a `db59c6a`. La rotación de las URL se conserva en SQLite. Las pruebas cubren una parte del 22 de diciembre. Todavía no permiten estimar una media diaria. La fecha del evento, la fecha de detección y la de publicación del anuncio son distintas. Si la fuente no fecha la publicación del anuncio, se desconoce cuándo apareció.
+
+### Comparación del código sobre las mismas respuestas
+
+Se ejecutó cada revisión en una SQLite nueva durante dos pasadas con las mismas respuestas HTTP, sin las altas de eventos y proyectos de `student.json`. La referencia pública se mantuvo para poder reconocer sesiones ya publicadas. El segundo ciclo conserva la base del primero. La reproducción solo dispone de las URL presentes en la captura. Faltaron respuestas para 10 solicitudes de la versión anterior y 12 de la nueva.
+
+| Medida al final del segundo ciclo | `db59c6a` | `862f68b` |
+|---|---:|---:|
+| Organizaciones en la copia de control | 576 | 591 |
+| Con canal habilitado para rastrear | 182 | 187 |
+| Con alguna lectura correcta del canal | 130 | 133 |
+| Perfiles X atribuidos a un colectivo | 102 | 122 |
+| Eventos / proyectos | 89 / 6 | 89 / 6 |
+| Sesiones de charla / títulos distintos / títulos de IA | 3 / 2 / 1 | 3 / 2 / 1 |
+
+La primera pasada incorporó 14 delegaciones más que la versión anterior. La segunda encontró una organización adicional en un directorio enlazado desde una página de facultad. Cuando falta evidencia del municipio se deja vacío. La aparición de una cuenta en un directorio no acredita actividad reciente y tampoco implica que se hayan leído sus publicaciones.
+
+### Ruta habitual en una copia de control
+
+Se ejecutó `actualizar.py --full` dos veces con `862f68b`, sin credenciales, correos, proveedores de pago, altas directas de eventos ni proyectos. Se reutilizaron respuestas HTTP del propio rastreador con menos de una hora de antigüedad. Ninguna búsqueda de un auditor intervino en la cola.
+
+| Medida | Primera pasada | Segunda pasada |
+|---|---:|---:|
+| Solicitudes de transporte / respuestas reutilizadas | 1.735 / 1.668 | 1.595 / 1.529 |
+| Intentos de seguimiento / errores del ciclo | 1.127 / 77 | 1.129 / 74 |
+| Páginas universitarias descubiertas con lectura correcta acumulada | 18 | 25 |
+| Índices web de clubes leídos correctamente, acumulados | 28 | 59 |
+| Convocatorias confirmadas de índices preconfigurados | 78 | 78 |
+| Convocatorias confirmadas de fichas preconfiguradas | 10 | 10 |
+| Confirmadas procedentes de canales descubiertos en el rastreo | 0 | 0 |
+| Pendientes de fecha | 1 | 1 |
+| Nuevos títulos de charlas / de IA | 0 / 0 | 0 / 0 |
+| Nuevas propuestas para centros bajo reserva / de IA | 12 / 4 | 11 / 3 |
+
+En la primera ejecución hubo tres variantes de título de convocatorias conocidas y 86 coincidencias sin ese cambio. En la segunda coincidieron las 89. Las tres sesiones de charla se sitúan en Getafe, Leganés y Madrid. Las 23 propuestas para centros requieren concertar una fecha y se contabilizan aparte.
+
+### Cómo leer el informe privado
+
+En `calidad.charlas.novedades_diarias` se cuentan por día de publicación en Europe/Madrid los títulos desconocidos verificados con trazabilidad que superan la publicación. Se conservan las rutas y se separan índice preconfigurado, canal descubierto y pista de X. El contador excluye altas manuales, fichas individuales preconfiguradas, repeticiones, cambios y redescubrimientos. La carga inicial sin referencia se etiqueta por separado. Los días sin ejecución no se rellenan con ceros.
+
+En `calidad.charlas.red` se distinguen enlaces, primeras lecturas, relecturas y colectivos vinculados a los directorios. En `calidad.charlas.indices_web` figuran índices declarados por los sitios y sus subíndices. Los nombres de las rutas orientan la cola. La elegibilidad, fecha y sede requieren la ficha y su evidencia.
+
+La prueba `test_red.Recorrido.test_from_directory_to_next_cycle` simula un anuncio que aparece en un índice secundario de un club. Comprueba trazabilidad y deduplicación. La prueba del extractor de texto usa respuestas simuladas y verifica la caché, la cita y la exclusión de una sede sin respaldo. En las ejecuciones de control no se llamó a un modelo externo ni a la API de X.
+
+---
+
+## Medición previa de charlas, canales y novedades · 22 de diciembre de 2026
 
 **El catálogo con historial contiene 90 eventos, 579 organizaciones y 7 proyectos.** De los eventos, 88 tienen fecha confirmada y dos esperan fecha. Once proceden de altas editoriales. La cifra de 79 restantes incluye fichas cuya URL ya estaba en la configuración. Solo 30 organizaciones tienen actividad reciente acreditada. Otras 549 figuran en directorios vigentes y esperan una prueba de actividad. Hay 247 sin municipio confirmado.
 
