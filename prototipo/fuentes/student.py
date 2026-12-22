@@ -1098,6 +1098,7 @@ def channels(c,config,scheduled=False):
         org=src['organization_id']
         target=target.partition('#')[0]
         if not target or target in known or target.rstrip('/')==src['url'].rstrip('/'):return
+        if re.search(r'(?:^|&)(?:share|replytocom|print|add-to-cart)=',urlsplit(target).query,re.I):return
         years=[int(v) for v in re.findall(r'(?<!\d)20\d{2}(?!\d)',target)]
         if years and max(years)<year:return
         if charlas.domain(target) in ('docs.google.com','forms.gle','forms.office.com'):return
@@ -1140,6 +1141,8 @@ def channels(c,config,scheduled=False):
             for item in rows:
                 if not item:continue
                 if not organizer_matches(c,src,item):
+                    if item.get('_uid'):
+                        rastreo.review_calendar_uid(c,src,item['_uid'],'calendar_organizer')
                     hold(c,'event',item['url'],'calendar_organizer',item)
                     continue
                 raw=src['_raw']
@@ -1152,6 +1155,8 @@ def channels(c,config,scheduled=False):
                     supplement(c,'event',ident,detail,'location',item.get('place') or item.get('city'),detail[1])
             c.execute('INSERT OR REPLACE INTO calendar_stats VALUES(?,?,?)',
                       (src['id'],now(),json.dumps(src['_stats'],sort_keys=True)))
+            for uid in src.get('_out_of_scope',()):
+                rastreo.review_calendar_uid(c,src,uid,'calendar_scope')
             for series,uid in src.get('_excluded',()):
                 rastreo.exclude_instance(c,src['organization_id'],src['url'],series,uid,src['_raw'],src.get('_source'))
             for uid in src.get('_cancelled',()):

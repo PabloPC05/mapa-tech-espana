@@ -265,6 +265,15 @@ def signup(c,ident,url,item,anchor):
         supplement(c,'event',ident,(url,anchor[1],'a[href]'),'registration.url',anchor[0],anchor[1])
 
 
+def review_calendar_uid(c,src,uid,reason):
+    """Una discrepancia en un UID no afecta a las demás sesiones del calendario."""
+    row=c.execute("""SELECT e.id,e.source_url FROM session_keys k JOIN events e ON e.id=k.event_id
+          WHERE k.organization=? AND k.feed=? AND k.uid=? AND e.status='active'
+          AND e.organization_id=k.organization""",(src['organization_id'],src['url'],uid)).fetchone()
+    if row:
+        review_status(c,row[1],src['_raw'],ident=row[0],source=src.get('_source') or src['url'],reason=reason)
+
+
 def check_calendar_index(c,src):
     """El catálogo del club puede rotar. Una ausencia solo pide revisión."""
     from student import hold

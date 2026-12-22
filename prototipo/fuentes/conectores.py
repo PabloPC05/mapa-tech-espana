@@ -331,6 +331,8 @@ def calendar(source, fallback=None):
             labels=[norm(str(label)) for group in categories for label in getattr(group,'cats',[])]
             if set(labels)&{'fiesta','festa','party','festas','festivalmusical','jaiak','nightlife'}:
                 count(source,'ocio')
+                if source.get('_capture') and event.get('UID'):
+                    source.setdefault('_out_of_scope',set()).add(calendar_uid(event))
                 continue
             # X-WR-CALNAME identifica el calendario, no al organizador de cada sesión.
             author=getattr(event.get('ORGANIZER'),'params',{}).get('CN')

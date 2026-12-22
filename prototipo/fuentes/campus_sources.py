@@ -98,6 +98,9 @@ def faculty(c,src,doc):
                 prev=c.execute("SELECT id FROM organizations WHERE source_url=? AND name=?",(doc[0],name)).fetchone()
                 ident=prev[0] if prev else key('faculty',src['adapter'],src['university'],name)
             ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites,ident)
+            if src['adapter'] in {'ub','urjc','etsit','fdi','etsisi'}:
+                import charlas
+                charlas.links_in_card(c,ident,doc[0],card.select('a[href]'),social_only=True)
             supplement(c,'organization',ident,(doc[0],str(card),selector),'channels',sites,str(card))
             count+=1
         except (ValueError,TypeError,KeyError,AttributeError) as error:

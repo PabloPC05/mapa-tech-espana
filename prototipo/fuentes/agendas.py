@@ -4,7 +4,7 @@ from urllib.parse import urlsplit,urldefrag
 
 import charlas,descubrir,rastreo
 
-HEADING=re.compile(r'(?:(?:pr[oó]ximos?|nuevas?|propers?) )?(?:agenda|eventos?(?: y talleres)?|actividades|events?|activitats|esdeveniments|calendari[oa]|charlas|xerrades|ekitaldiak|encontros)',re.I)
+HEADING=re.compile(r'(?:(?:pr[oó]ximos?|nuevas?|propers?) )?(?:agenda|eventos?(?: y talleres)?|actividades|events?|activitats|esdeveniments|calendari[oa]|charlas|xerrades|ekitaldiak|encontros|seminaris|seminarios|hitzaldiak|trobades|agenda (?:de |d[’\x27])?(?:actividades|activitats|actos|eventos|eventos y noticias)|actividades para (?:futuros? )?estudiantes?)',re.I)
 MEDIA=re.compile(r'\.(?:pdf|zip|jpe?g|png|svg|webp|ics|docx?)$',re.I)
 
 

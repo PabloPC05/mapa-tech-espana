@@ -56,7 +56,7 @@ class Talks(TestCase):
         self.assertEqual(len(first['altas']),1)
         event=first['altas'][0]
         self.assertEqual((event['directorio'],event['canal'],event['ficha']),(self.directory,self.site,self.url))
-        self.assertIn(slug,event['recorrido'])
+        self.assertEqual(event['recorrido'],[self.directory,self.site,slug,self.url])
         self.assertEqual(event['estado'],'nueva')
         self.assertTrue(event['ia'])
         self.assertEqual(cycle()['eventos'],{'redescubierta':1})
@@ -122,13 +122,41 @@ class Talks(TestCase):
         self.assertEqual(results,[('https://x.com/club/status/481','https://luma.com/abc')])
         self.assertFalse(release.rows(self.c)['events'])
 
+    def test_profile_contacts_from_card_only(self):
+        import listados
+        target=self.directory+'club'
+        html='<main><h1>Club</h1><p>Web: <a href="https://club.example.com/">Sitio</a></p>' \
+             '<aside><p>Twitter: <a href="https://x.com/centro">Centro</a></p></aside>' \
+             '<p>Twitter: <a href="https://x.com/nuestroclub">Perfil</a></p></main>'
+        src=dict(org=self.org,_channel=self.directory,title='Club')
+        listados.directory_profile(self.c,src,page(target,html.replace('Club','Otro')))
+        self.assertEqual(list(charlas.ownership(self.c)),[])
+        listados.directory_profile(self.c,src,page(target,html))
+        self.assertEqual([x[:2]for x in charlas.ownership(self.c)],[('nuestroclub','club')])
+        self.assertEqual(self.c.execute("SELECT source_url FROM organization_channels WHERE url='https://club.example.com/'").fetchone()[0],target)
+        with self.assertRaises(ValueError):listados.directory_profile(self.c,src,page(self.site,html))
+
+    def test_social_links_do_not_become_scrapeable_websites(self):
+        items=page(self.site,'<a href="http://linkedin.com/company/club">Perfil</a>'
+                  '<a href="https://sponsor.example.org/">Patrocina</a>')[2].select('a')
+        charlas.links_in_card(self.c,self.org,self.directory,items,social_only=True)
+        self.assertEqual(charlas.social_links(self.c)[self.org],[dict(kind='LinkedIn',url='https://linkedin.com/company/club')])
+        self.assertEqual(self.c.execute("SELECT count(*) FROM organization_channels").fetchone()[0],1)
+
     def test_request_only_is_not_a_session(self):
+        previous=charlas.initial(self.c)
         row=dict(self.row,description='Actividad adecuada para público: ESO. PONENTE: A. Se acordará con el centro. '
             'ZONA GEOGRÁFICA Comunidad de Madrid FECHAS DISPONIBLES: 1 de febrero de 2027. Posibilidad de evento',
             location={'name':'Centro educativo'})
         charlas.school_offer(self.c,self.url,row)
         self.assertEqual(len(charlas.offers(self.c)),1)
         self.assertFalse(release.rows(self.c)['events'])
+        for count in (1,0):
+            charlas.observe_results(self.c,previous,student.now(),self.config)
+            result=charlas.metrics(self.c)['ultimo_ciclo']
+            self.assertEqual(result['reservas']['nuevos_ia'],count)
+            self.assertFalse(result['altas'])
+            previous=charlas.initial(self.c)
         charlas.school_offer(self.c,self.url,dict(row,eventStatus='EventCancelled'))
         self.assertFalse(charlas.offers(self.c))
 
@@ -167,9 +195,25 @@ class Talks(TestCase):
         with patch.object(conectores,'fetch',return_value=(data,feed)):
             rows=list(conectores.calendar(src))
         self.assertEqual(len(rows),2)
+        self.assertEqual(src['_out_of_scope'],{'0'})
         self.assertTrue(all('endAt' not in row for row in rows))
         self.assertEqual(rows[0]['organizer'],'Otra entidad')
         self.assertFalse(rows[1].get('organizer'))
+
+    def test_updated_categories_only_park_the_matching_calendar_uid(self):
+        import rastreo
+        feed=self.site+'feed.ics'
+        src=dict(self.src,url=feed,_raw='BEGIN:VEVENT\nUID:1\nCATEGORIES:Party\nEND:VEVENT')
+        pages={self.site:self.jsonld(url=self.site)}
+        with patch.object(student,'document',side_effect=pages.__getitem__):
+            student.channels(self.c,self.config)
+        event=release.rows(self.c)['events'][0]
+        self.c.execute("INSERT INTO session_keys VALUES(?,?,?,?)",(self.org,feed,'1',event['id']))
+        rastreo.review_calendar_uid(self.c,src,'another','calendar_scope')
+        self.assertEqual(len(release.rows(self.c)['events']),1)
+        rastreo.review_calendar_uid(self.c,src,'1','calendar_scope')
+        self.assertFalse(release.rows(self.c)['events'])
+        self.assertEqual(self.c.execute("SELECT status_reason FROM events WHERE id=?",(event['id'],)).fetchone()[0],'calendar_scope')
 
     def test_calendar_export_and_feed_scope(self):
         src=dict(self.src,_channel=self.site,url=self.site+'agenda/')

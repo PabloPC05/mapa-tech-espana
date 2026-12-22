@@ -81,6 +81,8 @@ def directory(c,src,doc):
             city=plain(marker) if marker else None
             if city not in ('Leganés','Getafe','Colmenarejo'):city=None
             ident=organization(c,doc,name,'Asociación estudiantil',line[:match.end()] if match else name,'Universidad Carlos III de Madrid',city,links)
+            import charlas
+            charlas.links_in_card(c,ident,url,block.select('a[href]'),social_only=True)
             if city:supplement(c,'organization',ident,doc,'city',city,city)
             count+=1
     if not count:raise ValueError('Directorio sin resultados')

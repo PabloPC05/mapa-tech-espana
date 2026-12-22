@@ -2,7 +2,7 @@
 from contextvars import ContextVar
 from datetime import datetime
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin,urlsplit
 import descubrir,estilos
 
 seen_groups=ContextVar('seen_groups',default=None)
@@ -101,6 +101,7 @@ def uma(c,src,doc):
     if 'Listado Asociaciones estudiantiles' not in text or estilos.host(url)!='www.uma.es':
         raise ValueError('Sin directorio UMA')
     count=0
+    profiles={}
     for node in soup.select('#main_content .itemList li'):
         title=plain(node.find('h3') or node)
         if not re.fullmatch(r'ASOCIACI[ÓO]N .{2,145}',title,re.I):
@@ -121,8 +122,61 @@ def uma(c,src,doc):
         else:
             ident=organization(c,doc,title,'Asociación estudiantil',title,'Universidad de Málaga','Málaga')
             supplement(c,'organization',ident,doc,'university','Universidad de Málaga','Universidad de Málaga')
+        choices=[a for a in node.select('a[href]') if estilos.norm(plain(a))==estilos.norm(title)]
+        anchor=choices[0] if len(choices)==1 else None
+        if anchor:
+            href=anchor['href']
+            if href.startswith('http://'):href='https://'+href[7:]
+            target=descubrir.public_url(href,url)
+            if (target and estilos.host(target)==estilos.host(url) and
+                    not urlsplit(target).query and re.fullmatch(
+                        r'/(?:cms/base/redireccion_publica/base/basecontent/[0-9]+|asociaciones-de-estudiantes/info/[0-9]+/[a-zA-Z0-9_-]+)/?',
+                        urlsplit(target).path)):
+                profiles.setdefault(target,[]).append((ident,title,str(anchor)))
         count+=1
     if not count:raise ValueError('Directorio UMA sin fichas')
+    from student import each
+    rows=[]
+    for target,members in profiles.items():
+        if len(members)!=1:continue
+        ident,title,anchor=members[0]
+        if not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(ident,)).fetchone():continue
+        supplement(c,'organization',ident,(url,anchor,'li a[href]'),'directoryProfile',target,anchor)
+        if c.execute("""SELECT 1 FROM monitored WHERE url=? AND kind='directory_profile'
+                        AND datetime(last_ok)>=datetime('now','-7 days')""",(target,)).fetchone():continue
+        if c.execute("""SELECT 1 FROM monitored WHERE url=? AND failures>0
+                        AND datetime(last_attempt)>=datetime('now','-1 day')""",(target,)).fetchone():continue
+        rows.append(dict(adapter='directory_profile',url=target,_channel=url,org=ident,title=title))
+    each(c,rows[:40],directory_profile,nested=True)
+
+
+def directory_profile(c,src,doc):
+    """El título y el centro deben acreditar la misma entidad antes de recoger contactos."""
+    from student import plain,supplement
+    import charlas
+    url,_,page=doc
+    if estilos.host(url)!=estilos.host(src['_channel']):raise ValueError('Cambio de sitio del directorio')
+    main=page.select_one('#main_content,main')
+    if not main:return
+    matches=[n for n in main.select('h1,h2,h3') if estilos.norm(plain(n))==estilos.norm(src['title'])]
+    if len(matches)!=1:return
+    supplement(c,'organization',src['org'],(url,str(matches[0]),None),'profileName',src['title'],str(matches[0]))
+    anchors=[]
+    for node in main.select('p,li'):
+        if node.find_parent(['nav','aside','footer']) or not re.match(
+                r'(?:web|sitio web|página web|instagram|twitter|x|redes sociales|github|linkedin)\s*:',plain(node),re.I):continue
+        for a in node.select('a[href]'):
+            if charlas.domain(re.sub('^http:', 'https:', a['href']))!=charlas.domain(url):anchors.append(a)
+        if not node.select_one('a[href]') and re.match(r'^(?:web|sitio web|página web)\s*:',plain(node),re.I):
+            raw=plain(node).split(':',1)[1].strip()
+            if re.fullmatch(r'https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9_.-]*)*/?',raw) and raw in str(node):
+                from student import channel
+                host=charlas.domain(raw)
+                if host and host not in charlas.PLATFORMS|{charlas.domain(url)} and not host.endswith('.'+charlas.domain(url)):
+                    channel(c,src['org'],raw,url)
+                    supplement(c,'organization',src['org'],(url,str(node),None),'channel',raw,raw)
+    charlas.links_in_card(c,src['org'],url,anchors)
+
 
 
 REGISTERS={
@@ -201,9 +255,9 @@ def registry(c,src,doc):
                 # El siguiente encabezado abre otra asociación, incluso si la actual no tiene contacto.
                 for part in node.find_next_siblings(limit=5):
                     if part.find('strong') or part.name in ('h1','h2','h3','h4'):break
-                    if part.name=='ul':
-                        anchors=part.select('a[href]')
-                        break
+                    if part.name in ('p','ul') and not part.find('strong'):
+                        anchors.extend(part.select('a[href]'))
+                        if part.name=='ul':break
             charlas.links_in_card(c,ident,url,anchors)
         count+=1
     if not count:raise ValueError('Registro sin fichas reconocibles')

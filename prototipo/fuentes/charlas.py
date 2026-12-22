@@ -87,7 +87,7 @@ def observe(c,src,doc):
         supplement(c,'organization',src['organization_id'],(url,str(a),None),'xReference',href,href if href in str(a) else str(a))
 
 
-def links_in_card(c,org,url,anchors):
+def links_in_card(c,org,url,anchors,*,social_only=False):
     """Un contacto debe estar dentro de la propia ficha del colectivo."""
     from student import channel,supplement,now,key
     import campus_sources
@@ -102,9 +102,9 @@ def links_in_card(c,org,url,anchors):
             supplement(c,'organization',org,(url,str(a),None),'xReference',handle,str(a))
             continue
         if not href.startswith(('https://','http://')):continue
-        platform=domain(href)
-        profiles={'linkedin.com':('LinkedIn',r'/(?:company|school)/[\\w.-]+/?'),
-                  'youtube.com':('YouTube',r'/(?:@[\\w.-]+|(?:channel|c|user)/[\\w.-]+)/?'),
+        platform=domain(re.sub("^http:", "https:", href))
+        profiles={'linkedin.com':('LinkedIn',r'/(?:company|school)/[\w.-]+/?'),
+                  'youtube.com':('YouTube',r'/(?:@[\w.-]+|(?:channel|c|user)/[\w.-]+)/?'),
                   't.me':('Telegram',r'/[a-zA-Z0-9_]{5,32}'),
                   'linktr.ee':('Linktree',r'/[a-zA-Z0-9._]+/?')}
         if platform in profiles:
@@ -114,6 +114,7 @@ def links_in_card(c,org,url,anchors):
                 c.execute('INSERT OR REPLACE INTO social_contacts VALUES(?,?,?,?,?)',(org,label,target,url,now()))
                 supplement(c,'organization',org,(url,str(a),None),'contact',target,str(a))
             continue
+        if social_only:continue
         for target in campus_sources.websites([a],url):
             host=domain(target)
             if not host or host in {'wa.link','linktr.ee','docs.google.com','forms.gle','tiktok.com'}:continue
@@ -236,7 +237,8 @@ def initial(c):
     return dict(events={r[0]:(estilos.norm(r[1]),r[2],r[3]) for r in c.execute(
         'SELECT id,name,category,status FROM events')},
         channels={r[0] for r in c.execute('SELECT id FROM organization_channels')},
-        organizations={r[0] for r in c.execute('SELECT id FROM organizations')})
+        organizations={r[0] for r in c.execute('SELECT id FROM organizations')},
+        offers={estilos.norm(r[0]) for r in c.execute('SELECT title FROM school_offers')})
 
 
 def observe_results(c,previous,when,config):
@@ -284,12 +286,18 @@ def observe_results(c,previous,when,config):
         elif any(domain(u)=='x.com' for u in chain):origin='pista_x'
         elif channels or agendas:origin='descubierto'
         else:origin='sin clasificar'
+        ordered=list(dict.fromkeys(u for u in (directory,channel,*chain,src) if u and u!=src))
+        ordered.append(src)
         if status!='conservada':channel_totals[origin][status]+=1
         if status in ('nueva','repeticion','reclasificada','titulo_modificado'):
             new.append(dict(id=eid,titulo=name,tipo=kind,ciudad=city,estado=status,
                 ia=bool(AI.search(name)),ficha=src,directorio=directory,canal=channel,
-                origen=origin,recorrido=chain))
+                origen=origin,recorrido=ordered))
+    found_offers={estilos.norm(r['title']):r for r in offers(c)}
+    fresh=[r for k,r in found_offers.items() if k not in previous.get('offers',set())]
     report=dict(eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
+        reservas=dict(titulos=len(found_offers),nuevos=len(fresh),nuevos_ia=sum(bool(AI.search(r['title'])) for r in fresh),
+                      fuentes=[r['url'] for r in fresh]),
         por_origen=dict(channel_totals),pendientes_fecha=c.execute(
             "SELECT count(*) FROM events WHERE status='active' AND state='pending'").fetchone()[0],
         fuentes_enlazadas=dict(c.execute('''SELECT kind,count(DISTINCT url) FROM talk_links
