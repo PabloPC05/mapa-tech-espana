@@ -241,7 +241,7 @@ def initial(c):
         offers={estilos.norm(r[0]) for r in c.execute('SELECT title FROM school_offers')})
 
 
-def observe_results(c,previous,when,config):
+def observe_results(c,previous,when,config,*,periodic=False):
     """Contar solo descubrimientos que sobrevivieron a la verificación de la ficha."""
     import descubrir
     known=previous['events']
@@ -295,7 +295,7 @@ def observe_results(c,previous,when,config):
                 origen=origin,recorrido=ordered))
     found_offers={estilos.norm(r['title']):r for r in offers(c)}
     fresh=[r for k,r in found_offers.items() if k not in previous.get('offers',set())]
-    report=dict(eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
+    report=dict(modo='sondeo' if periodic else 'completo',eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
         reservas=dict(titulos=len(found_offers),nuevos=len(fresh),nuevos_ia=sum(bool(AI.search(r['title'])) for r in fresh),
                       fuentes=[r['url'] for r in fresh]),
         por_origen=dict(channel_totals),pendientes_fecha=c.execute(
@@ -331,8 +331,11 @@ def metrics(c):
         groups[key].add(label)
         counts[key]+=1
     last=c.execute('SELECT started,report FROM discovery_runs ORDER BY id DESC LIMIT 1').fetchone()
+    full=c.execute("""SELECT started,report FROM discovery_runs
+        WHERE coalesce(json_extract(report,'$.modo'),'completo')='completo' ORDER BY id DESC LIMIT 1""").fetchone()
     return dict(sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
         ultimo_ciclo=dict(inicio=last[0],**json.loads(last[1])) if last else None,
+        ultimo_barrido=dict(inicio=full[0],**json.loads(full[1])) if full and full!=last else None,
         oportunidades_para_centros=len(offers(c)),perfiles_x=dict(Counter(k for h,k,_ in ownership(c))),
         desglose=[dict(canal=a,territorio=b,titulos=len(v),sesiones=counts[a,b])for (a,b),v in sorted(groups.items())])
 

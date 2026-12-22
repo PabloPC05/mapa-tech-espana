@@ -71,12 +71,23 @@ def cycle(c,mode,root,warnings=None):
     partial=False
     if mode=='tick' and not full and not resumed:
         import rastreo
-        sources=list(rastreo.due(c,student.configuration(c),stamp))
+        import agendas,charlas
+        config=student.configuration(c)
+        sources=list(rastreo.due(c,config,stamp))
+        channels=agendas.due_feeds(c)
+        if sources or channels:
+            previous=charlas.initial(c)
+            started=student.now()
         for group,handler in [('events',student.event),('watch',student.watch)]:
             selected=[src for kind,src in sources if kind==group]
             if selected:
                 student.each(c,selected,handler)
                 partial=True
+        if channels:
+            student.channels(c,config,scheduled=True,due=channels)
+            partial=True
+        if partial:
+            charlas.observe_results(c,previous,started,config,periodic=True)
     if full:
         student.refresh(c,scheduled=mode=='tick')
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_scanned',?)",(student.now(),))

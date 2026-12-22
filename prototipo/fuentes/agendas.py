@@ -110,7 +110,24 @@ def feed_links(c,src,doc):
         supplement(c,'organization',src['organization_id'],(url,str(a),None),'calendar',target,str(a))
 
 
-def feeds(c,sources,queue):
+def due_feeds(c,limit=8):
+    """Entre barridos, repartir el cupo entre los canales acreditados más atrasados."""
+    return dict(c.execute("""WITH candidates(channel,feed) AS (
+          SELECT id,url FROM organization_channels WHERE adapter='ical'
+          UNION SELECT channel,url FROM talk_links WHERE kind='rss'
+            AND datetime(observed)>datetime('now','-7 days'))
+        SELECT d.channel,d.feed FROM candidates d
+          JOIN organization_channels ch ON d.channel=ch.id
+          JOIN organizations o ON o.id=ch.organization_id
+          LEFT JOIN monitored m ON d.feed=m.url
+        WHERE o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL
+          AND (m.last_attempt IS NULL OR datetime(m.last_attempt)<=datetime('now',CASE
+              WHEN m.failures>=2 THEN '-48 hours'
+              WHEN m.failures=1 THEN '-12 hours' ELSE '-3 hours' END))
+        ORDER BY datetime(m.last_attempt),d.feed LIMIT ?""",(limit,)))
+
+
+def feeds(c,sources,queue,*,due=None):
     """Un titular RSS sirve para encontrar una ficha. Su publicación no fecha el acto."""
     import panorama
     from student import each
@@ -118,7 +135,7 @@ def feeds(c,sources,queue):
     selected={}
     for channel,feed in c.execute("""SELECT channel,url FROM talk_links WHERE kind='rss'
             AND datetime(observed)>datetime('now','-7 days') ORDER BY observed DESC,url"""):
-        if channel in by_id:
+        if channel in by_id and (due is None or due.get(channel)==feed):
             selected.setdefault(channel,dict(url=feed,adapter='rss',owner=channel))
     def parse(c,src,doc):
         home=by_id[src['owner']]

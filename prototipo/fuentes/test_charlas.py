@@ -215,6 +215,36 @@ class Talks(TestCase):
         self.assertFalse(release.rows(self.c)['events'])
         self.assertEqual(self.c.execute("SELECT status_reason FROM events WHERE id=?",(event['id'],)).fetchone()[0],'calendar_scope')
 
+    def test_followup_rss_reads_only_due_feed_and_new_session(self):
+        src=self.src
+        feed=self.site+'feed/'
+        home=page(self.site,'<link rel="alternate" type="application/rss+xml" href="/feed/">')
+        initial=charlas.initial(self.c)
+        agendas.feed_links(self.c,src,home)
+        charlas.observe_results(self.c,initial,student.now(),self.config)
+        due=agendas.due_feeds(self.c)
+        self.assertEqual(due,{src['id']:feed})
+        body='<rss><channel><item><title>Xerrada</title><link>'+self.url+'</link></item></channel></rss>'
+        before=charlas.initial(self.c)
+        with patch.object(student.estilos,'fetch',return_value=(body.encode(),feed))as fetch, \
+                patch.object(student,'document',return_value=self.jsonld())as read, \
+                patch.object(charlas,'signals')as signals:
+            student.channels(self.c,self.config,scheduled=True,due=due)
+        fetch.assert_called_once_with(feed,binary=True)
+        read.assert_called_once_with(self.url)
+        signals.assert_not_called()
+        charlas.observe_results(self.c,before,student.now(),self.config,periodic=True)
+        stats=charlas.metrics(self.c)
+        self.assertEqual(stats['ultimo_ciclo']['altas'][0]['recorrido'],[self.directory,self.site,feed,self.url])
+        self.assertEqual(stats['ultimo_barrido']['altas'],[])
+        self.assertEqual(agendas.due_feeds(self.c),{})
+        self.c.execute("UPDATE monitored SET last_attempt=datetime('now','-4 hours'),failures=1")
+        self.assertEqual(agendas.due_feeds(self.c),{})
+        self.c.execute("UPDATE monitored SET failures=0")
+        self.assertEqual(agendas.due_feeds(self.c),due)
+        self.c.execute("UPDATE organization_channels SET enabled=0")
+        self.assertEqual(agendas.due_feeds(self.c),{})
+
     def test_calendar_export_and_feed_scope(self):
         src=dict(self.src,_channel=self.site,url=self.site+'agenda/')
         doc=page(src['url'],'<a href="?ical=1">Calendario</a><a href="https://otro.example.org/all.ics">Calendario</a>'

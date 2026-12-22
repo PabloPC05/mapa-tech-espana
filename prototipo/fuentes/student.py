@@ -1084,7 +1084,7 @@ def change(c,org,target,row,state,doc,*,event_id=None):
     c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
 
 
-def channels(c,config,scheduled=False):
+def channels(c,config,scheduled=False,*,due=None):
     import conectores
     known={e['url'] for e in config['events']}
     sources=[dict(r) for r in c.execute("""SELECT ch.*,o.name,m.name club_city FROM organization_channels ch
@@ -1092,6 +1092,8 @@ def channels(c,config,scheduled=False):
        WHERE (o.status='active' OR o.status_reason='no_activity') AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
        AND (?=0 OR ch.failures=0 OR ch.next_check_at IS NULL OR datetime(ch.next_check_at)<=datetime('now'))
        ORDER BY ch.next_check_at,ch.id""",(int(scheduled),)) if r['url'] not in known]
+    if due is not None:
+        sources=[s for s in sources if s['id'] in due]
     details={}
     year=descubrir.today().year
     def queue(src,target,anchor=None):
@@ -1196,16 +1198,19 @@ def channels(c,config,scheduled=False):
             origin['_partial']=True
             return
         c.execute("UPDATE organization_channels SET failures=0,last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
-    each(c,sources,parse)
-    agendas.feeds(c,sources,queue)
-    for src,doc in embeds:charlas.embedded(c,src,doc,queue)
-    charlas.signals(c,[*sources,*chapters],queue)
-    batch=rastreo.batch(c,details)
+    if due is None:
+        each(c,sources,parse)
+        for src,doc in embeds:charlas.embedded(c,src,doc,queue)
+        charlas.signals(c,[*sources,*chapters],queue)
+    else:
+        each(c,[s for s in sources if s['adapter']=='ical'],parse)
+    agendas.feeds(c,sources,queue,due=due)
+    batch=rastreo.batch(c,details,limit=2 if due is not None else 6)
     visited={(s['organization_id'],s['url']) for s in batch}
     details.clear()
     def second(c,src,doc):
         structured(c,src,doc)
-        if src.get('x_signal') or src['kind']!='website':return
+        if due is not None or src.get('x_signal') or src['kind']!='website':return
         home=src['_channel']
         if campus.institutional(home,src.get('source_url')):return
         path=urlsplit(src['url']).path.rstrip('/')
