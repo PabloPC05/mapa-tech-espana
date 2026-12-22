@@ -37,7 +37,7 @@ def rows(c):
                       sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
             if table=='events':
                 data=json.loads(r['payload'])
-                for field in ('type','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
+                for field in ('type','dateRangeOnly','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 if data.get('sponsors') and c.execute("""SELECT 1 FROM evidence WHERE event_id=? AND field_path='sponsors'
                         AND json(value_json)=json(?)""",(ident,json.dumps(data['sponsors'],ensure_ascii=False))).fetchone():

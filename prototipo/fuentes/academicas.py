@@ -93,7 +93,74 @@ def awards(c,src,doc):
                        quote=quote,stage='proyecto',stageQuote='proyectos premiados',published=published[0]),doc)
 
 
-SOURCES={'olimpiadas_us':olympiads,'congreso_estudiantes':conference,'filosofia':philosophy,'premios_unav':awards}
+def dreambig(c,src,doc):
+    from student import each
+    url,text,page=doc
+    if estilos.host(url)!='www.ucm.es':raise ValueError('Índice ajeno al programa')
+    urls=set()
+    for a in page.select('a[href]'):
+        target=urljoin(url,a['href'])
+        m=re.fullmatch(r'https://www\.ucm\.es/compluemprende/dream-?big-ucm(?:-[a-z]+)*-(20\d\d)/?',target)
+        if m and descubrir.today().year-1<=int(m[1])<=descubrir.today().year:urls.add(target)
+    if not urls:raise ValueError('Sin ediciones recientes de DreamBig')
+    each(c,[dict(adapter='dreambig_result',url=u) for u in sorted(urls)],dream_result,nested=True)
+
+
+def dream_result(c,src,doc):
+    from student import startup,hold,supplement
+    url,text,page=doc
+    if src['url']!=url:raise ValueError('Edición sin confirmar')
+    year=url.rstrip('/')[-4:]
+    program=re.search(r'Dream ?Big UCM '+year+r'\b',text,re.I)
+    winners=list(re.finditer(r'\bestudiantes del máster universitario [^.;]{1,140}?resultaron ganador[ae]s con su propuesta ([\w -]{2,52}),',text))
+    if (not program or len(winners)!=1 or 'proyectos finalistas' not in text
+        or 'Universidad Complutense' not in text or int(year) not in (descubrir.today().year,descubrir.today().year-1)):
+        return hold(c,'startup',url,'award_review',dict(edition=year))
+    winner=winners[0]
+    ident=startup(c,dict(adapter='student_award',name=winner[1].strip(),program=program[0],
+                   university='Universidad Complutense de Madrid',quote=winner[0],
+                   stage='proyecto',stageQuote='proyectos finalistas'),doc)
+    if ident:supplement(c,'startup',ident,doc,'edition',year,program[0])
+
+
+def faculty_fairs(c,src,doc):
+    """Solo una coincidencia de nombre y subdominio de club identifica la feria."""
+    from student import plain,hold,key,save_event
+    url,text,page=doc
+    if url!=src['url'] or estilos.host(url)!='www.upm.es' or 'Eventos de Empleo' not in text:
+        raise ValueError('Agenda de centros no reconocida')
+    groups=c.execute("""SELECT DISTINCT o.id,o.name,ch.url,m.name FROM organizations o
+          JOIN organization_channels ch ON o.id=ch.organization_id JOIN municipalities m ON o.municipality_id=m.id
+          JOIN universities u ON u.id=o.university_id WHERE u.name='Universidad Politécnica de Madrid'
+          AND o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""").fetchall()
+    for a in page.select('p > a[href]'):
+        title=plain(a)
+        label=re.fullmatch(r'(.+?) (20\d\d)',title)
+        if not label:continue
+        line=plain(a.parent)
+        if not line.startswith(('ETS ','Escuela ')):continue
+        match=re.search(re.escape(title)+r' - del (\d{1,2}) al ('+programas.DATE+r')$',line)
+        target=descubrir.public_url(a['href'],url)
+        if not match or label[2]!=match[5] or not target:continue
+        domain=estilos.host(target)
+        owners={(oid,city) for oid,name,link,city in groups if estilos.norm(name)==estilos.norm(label[1])
+                and (base:=estilos.host(link)).endswith('.upm.es') and base.count('.')>=3
+                and (domain==base or domain.endswith('.'+base))}
+        last=programas.day(match[2])
+        first=programas.day(re.sub(r'^\d+',match[1],match[2]))
+        if not first or not last or not 0<=(last-first).days<=7 or last<descubrir.today():continue
+        if len(owners)!=1 or next(iter(owners))[1] not in text:
+            hold(c,'event',url,'fair_review',dict(title=title))
+            continue
+        oid,city=owners.pop()
+        item=dict(name=title,url=url,city=city,type='Conferencias',start=str(first),end=str(last))
+        fields=dict(name=(title,title),start=(str(first),line),end=(str(last),line),city=(city,city),
+                    eligibility=('organizer',line))
+        save_event(c,key('faculty_fair',oid,label[2]),item,oid,doc,fields,reschedule=True,
+                   extra_proofs=[((url,str(a),'a[href]'),'organizer',oid,a['href'])])
+
+
+SOURCES={'ferias_upm':faculty_fairs,'dreambig':dreambig,'olimpiadas_us':olympiads,'congreso_estudiantes':conference,'filosofia':philosophy,'premios_unav':awards}
 
 
 def regional_rounds(c,src,home):

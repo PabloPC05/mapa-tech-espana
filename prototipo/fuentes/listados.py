@@ -45,7 +45,7 @@ def reconcile(c,url,scope,kind,current,complete=True):
 
 def directory(c,src,doc,parse):
     # Excluir resultados paginados, rotatorios o incompletos.
-    if src['adapter'] not in {'formula','uma','upm','ieee','uc3m','fib','etsiinf','etsisi','fdi','ceet'}:
+    if src['adapter'] not in {'formula','uma','upm','ieee','uc3m','fib','etsiinf','etsisi','fdi','ceet','etsit','urjc','telecos','ub',*REGISTERS}:
         return parse(c,src,doc)
     members=set()
     token=seen_groups.set(members)
@@ -123,3 +123,72 @@ def uma(c,src,doc):
             supplement(c,'organization',ident,doc,'university','Universidad de Málaga','Universidad de Málaga')
         count+=1
     if not count:raise ValueError('Directorio UMA sin fichas')
+
+
+REGISTERS={
+    'eina':('ceeina.unizar.es','Consejo de Estudiantes de la EINA','tr td:nth-child(2) strong'),
+    'ciencias_uz':('ciencias.unizar.es','Facultad de Ciencias','.field--name-body li:not(li li)'),
+    'complutense':('www.ucm.es','Listado de asociaciones de Estudiantes UCM','.wg_txt strong'),
+    'registro_upm':('www.upm.es','Universidad Politécnica de Madrid','.panel-heading li a[aria-controls]'),
+}
+
+
+def cards(adapter,nodes,soup):
+    from student import plain
+    for node in nodes:
+        if adapter=='complutense':
+            if node.find_previous_sibling('strong'):continue
+            label=''.join(x.get_text() for x in node.parent.find_all('strong',recursive=False)).strip()
+            if not label or label.startswith(('*','No figuran')):continue
+            yield label,node.parent
+        elif adapter=='registro_upm':
+            body=soup.find(id=node['aria-controls'])
+            if body and 'Centro:' in plain(body):yield plain(node),node
+        elif adapter=='eina':
+            yield plain(node),node.find_parent('tr')
+        elif adapter=='ciencias_uz':
+            if 'Asociaciones de estudiantes de la Facultad' in plain(node):
+                for sub in node.select(':scope > ul > li'):
+                    label=sub.find('strong')
+                    if label:yield plain(label).rstrip(':'),sub
+            elif 'Asociación' in plain(node) and '(' in plain(node):
+                label=re.match(r'(.{2,25} \(Asociación [^)]+\))',plain(node))
+                if label:yield label[1],node
+
+
+def registry(c,src,doc):
+    """Contrastar el censo central con los perfiles de escuela sin cambiar su canal."""
+    from student import organization,hold,university,supplement
+    from campus_sources import websites
+    url,text,soup=doc
+    kind=src['adapter']
+    domain,header,selector=REGISTERS[kind]
+    if estilos.host(url)!=domain or header not in text:raise ValueError('Registro estudiantil sin identificar')
+    uid=university(c,src['university'])
+    index={}
+    def variants(name):
+        for value in (name,name.split(' (')[0],re.sub(r'^club ','',name,flags=re.I)):
+            yield estilos.norm(value)
+    def remember(ident,name):
+        for token in variants(name):index.setdefault(token,set()).add(ident)
+    for row in c.execute('SELECT id,name FROM organizations WHERE university_id=?',(uid,)):remember(*row)
+    count=0
+    for name,node in cards(kind,soup.select(selector),soup):
+        quote=name if name in text else ' '.join(node.stripped_strings)
+        if not 2<=len(name)<=170 or quote not in text or estilos.norm(name)!=estilos.norm(quote):
+            hold(c,'organization',url,'directory_card',dict(quote=name[:170]))
+            continue
+        matches=set().union(*(index.get(v,set()) for v in variants(name)))
+        if matches:
+            if len(matches)>1:
+                hold(c,'organization',url,'ambiguous_team',dict(quote=name))
+                continue
+            ident=next(iter(matches))
+            seen_groups.get().add(ident)
+            supplement(c,'organization',ident,doc,'directory',name,quote)
+        else:
+            links=list(websites(node.select('a[href]'),url)) if kind=='eina' else []
+            ident=organization(c,doc,name,'Asociación estudiantil',quote,src['university'],src.get('city'),links)
+            remember(ident,name)
+        count+=1
+    if not count:raise ValueError('Registro sin fichas reconocibles')

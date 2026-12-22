@@ -312,7 +312,7 @@ def usable_channel(url):
     except ValueError:return False
     return bool(domain) and not any(domain==s or domain.endswith('.'+s) for s in (
         'facebook.com','linkedin.com','x.com','twitter.com','youtube.com','youtu.be','threads.net',
-        'tiktok.com','discord.gg','discord.com','wa.me','t.me','linktr.ee'))
+        'tiktok.com','twitch.tv','discord.gg','discord.com','wa.me','t.me','linktr.ee'))
 
 
 def channel(c,ident,url,source,adapter=None):
@@ -367,6 +367,7 @@ def directories(c,src,doc):
 def parse_directory(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
+    if kind in listados.REGISTERS:return listados.registry(c,src,doc)
     if kind=='uma':return listados.uma(c,src,doc)
     if kind in campus.FACULTIES:return campus.faculty(c,src,doc)
     if kind=='ceet':return campus.ceet(c,src,doc)
@@ -600,7 +601,7 @@ def record_source(c,ident,feed,url,kind='event'):
               (sid,ident,kind,ident,url,now()))
 
 
-def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=False,extra_proofs=()):
+def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=False,extra_proofs=(),remote_correction=False):
     import seguimiento
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
     if old and reviewed(c,'event',ident):return
@@ -647,7 +648,9 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
         promotion=(org and not old['organization_id'] and not changed_date
                    and estilos.norm(old['name'])==estilos.norm(item['name']) and item.get('start'))
         if (changed_date and not same_session or old['source_url']!=item['url']
-                or before.get('city')!=item['city'] or old['organization_id']!=org and not promotion):
+                or before.get('city')!=item['city'] and not (remote_correction and same_session and not changed_date
+                    and before.get('city') and item.get('modality')=='online')
+                or old['organization_id']!=org and not promotion):
             db.quarantine(c,ident,item,'changed_session')
             hold(c,'event',doc[0],'changed_session',dict(id=ident,previous=old['start'],proposed=item.get('start')))
             c.execute("UPDATE events SET status='quarantine',status_reason='changed_session',updated_at=? WHERE id=?",
@@ -776,6 +779,10 @@ def event(c,src,doc):
         rastreo.review_status(c,src.get('public',url),text,ident=ident,reason='status_review',source=url)
         return
     org=src.get('organization')
+    if not org and re.search(r'\bde todo tipo de perfiles:\s*.{0,180}\b(?:profesorado|profesionales|trabajadores)\b',text,re.I):
+        rastreo.review_status(c,src.get('public',url),text,ident=ident,reason='mixed_audience',source=url)
+        hold(c,'event',url,'mixed_audience',dict(id=ident,quote=src['quote']))
+        return
     fields=dict(eligibility=('organizer' if org else 'audience',src['quote']),name=(label,label),city=(city,locality))
     item=dict(name=label,url=src.get('public',url),type=src.get('type','Hackathons'),city=city,start=None,end=None)
     registration,ignored=rastreo.registration_dates(text)

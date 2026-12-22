@@ -7,7 +7,7 @@ import descubrir,estilos,geografia,panorama
 
 TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
-AUDIENCE=re.compile(r'\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
+AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -33,7 +33,7 @@ def audience_match(value):
     clause=' '.join(re.split(r'[.;!?]',value[match.start():match.end()+160],1)[0].split())
     if re.search(r'\b(?:cualquier persona|todos los públicos|público general|anyone|everybody|everyone)\b',' '.join(value.split()),re.I):return
     if re.search(r'(?:[,/]|(?:\by\b|\bo\b|\band\b|\bor\b))\s*(?:(?:también |a |los |las |a los |a las )*)'
-                 r'(?:profesionales|professionals?|empresas|trabajadores|egresados|público|investigadores|investigadoras|docentes|profesores|profesorado|PDI|PAS|researchers|faculty)\b',clause,re.I):return
+                 r'(?:profesionales|professionals?|empresas|trabajadores|(?:jóvenes |recién )?titulados|egresados|público|investigadores|investigadoras|docentes|profesores|profesorado|PDI|PAS|researchers|faculty)\b',clause,re.I):return
     return match
 
 
@@ -70,8 +70,10 @@ def index(c,src,doc):
     # Reservar cupo para todas las disciplinas y rotar incluso los títulos sin tema.
     pool=sorted((u for u in links if u not in active),key=priority)
     strong=re.compile(r'estudiant|alumn|universitari|olimpiad|bachiller|concurso|congres|certamen|debate',re.I)
-    due=list(dict.fromkeys([*[u for u in pool if strong.search(u)][:2],
-                            *[u for u in pool if TOPIC.search(u)][:2],*pool]))[:5]
+    budget=min(24,max(5,(len(pool)+39)//40))
+    quota=budget//3 if budget>5 else 2
+    due=list(dict.fromkeys([*[u for u in pool if strong.search(u)][:quota],
+                            *[u for u in pool if TOPIC.search(u)][:quota],*pool]))[:budget]
     targets=[*active,*due]
     each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
 
@@ -116,25 +118,35 @@ def detail(c,src,doc):
         if existing:change(c,None,url,row,state,source)
         return
     if state=='EventRescheduled':row=dict(row,eventStatus='EventScheduled')
-    if not isinstance(row.get('name'),str) or not isinstance(row.get('description'),str):
-        if existing:hold(c,'event',url,'missing_fields',dict(id=ident))
-        return
-    title=' '.join(row['name'].split())
-    description=row['description']
-    club=delegation(c,url,description)
-    audience=club or audience_match(description)
-    record=located(row)
-    if (EXCLUDE.search(title) or not record or not audience
-        or not str(row.get('eventAttendanceMode','')).endswith('/OfflineEventAttendanceMode')):
+    def reject(reason):
         if existing and existing['status']=='active':
             from rastreo import review_status
-            review_status(c,url,raw,ident=ident,reason='eligibility_changed')
-        return
+            review_status(c,url,raw,ident=ident,reason=reason)
+        elif not descubrir.iso_day(row.get('endDate')) or descubrir.iso_day(row['endDate'])>=str(descubrir.today()):
+            hold(c,'event',url,reason,dict(id=ident,name=row.get('name'),start=row.get('startDate')))
+    if not isinstance(row.get('name'),str) or not isinstance(row.get('description') or '',str):
+        return reject('missing_fields')
+    title=' '.join(row['name'].split())
+    description=row.get('description') or ''
+    club=delegation(c,url,description)
+    audience=club or audience_match(description)
+    if not audience and not description.strip():
+        audience=re.search(r'\b(?:congreso|encuentro|jornadas?|congrés|trobada)(?: nacional| internacional)? d(?:e |[’\'])estudiant(?:es|s)\b',row['name'],re.I)
+    record=located(row)
+    if not audience or EXCLUDE.search(title):return reject('eligibility_changed')
+    if not record:return reject('location_review')
+    # Una dirección administrativa del campus no es la sede de una sesión virtual.
+    mode=re.search(r'\bmodalidad\s*:\s*(?:virtual|online|en l[ií]nea)\b',description,re.I)
+    virtual=re.search(r'\blugar de impartición\s*:\s*(?:zoom|(?:microsoft )?teams|google meet|webex)\b',description,re.I)
+    if mode or virtual:
+        if not (mode and virtual) or re.search(r'\b(?:híbrida|presencial|mixta)\b',description,re.I):
+            return reject('modality_review')
+    elif not str(row.get('eventAttendanceMode','')).endswith('/OfflineEventAttendanceMode'):
+        return reject('modality_review')
     item=panorama.session(record,url,dict(kind='symposium',url=url))
     today=descubrir.today()
     if not item or not descubrir.iso_day(row.get('endDate')) or item['start']>str(today+timedelta(days=400)):
-        if existing:hold(c,'event',url,'date_review',dict(id=ident))
-        return
+        return reject('date_review')
     if not existing and c.execute("""SELECT 1 FROM events WHERE status='active' AND
             (source_url=? OR (name=? AND start=? AND municipality_id=?))""",
             (url,item['name'],item['start'],geografia.municipality_id(item['city']))).fetchone():
@@ -143,11 +155,22 @@ def detail(c,src,doc):
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
     fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer','sponsors')}
     from student import json_quote
+    if mode:
+        country=row['location']['address'].get('addressCountry')
+        if not isinstance(country,str) or estilos.norm(country) not in ('es','espana','spain'):
+            return reject('location_review')
+        for field in ('city','coords','place'):
+            item.pop(field,None)
+            fields.pop(field,None)
+        item.update(city=None,region='España',modality='online')
+        fields.update(modality=('online',json_quote(raw,mode[0])),region=('España',raw))
+        if not club:fields['eligibility']=('audience',json_quote(raw,audience[0]))
+        source=(url,raw,{k:(None if k=='modality' else 'JSON-LD Event') for k in [*fields,'eligibility']})
     if club:
         fields['eligibility']=('organizer',raw)
-        save_event(c,ident,item,club[0],source,fields,reschedule=True,
+        save_event(c,ident,item,club[0],source,fields,reschedule=True,remote_correction=bool(mode),
                    extra_proofs=[((url,raw,None),'organizer',club[0],json_quote(raw,club[1]))])
-    else:save_event(c,ident,item,None,source,fields,eligibility_doc=(url,raw,json_quote(raw,audience[0])),reschedule=True)
+    else:save_event(c,ident,item,None,source,fields,eligibility_doc=(url,raw,json_quote(raw,audience[0])),reschedule=True,remote_correction=bool(mode))
 
 
 def legacy(c,src,doc):

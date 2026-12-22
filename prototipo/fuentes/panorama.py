@@ -44,13 +44,15 @@ def session(item,url,source):
         start=date.fromisoformat(local_stamp(item['startDate'],item))
         end=date.fromisoformat(local_stamp(item['endDate'],item)) if d.iso_day(item.get('endDate')) else start
     except (TypeError,ValueError,OverflowError):return
-    if not 0<=(end-start).days<=30:return
+    limit=120 if source['kind']=='symposium' else 30
+    if not 0<=(end-start).days<=limit:return
     if source['kind']=='radar' and start.day==1 and end.day>=28 and end.month==start.month:return
     city,place=d.event_place(item)
     if not city or end<d.local_day(city):return
     kind=category(title)
     record=dict(name=title,url=url,city=city,coords=d.coords(city,place),origin=host(url).removeprefix('www.'),
                 type=kind,start=str(start),end=str(end),listingUrl=source['url'])
+    if (end-start).days>30:record['dateRangeOnly']=True
     # Solo offers acredita una inscripción estructurada. La prosa se procesa con cita aparte.
     record.update(d.fields(dict(item,description=''),url))
     if source['kind']=='luma':

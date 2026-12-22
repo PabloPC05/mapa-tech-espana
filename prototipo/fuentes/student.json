@@ -308,7 +308,11 @@
       "city": "Melilla",
       "location": "FACULTAD DE CIENCIAS SOCIALES Y JURÍDICAS DE MELILLA",
       "links": []
-    }
+    },
+    {"adapter": "eina", "url": "https://ceeina.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
+    {"adapter": "ciencias_uz", "url": "https://ciencias.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
+    {"adapter": "complutense", "url": "https://www.ucm.es/la-casa-del-estudiante/asociaciones-de-estudiantes-ucm", "university": "Universidad Complutense de Madrid"},
+    {"adapter": "registro_upm", "url": "https://www.upm.es/Estudiantes/Asociaciones/RelacionAsociaciones", "university": "Universidad Politécnica de Madrid"}
   ],
   "events": [
     {
@@ -643,6 +647,8 @@
           "Santander"
         ]
       ]
-    }
+    },
+    {"adapter": "dreambig", "url": "https://www.ucm.es/compluemprende/ediciones-anteriores-dreambig-ucm"},
+    {"adapter": "ferias_upm", "url": "https://www.upm.es/Estudiantes/Empleo/TalentUPM"}
   ]
 }

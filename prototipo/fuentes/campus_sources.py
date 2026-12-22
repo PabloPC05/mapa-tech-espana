@@ -45,6 +45,7 @@ def websites(anchors,base=None):
             if generic_channel(href,base):continue
             if href.split('#')[0].rstrip('/')==base.rstrip('/'):continue
         if urlsplit(href).path.startswith('/cdn-cgi/'):continue
+        if re.search(r'\.(?:jpe?g|gif|png|webp|svg|mp4|pdf|zip)$',urlsplit(href).path,re.I):continue
         if href.startswith('http://'):href='https://'+href[7:]
         if not href.startswith('https://') or re.search(r'[\s@]',href):continue
         try:domain=estilos.host(href).removeprefix('www.')
@@ -65,9 +66,15 @@ def faculty(c,src,doc):
             title=card.select_one(heading) if heading else card
             if not title:continue
             name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
+            if not name and heading:
+                name=next((plain(h) for h in card.select(heading) if plain(h)),'')
             name=name.rstrip('→ ').strip()
-            if not re.fullmatch(pattern,name,re.I):
-                if re.search(r'\b(?:alumni|antiguos alumnos)\b',name,re.I):continue
+            # En listados dedicados, el marcado de una ficha acredita al colectivo.
+            # En menús o párrafos libres el nombre por sí solo no basta.
+            dedicated=src['adapter'] in {'etsiinf','etsit','urjc','fib','telecos','etsisi','fdi','ub'}
+            if not name or re.search(r'\balumni\b|antiguos alumnos|^normativa\b',name,re.I):continue
+            listed=dedicated and (src.get('url')==doc[0] or card.select_one('a[href]') or len(plain(card))>len(name))
+            if not listed and not re.fullmatch(pattern,name,re.I):
                 if not re.search(r'\b(?:associaci[oó]|asociaci[oó]n|grup|club|equip[o]?|estudiants?|estudiantes|delegaci[oó]n?|colectivo)\b',name,re.I) and not (
                         TECH_GROUP.search(name) and not OUTSIDE.search(name)):continue
                 if not re.match(r'(?:asociaci[oó]n|associaci[oó]|delegaci[oó]n?)\b',name,re.I) and re.search(r'\b(?:m[aàá]ster|grau|grado|doctorat|doctorado|diploma|posgrado|postgrau|assignatura|asignatura|curso|departamento?|facultat|facultad|titulaci[oó]n?)\b',name,re.I):continue
@@ -85,7 +92,12 @@ def faculty(c,src,doc):
                 elif 'de Móstoles' not in plain(card):city=None
             if src['adapter']=='fib':card=card.parent
             sites=list(websites(card.select(links) if links else [card],doc[0]))
-            ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites)
+            ident=None
+            if estilos.norm(name)=='clubdeportivo':
+                from student import key
+                prev=c.execute("SELECT id FROM organizations WHERE source_url=? AND name=?",(doc[0],name)).fetchone()
+                ident=prev[0] if prev else key('faculty',src['adapter'],src['university'],name)
+            ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites,ident)
             supplement(c,'organization',ident,(doc[0],str(card),selector),'channels',sites,str(card))
             count+=1
         except (ValueError,TypeError,KeyError,AttributeError) as error:

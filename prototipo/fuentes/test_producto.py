@@ -139,3 +139,37 @@ class Producto(TestCase):
             read.assert_called_once_with(target)
         self.assertEqual({(e['city'],e['start']) for e in self.events()},{('Barcelona','2027-01-16'),('Lleida','2027-01-16')})
         self.assertTrue(self.queue('regional_venue'))
+
+    def test_school_card_with_graphic_heading(self):
+        src=dict(adapter='telecos',url=self.url,city='Barcelona',university='UPC')
+        doc=page(self.url,'<div class="card-body"><h4><img></h4><h4>Estel</h4></div>')
+        student.directories(self.c,src,doc)
+        self.assertTrue(self.c.execute("SELECT id FROM organizations WHERE name='Estel'").fetchone())
+
+    def test_school_and_central_register(self):
+        name='Atlas'
+        source='https://www.ucm.es/asociaciones'
+        ident=student.organization(self.c,(self.url,name,None),name,'Club',name,'UCM','Madrid')
+        src=dict(adapter='complutense',url=source,university='UCM')
+        doc=page(source,'Listado de asociaciones de Estudiantes UCM <div class="wg_txt"><p><strong>Atlas</strong></p>'
+               '<p><strong>F</strong><strong>aro</strong></p><p><strong>No figuran asociaciones activas</strong></p></div>')
+        for _ in range(2):student.directories(self.c,src,doc)
+        result={r[0]:r[1] for r in self.c.execute("SELECT name,id FROM organizations")}
+        self.assertEqual(result['Atlas'],ident)
+        self.assertEqual(set(result),{'Club','Atlas','Faro'})
+
+    def test_edition_evidence_required_for_winner(self):
+        url='https://www.ucm.es/compluemprende/dream-big-ucm-2026'
+        text='Dream BIG UCM 2026 Universidad Complutense. De los proyectos finalistas, %s del máster universitario en Arte resultaron ganadores con su propuesta Papel , una idea.'
+        for role,n in [('tutores',0),('estudiantes',1),('estudiantes',1)]:
+            academicas.dream_result(self.c,dict(url=url),page(url,text%role))
+            self.assertEqual(self.c.execute('SELECT count(*) FROM startups').fetchone()[0],n)
+        self.assertEqual(self.c.execute('SELECT name FROM startups').fetchone()[0],'Papel')
+
+    def test_fair_needs_verified_organizer_and_matching_host(self):
+        url='https://www.upm.es/ferias'
+        text='Eventos de Empleo Madrid <p>ETS de Prueba: <a href="https://foro.%s/">Feria 2027</a> - del 12 al 13 de abril 2027</p>'
+        student.organization(self.c,(url,'Feria',None),'Feria','Club','Feria','Universidad Politécnica de Madrid','Madrid',['https://feria.escuela.upm.es/'])
+        for host,n in [('otro.escuela.upm.es',0),('feria.escuela.upm.es',1)]:
+            academicas.faculty_fairs(self.c,dict(url=url),page(url,text%host))
+            self.assertEqual(self.c.execute('SELECT count(*) FROM events').fetchone()[0],n)

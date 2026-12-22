@@ -181,3 +181,33 @@ class Agendas(TestCase):
         result=compare([demo,second],[dict(demo,id='new',url=self.url+'/')],{'control'})
         self.assertEqual(result['editoriales_recuperados'],['Sesión'])
         self.assertEqual(result['coincidencias_automaticas'],0)
+
+    def test_title_as_positive_evidence(self):
+        self.assertEqual(len(self.detail(name='Congreso Nacional de Estudiantes de Bellas Artes',description=None)),1)
+
+    def test_explicit_distance_overrides_office_address(self):
+        first=self.detail()[0]
+        msg='Dirigida a estudiantes. Modalidad: Virtual. Lugar de impartición: Zoom.'
+        for _ in range(2):
+            event=self.detail(description=msg)[0]
+            self.assertEqual((event['id'],event['modality'],event['region']),(first['id'],'online','España'))
+            for field in ('city','coords','place'):self.assertFalse(event.get(field))
+        self.assertFalse(self.detail(description='Dirigida a estudiantes. Modalidad: Virtual.'))
+
+    def test_long_series_one_period(self):
+        args=dict(endDate='2027-04-29',description='Liga de debate entre los estudiantes de la Universidad.')
+        event=self.detail(**args)[0]
+        self.assertEqual((event['end'],event['dateRangeOnly']),('2027-04-29',True))
+        self.assertFalse(self.detail(endDate='2027-10-30'))
+
+    def test_mixed_audience_does_not_qualify(self):
+        self.assertFalse(self.detail(description='Una iniciativa dirigida a estudiantes y jóvenes titulados.'))
+        self.assertTrue(self.c.execute("SELECT id FROM review_queue WHERE kind='event'").fetchone())
+
+    def test_rotation_scales_without_repeating(self):
+        feed='https://agenda.example.org/sitemap.xml'
+        links=[self.url.replace('123',str(i)) for i in range(980)]
+        xml='<urlset>'+''.join('<url><loc>'+u+'</loc></url>' for u in links)+'</urlset>'
+        with patch.object(student,'document',side_effect=ValueError('fallo')),patch('builtins.print'):
+            for _ in range(2):symposium.index(self.c,dict(url=feed),(feed,xml,None))
+        self.assertEqual(self.c.execute("SELECT count(*) FROM monitored").fetchone()[0],48)
