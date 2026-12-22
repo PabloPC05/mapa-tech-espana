@@ -66,6 +66,10 @@ def normalize(source, title, description, url, start, end, location, organizer=N
                              student_calendar=bool(source.get('_club_calendar')))
     if not record:
         count(source, 'fecha_descartada' if event_place(item)[0] else 'sin_municipio')
+    if record and source.get('_club_calendar'):
+        import panorama
+        kind=panorama.category(title)
+        if kind!='Conferencias':record['type']=kind
     return record
 
 

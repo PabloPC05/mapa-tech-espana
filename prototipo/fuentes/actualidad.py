@@ -131,7 +131,8 @@ def community(c,src,doc):
 
 
 def upcoming(c):
-    return [dict(url=url,title=title,source=name,city=city,start=start,end=end,feed=feed,kind='Comunidad')
+    import charlas
+    return charlas.offers(c)+[dict(url=url,title=title,source=name,city=city,start=start,end=end,feed=feed,kind='Comunidad')
             for url,title,name,city,start,end,feed in c.execute("""SELECT * FROM community_links
               WHERE end>=? AND NOT EXISTS(SELECT 1 FROM events WHERE source_url=community_links.url AND status='active')
               ORDER BY start,url LIMIT 8""",(str(descubrir.today()),))]

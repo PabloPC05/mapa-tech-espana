@@ -190,5 +190,20 @@ def registry(c,src,doc):
             links=list(websites(node.select('a[href]'),url)) if kind=='eina' else []
             ident=organization(c,doc,name,'Asociación estudiantil',quote,src['university'],src.get('city'),links)
             remember(ident,name)
+        if kind in ('complutense','registro_upm'):
+            import charlas
+            anchors=[]
+            if kind=='registro_upm':
+                for p in soup.find(id=node['aria-controls']).select('p'):
+                    if p.strong and estilos.norm(p.strong.get_text())=='web':
+                        anchors.extend(p.select('a[href]'))
+            else:
+                # El siguiente encabezado abre otra asociación, incluso si la actual no tiene contacto.
+                for part in node.find_next_siblings(limit=5):
+                    if part.find('strong') or part.name in ('h1','h2','h3','h4'):break
+                    if part.name=='ul':
+                        anchors=part.select('a[href]')
+                        break
+            charlas.links_in_card(c,ident,url,anchors)
         count+=1
     if not count:raise ValueError('Registro sin fichas reconocibles')

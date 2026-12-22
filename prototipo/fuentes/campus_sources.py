@@ -399,12 +399,12 @@ def regional(c,src,doc):
 
 def plain_session(c,src,doc):
     """Fichas sin Schema.org con etiquetas explícitas. Nunca usar la ciudad del club como sede."""
-    import evidencia,panorama
+    import evidencia,panorama,charlas
     from student import plain,organizer_matches,save_event,key
     url,text,soup=doc
     if src.get('adapter')!='detail' or len(soup.select('h1'))!=1:return
     title=plain(soup.h1)
-    if not 5<len(title)<180 or not re.search(r'hackath|hackató|taller|charla|meetup|\bCTF\b|game jam|workshop',title,re.I):return
+    if not 5<len(title)<180 or not (charlas.TALK.search(title) or re.search(r'hackath|hackató|taller|charla|meetup|\bCTF\b|game jam|workshop',title,re.I)):return
     excluded=re.compile(r'cancelad|aplazad|pospuest|\bonline\b|en línea|virtual|inscripci[oó]n cerrada',re.I)
     if excluded.search(title):return
     fields={}
@@ -415,7 +415,10 @@ def plain_session(c,src,doc):
             name=estilos.norm(plain(node.find_previous_sibling('dt')))
             value=plain(node)
         if name in ('modalidad','formato','estado','modalitat','estat','status') and excluded.search(value):return
-        if name in ('fecha','data','ciudad','municipio','ciutat','organiza','organizador') and value.strip():
+        name={'date':'fecha','data':'fecha','city':'ciudad','cidade':'ciudad','hiria':'ciudad',
+              'organitza':'organiza','organizacion':'organiza','organiser':'organiza','organizer':'organiza',
+              'antolatzailea':'organiza'}.get(name,name)
+        if name in ('fecha','ciudad','municipio','ciutat','organiza','organizador') and value.strip():
             fields.setdefault(name,set()).add(value.strip())
     def single(*names):
         values=set().union(*(fields.get(n,set()) for n in names))

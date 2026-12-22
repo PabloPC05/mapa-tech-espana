@@ -3,11 +3,11 @@ from datetime import timedelta
 import json,re
 from urllib.parse import urlsplit
 from defusedxml import ElementTree
-import descubrir,estilos,geografia,panorama
+import descubrir,estilos,geografia,panorama,charlas
 
 TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
-AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
+AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:para (?:el |la )?alumnado de|diseñad[ao] para que los (?:jóvenes )?estudiantes de|adreça(?:t|da) (?:a |als )?estudiants|dirixi[dt][ao] (?:a |ao )?alumnado|dirigido a:\s*estudiantes|dirigida a:\s*estudiantes)\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -71,9 +71,13 @@ def index(c,src,doc):
     pool=sorted((u for u in links if u not in active),key=priority)
     strong=re.compile(r'estudiant|alumn|universitari|olimpiad|bachiller|concurso|congres|certamen|debate',re.I)
     budget=min(24,max(5,(len(pool)+39)//40))
+    talks=[u for u in pool if charlas.navigation(u,'') and charlas.TALK.search(u.replace('-',' '))]
+    learning=[u for u in pool if charlas.AI.search(u.replace('-',' '))]
     quota=budget//3 if budget>5 else 2
     due=list(dict.fromkeys([*[u for u in pool if strong.search(u)][:quota],
                             *[u for u in pool if TOPIC.search(u)][:quota],*pool]))[:budget]
+    # Reservar lectura adicional de ponencias. Las fichas ya vistas rotan al final.
+    due=list(dict.fromkeys([*due,*learning[:4],*talks[:4]]))
     targets=[*active,*due]
     each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
 
@@ -114,6 +118,8 @@ def detail(c,src,doc):
     state=str(row.get('eventStatus','')).split('/')[-1]
     ident=key('symposium',url)
     existing=c.execute('SELECT status FROM events WHERE id=?',(ident,)).fetchone()
+    if estilos.host(url)=='eventos.urjc.es':
+        charlas.school_offer(c,url,row)
     if state in ('EventCancelled','EventPostponed'):
         if existing:change(c,None,url,row,state,source)
         return
@@ -134,6 +140,7 @@ def detail(c,src,doc):
         audience=re.search(r'\b(?:congreso|encuentro|jornadas?|congrés|trobada)(?: nacional| internacional)? d(?:e |[’\'])estudiant(?:es|s)\b',row['name'],re.I)
     record=located(row)
     if not audience or EXCLUDE.search(title):return reject('eligibility_changed')
+    if re.search(r'\ben todos sus campus\b',description,re.I):return reject('multiple_locations')
     if not record:return reject('location_review')
     # Una dirección administrativa del campus no es la sede de una sesión virtual.
     mode=re.search(r'\bmodalidad\s*:\s*(?:virtual|online|en l[ií]nea)\b',description,re.I)
@@ -152,6 +159,8 @@ def detail(c,src,doc):
             (url,item['name'],item['start'],geografia.municipality_id(item['city']))).fetchone():
         hold(c,'event',url,'possible_duplicate',item)
         return
+    if re.search(r'(?:sesión|charla|ponencia) diseñada para que los (?:jóvenes )?estudiantes',description,re.I) and item['start']==item['end']:
+        item['type']='Charlas'
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
     fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer','sponsors')}
     from student import json_quote

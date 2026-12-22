@@ -18,10 +18,11 @@ ACTION=re.compile(r'convoca|concurso|plazo|inscri|becas?\b|premios?|acelerador|o
 CTF=re.compile(r'\bctfs?\b|capture the flag|captura (?:a bandeira|la bandera)',re.I)
 
 def category(name):
+    import charlas
     for expr,kind in [(CTF,'CTF'),(r'hackath|game ?jam','Hackathons'),(r'meetup|networking','Meetups'),
-                      (r'charla|talk|seminar|ponencia','Charlas'),(r'curso|taller|workshop|bootcamp|school|formaci[oó]n','Talleres'),
+                      (charlas.TALK,'Charlas'),(r'curso|taller|workshop|bootcamp|school|formaci[oó]n','Talleres'),
                       (r'olimpiada|competici[oó]n|concurso|reto\b','Competiciones')]:
-        if (expr.search(name) if expr is CTF else re.search(expr,name,re.I)):return kind
+        if (expr.search(name) if hasattr(expr,'search') else re.search(expr,name,re.I)):return kind
     return 'Conferencias'
 
 def structured(html):

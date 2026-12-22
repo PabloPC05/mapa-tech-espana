@@ -50,7 +50,42 @@ def measure(sample):
     return report
 
 
-def run():
+def contrast(previous,events):
+    """Comparar contra todo el historial suministrado, también las etiquetas anteriores."""
+    from charlas import AI,domain
+    from estilos import norm
+    known={identity(e):e for e in previous}
+    ids={e['id']:e for e in previous}
+    titles={norm(e['name']) for e in previous}
+    stats=Counter()
+    channels={}
+    detail=[]
+    for event in sorted(events,key=lambda e:(e.get('start') or '9999',e['id'])):
+        key=identity(event)
+        title=norm(event['name'])
+        prior=ids.get(event['id']) or known.get(key)
+        if prior and norm(prior['name'])!=title:kind='titulo_modificado'
+        elif prior and event['type']!=prior['type']:kind='reclasificada'
+        elif prior and identity(prior)!=key:kind='datos_modificados'
+        elif prior:kind='redescubierta'
+        elif title in titles:kind='repeticion'
+        else:kind='nueva'
+        titles.add(title)
+        stats[kind]+=1
+        if event['type']!='Charlas':continue
+        row=dict(titulo=event['name'],ciudad=event.get('city'),fecha=event.get('start'),
+                 fuente=event['url'],ia=bool(AI.search(event['name'])),resultado=kind)
+        detail.append(row)
+        channel=domain(event['url'])
+        channels.setdefault(channel,Counter())[kind]+=1
+    return dict(eventos=dict(stats),sesiones_charlas=len(detail),
+                titulos_charlas=len({norm(e['titulo'])for e in detail}),
+                titulos_ia=len({norm(e['titulo'])for e in detail if e['ia']}),
+                ciudades=sorted({e['ciudad'] for e in detail if e['ciudad']}),
+                por_dominio=channels,charlas=detail)
+
+
+def run(cycles=1):
     # Aislar tanto la salida como la caché, la BD, los envíos y las API opcionales.
     with tempfile.TemporaryDirectory(prefix='osix-control-') as tmp:
         folder=Path(tmp)/'prototipo'
@@ -58,12 +93,26 @@ def run():
         path=folder/'fuentes/student.json'
         config=json.loads(path.read_bytes())
         config['events']=[]
+        config['startups']=[]
         path.write_text(json.dumps(config))
         (Path(tmp)/'datos').mkdir(mode=0o700)
         env={k:v for k,v in os.environ.items() if not k.startswith('OSIX_')}
-        subprocess.run([sys.executable,'fuentes/actualizar.py','--full'],cwd=folder,
-                       env=env,stdout=sys.stderr,check=True)
-        return measure(folder)
+        results=[]
+        initial=json.loads((ROOT/'agenda.json').read_bytes())['events']
+        previous=list(initial)
+        for turn in range(cycles):
+            subprocess.run([sys.executable,'fuentes/actualizar.py','--full'],cwd=folder,
+                           env=env,stdout=sys.stderr,check=True)
+            data=measure(folder)
+            events=json.loads((folder/'agenda.json').read_bytes())['events']
+            report=json.loads((folder/'fuentes/informe.json').read_bytes())
+            stats=report['calidad']['charlas']
+            if stats['ultimo_ciclo']['eventos'].get('manual'):raise ValueError('Altas manuales inesperadas')
+            data.update(ciclo=turn+1,frente_al_catalogo=contrast(initial,events),
+                        frente_a_lo_ya_observado=contrast(previous,events),rastreo=stats)
+            previous.extend(events)
+            results.append(data)
+        return results[0] if cycles==1 else results
 
 
 if __name__=='__main__':
@@ -71,5 +120,8 @@ if __name__=='__main__':
     mode=parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--sin-semillas',action='store_true',help='Ejecutar un rastreo completo en un directorio temporal')
     mode.add_argument('--comparar',type=Path,help='Ruta de una copia de prototipo ya rastreada sin semillas')
+    parser.add_argument('--ciclos',type=int,choices=(1,2),default=1,
+                        help='Reutilizar la misma SQLite aislada en una segunda lectura')
     args=parser.parse_args()
-    print(json.dumps(measure(args.comparar) if args.comparar else run(),ensure_ascii=False,indent=2))
+    if args.comparar and args.ciclos!=1:parser.error('--ciclos requiere --sin-semillas')
+    print(json.dumps(measure(args.comparar) if args.comparar else run(args.ciclos),ensure_ascii=False,indent=2))

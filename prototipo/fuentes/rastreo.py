@@ -434,6 +434,7 @@ def coverage(c,config):
 
 
 def metrics(c,config):
+    import charlas
     from collections import Counter
     manual={e['id'] for e in config['events']}
     rows=list(c.execute("""SELECT e.id,e.source_url,e.registration_url,e.municipality_id,m.region,
@@ -451,7 +452,7 @@ def metrics(c,config):
     for row in c.execute('''SELECT s.counts FROM calendar_stats s JOIN organization_channels ch ON s.channel=ch.id
                              JOIN organizations o ON ch.organization_id=o.id WHERE ch.enabled AND o.status='active' '''):
         calendars.update(json.loads(row[0]))
-    return dict(ultima_lectura_calendarios=dict(calendars),canales_por_territorio=territories,entidades_por_territorio=entities,verificaciones=ages,errores_por_motivo=dict(errors.most_common()),
+    return dict(charlas=charlas.metrics(c),ultima_lectura_calendarios=dict(calendars),canales_por_territorio=territories,entidades_por_territorio=entities,verificaciones=ages,errores_por_motivo=dict(errors.most_common()),
                 canales_en_espera=c.execute("""SELECT count(*) FROM organization_channels
                     WHERE enabled AND failures>0 AND kind NOT IN ('instagram','github') AND datetime(next_check_at)>datetime('now')""").fetchone()[0],
                 automaticos_por_dominio=dict(origins.most_common()),
