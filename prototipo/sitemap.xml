@@ -3,7 +3,6 @@
 <url><loc>http://127.0.0.1:8753/agenda/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/a-coruna/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/alaior/</loc><lastmod>2026-12-22</lastmod></url>
-<url><loc>http://127.0.0.1:8753/agenda/ciudades/alcala-de-henares/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/almeria/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/arrasate/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/ciudades/barcelona/</loc><lastmod>2026-12-22</lastmod></url>
@@ -69,7 +68,6 @@
 <url><loc>http://127.0.0.1:8753/agenda/eventos/609aae27998dc1e2f84189ec/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/6117bf181306593554afcbab/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/61528f0552be7bbec2b130fc/</loc><lastmod>2026-12-22</lastmod></url>
-<url><loc>http://127.0.0.1:8753/agenda/eventos/62b0186724af5087deeead8f/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/669423f12966db414c173bfe/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/6b847829d7a2157f55e5134a/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/6f7a6079cf9d4107906d0331/</loc><lastmod>2026-12-22</lastmod></url>
@@ -81,7 +79,6 @@
 <url><loc>http://127.0.0.1:8753/agenda/eventos/7cbbe19cfee598cb36ec606e/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/7f8d3a7ddc7a3fb07256b5f9/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/846f9c3b04253f4fd273c261/</loc><lastmod>2026-12-22</lastmod></url>
-<url><loc>http://127.0.0.1:8753/agenda/eventos/85d435a499457bf11faa994e/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/9c2494ca4d3c602516794d54/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/a779a6fbe22386e3f8e79f5e/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/ab26f9bb3ccf0dca6880a0fb/</loc><lastmod>2026-12-22</lastmod></url>
@@ -108,7 +105,6 @@
 <url><loc>http://127.0.0.1:8753/agenda/eventos/hackudc2027acoruna/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/hpecds2027madrid/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/humanai2027madrid/</loc><lastmod>2026-12-22</lastmod></url>
-<url><loc>http://127.0.0.1:8753/agenda/eventos/impacthon2027/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/urjchackathon2027abril/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/agenda/eventos/urjchackathon2027marzo/</loc><lastmod>2026-12-22</lastmod></url>
 <url><loc>http://127.0.0.1:8753/historia.html</loc><lastmod>2026-12-21</lastmod></url>

@@ -40,6 +40,9 @@ class Discovery(TestCase):
             self.assertFalse(self.events())
             del row['organizer']
             student.channels(self.c,dict(events=[]))
+            self.assertFalse(self.events())
+            row['organizer']={'name':'Club'}
+            student.channels(self.c,dict(events=[]))
             self.assertEqual(self.events()[0]['organizationId'],self.org)
             self.assertEqual(self.c.execute("SELECT source_url FROM evidence WHERE field_path='channelLink'").fetchone()[0],self.site)
 
@@ -64,6 +67,8 @@ class Discovery(TestCase):
         xml=f'<urlset><loc>{url}</loc><loc>{url.replace(slug,slug+"-otro")}</loc></urlset>'
         with patch.object(campus.estilos,'fetch',side_effect=[ValueError('404'),(xml,''),('<urlset/>','')]):
             self.assertEqual(list(campus.gdg_links(self.c,[src])),[(src,url)])
+        status=self.c.execute('SELECT failures,last_ok FROM organization_channels WHERE id=?',(src['id'],)).fetchone()
+        self.assertEqual(tuple(status),(1,None))
         self.assertTrue(student.organizer_matches(self.c,src,dict(url=url)))
         self.assertFalse(student.organizer_matches(self.c,src,dict(url=url.replace(slug,slug+'-otro'),organizer='Club')))
 
@@ -72,9 +77,11 @@ class Discovery(TestCase):
         event=dict(id='xyz',name='Hack Test',status='pending',startsAt='2099-01-10T23:15:00Z',
                    endsAt='2099-01-12T12:00:00Z',formatType='physical',websiteUrl='https://hack.example.org/',
                    venueAddress=dict(country='ES',city='Toledo'))
-        rows=[dict(event,id='foreign',venueAddress=dict(country='US',city='Toledo')),event]
+        rows=[dict(event,id='foreign',venueAddress=dict(country='US',city='Toledo')),event,
+              dict(event,id='student',description='For university students only')]
         doc=page(url,'<script data-page="app">'+json.dumps(dict(props=dict(upcomingEvents=rows)))+'</script>')
         for _ in range(2):campus.mlh(self.c,doc)
+        self.assertTrue(self.c.execute("SELECT id FROM review_queue WHERE reason='mlh_eligibility'").fetchone())
         self.assertEqual([(e['start'],e['city']) for e in self.events()],[('2099-01-11','Toledo')])
         self.assertEqual(student.discovery_counts(self.c),dict(eventos_descubiertos=1,eventos_manuales=0))
 
@@ -116,12 +123,42 @@ class Discovery(TestCase):
         self.assertEqual(found['Club IA']['website'],'https://otro.example.org/')
         self.assertEqual(found['Club Robot']['city'],'Leganés')
 
+    def test_relative_club_link_and_protected_email(self):
+        doc=page(self.site,'<a href="/cdn-cgi/l/email-protection#1a">Contacto</a><a href="/club">Web</a>')
+        self.assertEqual(list(campus.websites(doc[2].select('a'),self.site)),[self.site+'club'])
+
     def test_team_only_official_link(self):
         url='https://directory.example.org/equipo/test'
         doc=page(url,'<a href="https://unrelated.org/">Patrocinador</a><a href="https://team.example.org/">Web oficial</a>')
         campus.profile(self.c,dict(team=self.org,url=url),doc)
         self.assertEqual(self.c.execute('SELECT url FROM organization_channels WHERE source_url=?',(url,)).fetchall()[0][0],'https://team.example.org/')
         self.assertEqual(self.c.execute('SELECT count(*) FROM organization_channels WHERE source_url=?',(url,)).fetchone()[0],1)
+
+    def school(self,dates,link='URL:https://club.example.org/rust',**config):
+        src=dict(university='UPC',city='Barcelona',venues=['Edificio A'],**config)
+        body=('BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:1\n'+dates+
+              '\nSUMMARY:Taller de Rust\nLOCATION:Edificio A\n'+link+'\nEND:VEVENT\nEND:VCALENDAR')
+        campus.school_calendar(self.c,src,('https://example.org/agenda',body.encode(),None))
+        return self.events()
+
+    def test_school_calendar_exclusive_end_and_recurring(self):
+        rows=self.school('DTSTART;VALUE=DATE:20270101\nDTEND;VALUE=DATE:20270103\nRRULE:FREQ=WEEKLY;COUNT=4')
+        self.assertEqual(sorted(row['end'] for row in rows),['2027-01-02','2027-01-09','2027-01-16'])
+
+    def test_series_master_and_single_exception(self):
+        dates='DTSTART;VALUE=DATE:20270101\nDTEND;VALUE=DATE:20270103\nRRULE:FREQ=WEEKLY;COUNT=4'
+        self.assertEqual(len(self.school(dates)),3)
+        rows=self.school('RECURRENCE-ID;VALUE=DATE:20270108\nSTATUS:CANCELLED')
+        self.assertEqual(sorted(r['start'] for r in rows),['2027-01-01','2027-01-15'])
+        self.assertFalse(self.school(dates+'\nSTATUS:CANCELLED'))
+
+    def test_school_calendar_local_day_and_ambiguous_link(self):
+        dates='DTSTART:20270101T233000Z\nDTEND:20270102T011000Z'
+        self.assertFalse(self.school(dates,shared_domains=['example.org']))
+        self.assertFalse(self.school(dates,'DESCRIPTION:Patrocina https://club.example.org/'))
+        row,=self.school(dates)
+        self.assertEqual((row['start'],row['end']),('2027-01-02','2027-01-02'))
+        self.assertIn('00:30',row['startAt'])
 
     def test_calendar_unique_verified_domain_without_title_match(self):
         src=dict(university='UPC',city='Barcelona',venues=['Edificio A'])

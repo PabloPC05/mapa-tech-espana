@@ -27,7 +27,7 @@ def today():
 def db(path=None):
     return database.connect(path if path is not None else DATA/'agenda.sqlite3')
 
-def put(c,event,*,checked=None):
+def normalized_event(event):
     e=dict(event)
     e.pop('checkedAt',None)
     e.pop('news',None)
@@ -38,16 +38,22 @@ def put(c,event,*,checked=None):
         if set(e['place'])<={'source'}:e.pop('place')
     for key in ('place','registration'):
         if e.get(key):e[key]={'source':e['url'],**e[key]}
-    old=c.execute('SELECT * FROM events WHERE id=?',(e['id'],)).fetchone()
     e.setdefault('start',None)
-    e.setdefault('end',e['start'])
+    e.setdefault('end',None if e.get('endUnknown') else e['start'])
     e.setdefault('sponsors',[])
     if e['start']:
         for field in ('expectedMonth','expectedStart','expectedEnd','expectedSource','expectedQuote'):
             e.pop(field,None)
-        if not e['end']:e['end']=e['start']
+        if not e['end'] and not e.get('endUnknown'):e['end']=e['start']
     if e['end'] and e['end']<e['start']:raise ValueError('Intervalo invertido')
-    state='pending' if not e['start'] else ('past' if e['end']<today() else 'confirmed')
+    return e
+
+
+def put(c,event,*,checked=None,local_zone=None):
+    e=normalized_event(event)
+    old=c.execute('SELECT * FROM events WHERE id=?',(e['id'],)).fetchone()
+    day=now().astimezone(ZoneInfo(local_zone)).date().isoformat() if local_zone else today()
+    state='pending' if not e['start'] else ('past' if e['end'] and e['end']<day else 'confirmed')
     if e.get('postponed'):state='postponed'
     if e.get('cancelled'):state='cancelled'
     payload=json.dumps(e,ensure_ascii=False,sort_keys=True)

@@ -7,8 +7,34 @@ import descubrir,estilos,geografia,panorama
 
 TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
-AUDIENCE=re.compile(r'\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?) a (?:los |las |todos los |todas las |el )?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público objetivo|requisitos de participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para (?:estudiantes|alumnado|alumnos) de|organiza(?:n|do por)? (?:la )?delegación de estudiantes|for (?:university |undergraduate )?students)\b',re.I)
+AUDIENCE=re.compile(r'\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
+
+
+def delegation(c,url,text):
+    """Una delegación es el sujeto organizador. La frase no acredita el público."""
+    match=re.search(r'\b(?:organiza(?:n|do por)?|organitza)\s*:?\s*(?:la\s+)?(delegación de estudiantes\b[^.;!\n]{0,130})',text,re.I)
+    if not match:return None
+    label=estilos.norm(match[1])
+    if len(label)<=len('delegaciondeestudiantes'):return None
+    rows=[r[0] for r in c.execute("SELECT id,name FROM organizations WHERE status='active'")
+          if estilos.norm(r[1])==label]
+    if len(rows)==1:return rows[0],match[0]
+    from student import hold
+    hold(c,'organization',url,'delegation_review',dict(quote=match[0]))
+
+
+def audience_match(value):
+    match=AUDIENCE.search(value)
+    if not match:return
+    left=' '.join(re.split(r'[.;!?]',value[:match.start()])[-1].split())
+    if re.search(r'\b(?:premios?|entradas?|becas?|descuentos?|bonos?|tarifas?|ofertas?|precios?|discounts?|tickets?|prioridad|preferencia)\b.{0,48}$',left,re.I):return
+    # Los mentores y las aplicaciones profesionales no son destinatarios.
+    clause=' '.join(re.split(r'[.;!?]',value[match.start():match.end()+160],1)[0].split())
+    if re.search(r'\b(?:cualquier persona|todos los públicos|público general|anyone|everybody|everyone)\b',' '.join(value.split()),re.I):return
+    if re.search(r'(?:[,/]|(?:\by\b|\bo\b|\band\b|\bor\b))\s*(?:(?:también |a |los |las |a los |a las )*)'
+                 r'(?:profesionales|professionals?|empresas|trabajadores|egresados|público|investigadores|investigadoras|docentes|profesores|profesorado|PDI|PAS|researchers|faculty)\b',clause,re.I):return
+    return match
 
 
 def index(c,src,doc):
@@ -90,12 +116,15 @@ def detail(c,src,doc):
         if existing:hold(c,'event',url,'missing_fields',dict(id=ident))
         return
     title=' '.join(row['name'].split())
-    description=' '.join(row['description'].split())
-    audience=AUDIENCE.search(description)
+    description=row['description']
+    club=delegation(c,url,description)
+    audience=club or audience_match(description)
     record=located(row)
     if (not TOPIC.search(title) or EXCLUDE.search(title) or not record or not audience
         or not str(row.get('eventAttendanceMode','')).endswith('/OfflineEventAttendanceMode')):
-        if existing:hold(c,'event',url,'eligibility_changed',dict(name=title))
+        if existing and existing['status']=='active':
+            from rastreo import review_status
+            review_status(c,url,raw,ident=ident,reason='eligibility_changed')
         return
     item=panorama.session(record,url,dict(kind='symposium',url=url))
     today=descubrir.today()
@@ -108,9 +137,13 @@ def detail(c,src,doc):
         hold(c,'event',url,'possible_duplicate',item)
         return
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
-    fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer')}
-    fields['eligibility']=('audience',raw)
-    save_event(c,ident,item,None,source,fields,reschedule=True)
+    fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer','sponsors')}
+    from student import json_quote
+    if club:
+        fields['eligibility']=('organizer',raw)
+        save_event(c,ident,item,club[0],source,fields,reschedule=True,
+                   extra_proofs=[((url,raw,None),'organizer',club[0],json_quote(raw,club[1]))])
+    else:save_event(c,ident,item,None,source,fields,eligibility_doc=(url,raw,json_quote(raw,audience[0])),reschedule=True)
 
 
 def legacy(c,src,doc):
@@ -121,21 +154,27 @@ def legacy(c,src,doc):
     ident=key('symposium',src['url'])
     active=c.execute("SELECT id FROM events WHERE id=? AND status='active'",(ident,)).fetchone()
     def review(reason):
-        if active:hold(c,'event',url,reason,dict(id=ident))
+        if active:
+            if reason in ('eligibility_changed','modality_changed'):
+                from rastreo import review_status
+                return review_status(c,url,text,ident=ident,reason=reason)
+            hold(c,'event',url,reason,dict(id=ident))
     node=soup.select_one('.ag_event')
     if not node:raise ValueError('Falta el contenedor de evento de Symposium')
     def part(cls):
         element=node.select_one('.ag_'+cls)
         return plain(element) if element else ''
     title,venue,body,header=map(part,('title','place','description','date'))
-    eligibility=AUDIENCE.search(body)
+    club=delegation(c,url,body)
+    eligibility=club or audience_match(body)
     if programas.STOP.search(body) or programas.STOP.search(title):
-        return review('status_review')
+        from rastreo import review_status
+        return review_status(c,url,text,ident=ident)
     if not (eligibility and TOPIC.search(title) and 5<len(title)<190 and venue):
         return review('eligibility_changed')
     if EXCLUDE.search(title) or re.search(r'modalidad\s*:\s*(?:virtual|online|en línea)',body,re.I):
         return review('modality_changed')
-    label=re.findall(r'\bFecha:\s*(?:[a-zéá]+,? )?(\d{1,2} de [a-z]+ de 20\d\d)\b',body,re.I)
+    label=re.findall(r'\bFecha:\s*(?:[a-zéáí]+,? )?(\d{1,2} de [a-z]+ de 20\d\d)\b',body,re.I)
     if len(label)!=1:return review('date_review')
     day=programas.day(label[0])
     if not day or day<descubrir.today() or day>descubrir.today()+timedelta(days=400):return review('date_review')
@@ -157,7 +196,7 @@ def legacy(c,src,doc):
     category='Charlas' if title.startswith('Sesión Monográfica') else panorama.category(title)
     item=dict(name=title,url=url,city=city,start=str(day),end=str(day),type=category,place=dict(venue=venue,source=url))
     fields=dict(name=(title,title),start=(str(day),label[0]),end=(str(day),label[0]),city=(city,venue),
-                eligibility=('audience',eligibility[0]),**{'place.venue':(venue,venue)})
+                eligibility=('organizer',club[1]) if club else ('audience',eligibility[0]),**{'place.venue':(venue,venue)})
     hours=re.search(r'\bHora: de (\d\d?:\d\d) a (\d\d?:\d\d)',body)
     if hours:
         for i,k in enumerate(('startAt','endAt')):
@@ -175,5 +214,10 @@ def legacy(c,src,doc):
         if closing and (d:=programas.day(closing[1])) and d<=day:
             item['registration']['closes']=str(d)
             fields['registration.closes']=(str(d),closing[0])
-    if save_event(c,ident,item,None,doc,fields,reschedule=True) and item.get('registration'):
-        proof(c,'event',ident,(url,str(anchors[0]),'a[href]'),'registration.url',target,str(anchors[0]))
+    if save_event(c,ident,item,club[0] if club else None,doc,fields,reschedule=True) and item.get('registration'):
+        student_supplement(c,'event',ident,(url,str(anchors[0]),'a[href]'),'registration.url',target,str(anchors[0]))
+
+
+def student_supplement(c,*args):
+    from student import supplement
+    return supplement(c,*args)

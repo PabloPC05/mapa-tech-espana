@@ -1,5 +1,37 @@
 # Medición de la agenda
 
+## Rastreo y revisión independiente del 22 de diciembre de 2026
+
+La agenda estudiantil con historial tiene 64 eventos en 42 municipios y 15 comunidades autónomas, 100 organizaciones y 4 proyectos. La portada mantiene Impacthon en `agenda.featured` como destacado de OSIX. Se cuenta aparte porque la convocatoria pública no acredita el criterio de inclusión estudiantil. Los dos [talleres de Ciberseg](https://ciberseg.uah.es/talleres) quedaron en revisión. La prioridad para obtener plaza se distingue del público al que va dirigido el taller.
+
+La presencia en un directorio acredita la existencia de una organización. Su actividad se informa por separado en `activityStatus`. La revisión de actividad sigue pendiente en las organizaciones sin fecha acreditada.
+
+### Descubrimiento sin altas editoriales de eventos
+
+Se hicieron rastreos con bases SQLite nuevas y `events=[]` en la configuración. Se mantuvieron los directorios, índices y canales. El modelo, los avisos externos y el envío de correos estaban desactivados. Se contrastaron la URL normalizada, el municipio y ambas fechas con la agenda que conserva el historial.
+
+| Medida | Antes de revisar la prioridad de plazas | Con el criterio más estricto |
+|---|---:|---:|
+| Eventos obtenidos | 64 | 61 |
+| Dominios de las convocatorias | 25 | 23 |
+| Coincidencias completas entre las altas automáticas | 54 de 54 | 52 de 52 |
+| Coincidencias completas entre las altas editoriales | 8 de 12 | 7 de 12 |
+| Coincidencias con inicio pero sin fin acreditado | 2 | 2 |
+| Eventos de la agenda que no reaparecieron | 2 | 3 |
+| URL monitorizadas con error | 15 de 280 | 16 de 279 |
+
+HackAsturIAs y ETSIIdIA 2027 aparecen sin fecha de fin acreditada en estas extracciones. Captura a Bandeira y Human AI siguen dependiendo del alta editorial. La página de ASTI Robotics Challenge agotó el tiempo de espera en el segundo ensayo. Su ficha anterior se mantuvo en el catálogo con historial. La diferencia entre ambas pruebas incluye ese fallo transitorio además de los dos talleres. Se desconoce la cobertura total de eventos estudiantiles en España.
+
+### Repetición y prueba de una fuente concreta
+
+Un tercer rastreo partió otra vez de cero y obtuvo 61 eventos de 23 dominios. Coincidieron por URL, municipio, inicio y fin 51 de las 52 altas automáticas y 8 de las 12 editoriales. Hubo 15 errores entre 281 URL. Volvió a aparecer ASTI Robotics Challenge. Faltó un taller de programación en R de la Universidad Complutense de Madrid porque la descripción contenía un espacio de no separación en «Dirigida a Estudiantes». La comparación por título o el total de eventos habrían ocultado esa diferencia.
+
+Tras corregir la lectura de espacios, se volvió a consultar exclusivamente esa URL sobre una copia de la tercera base. La prueba recuperó el taller, conservó la cita y pasó de 61 a 62 eventos. Una segunda lectura del mismo documento mantuvo 62. Esta comprobación es incremental y se contabiliza aparte del rastreo completo.
+
+### Verificación local
+
+Una copia restaurada de SQLite mantuvo los eventos al simular una interrupción de todas las fuentes. El control de publicación impidió una caída de más del 30 %. Dos publicaciones consecutivas de los mismos datos produjeron un manifiesto idéntico. Se comprobó el acceso a Impacthon desde la portada en Chromium y WebKit.
+
 ## Tercera medición del 22 de diciembre de 2026
 
 ### Qué se recupera partiendo de cero
@@ -80,7 +112,7 @@ En el segundo ensayo fallaron 16 de las 255 URL monitorizadas. El catálogo con 
 
 Pasaron 236 pruebas con Python 3.12. Se comprobaron los cinco hashes, los documentos de evidencia y las citas literales en SQLite, la integridad referencial y la ausencia de sesiones duplicadas. La restauración generó dos publicaciones idénticas. Una caída simulada de las fuentes de seguimiento conservó las 67 fichas. Retirar las 28 de FIRST activó el corte por pérdida superior al 30 %. El cálculo descuenta las fechas ya vencidas en cada zona horaria y mantiene los anuncios sin fecha.
 
-Gemini Neon revisó el código mediante `agy` y dio su aprobación técnica tras contrastar las correcciones de cuarentena, bajas, reprogramaciones, reintentos, enlaces de organizadores y extracción de agendas. Las pruebas de red se ejecutaron localmente. Queda por medir la continuidad de un servicio en producción durante varios días.
+La revisión de esta etapa incluyó información sobre correcciones anteriores. Queda fuera del recuento de auditorías independientes. Las pruebas de red se ejecutaron localmente. Queda por medir la continuidad de un servicio en producción durante varios días.
 
 ## Rastreo estudiantil del 22 de diciembre de 2026
 

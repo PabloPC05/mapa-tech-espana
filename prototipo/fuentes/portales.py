@@ -103,7 +103,7 @@ def _portal(row, ciudad, calle, numero, cp):
         return x, y
 
 
-def enriquecer(e):
+def enriquecer(e,*,capture=None):
     place = e.get('place')
     ciudad = CITY_KEYS.get(estilos.norm(str(e.get('city') or '')))
     if not ciudad or not isinstance(place, dict) or place.get('point'):
@@ -117,7 +117,8 @@ def enriquecer(e):
         return e
     url = API + quote(f'{calle} {numero} {ciudad}')
     try:
-        candidatos = json.loads(estilos.fetch(url)[0])
+        raw,final=estilos.fetch(url)
+        candidatos = json.loads(raw)
     except (OSError, SubprocessError, ValueError):
         _fallo(clave, guardar=True)
         return e
@@ -129,4 +130,8 @@ def enriquecer(e):
     if len(puntos) != 1:
         _fallo(clave, guardar=True)
         return e
-    return dict(e, place=dict(place, point=list(puntos.pop()), geo=url))
+    point=puntos.pop()
+    if capture is not None:
+        index=next(i for i,row in enumerate(candidatos) if _portal(row,ciudad,calle,numero,cp)==point)
+        capture.append((final,raw,'$['+str(index)+']'))
+    return dict(e,place=dict(place,point=list(point),geo=url))

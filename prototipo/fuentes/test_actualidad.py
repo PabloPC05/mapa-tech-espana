@@ -41,6 +41,22 @@ class CommunityTests(unittest.TestCase):
         names=list(self.c.execute('SELECT name FROM organizations'))
         self.assertEqual([x[0] for x in names],['Equipo active'])
 
+    def test_community_rotation_and_redirects(self):
+        import json
+        club='https://luma.com/club'
+        links=['https://lu.ma/'+str(i).zfill(8) for i in range(13)]
+        doc=(club,'Club',BeautifulSoup(''.join(f'<a href="{url}">Evento</a>' for url in links),'html.parser'))
+        def detail(target):
+            item={'@type':'Event','name':'Taller de datos','url':target,'startDate':'2027-01-21',
+                  'organizer':dict(name='Club',url='https://lu.ma/club'),
+                  'location':dict(address=dict(addressLocality='Madrid',addressCountry='ES'))}
+            body='<script type="application/ld+json">{</script><script type="application/ld+json">'+json.dumps(item)+'</script>'
+            return target.replace('luma.com','lu.ma'),'',BeautifulSoup(body,'html.parser')
+        with patch.object(student,'document',side_effect=detail):
+            for expected in [12,13]:
+                actualidad.community(self.c,dict(url='https://lu.ma/club',publisher='Club',quote='Club'),doc)
+                self.assertEqual(self.c.execute('SELECT count(*) FROM community_links').fetchone()[0],expected)
+
     def test_calendar_requires_owner_and_hides_location(self):
         import json
         url='https://luma.com/club'

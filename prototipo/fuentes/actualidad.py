@@ -46,7 +46,7 @@ def latest(c):
 
 
 def directory(c,src,doc):
-    from student import plain,organization,proof,town
+    from student import plain,organization,supplement,town
     url,text,soup=doc
     count=0
     if src['adapter']=='formula':
@@ -62,9 +62,9 @@ def directory(c,src,doc):
             team=organization(c,doc,name,'Formula Student',plain(card),uni,city)
             profile=urljoin(url,card['href'])
             if estilos.host(profile)==estilos.host(url):
-                proof(c,'organization',team,(url,str(card),'a.team-card[href]'),'profile',profile,str(card))
-            proof(c,'organization',team,doc,'university',uni,plain(card))
-            if city:proof(c,'organization',team,doc,'city',city,plain(card))
+                supplement(c,'organization',team,(url,str(card),'a.team-card[href]'),'profile',profile,str(card))
+            supplement(c,'organization',team,doc,'university',uni,plain(card))
+            if city:supplement(c,'organization',team,doc,'city',city,plain(card))
             count+=1
     else:
         if 'Asociaciones de estudiantes' not in text:raise ValueError('Directorio UC3M desconocido')
@@ -80,7 +80,7 @@ def directory(c,src,doc):
             city=plain(marker) if marker else None
             if city not in ('Leganés','Getafe','Colmenarejo'):city=None
             ident=organization(c,doc,name,'Asociación estudiantil',line[:match.end()],'Universidad Carlos III de Madrid',city,links)
-            if city:proof(c,'organization',ident,doc,'city',city,city)
+            if city:supplement(c,'organization',ident,doc,'city',city,city)
             count+=1
     if not count:raise ValueError('Directorio sin resultados')
 
@@ -91,20 +91,37 @@ def community(c,src,doc):
     import json,panorama
     url,text,soup=doc
     if src['quote'] not in text:raise ValueError('Falta el vínculo estudiantil del canal')
-    links={urljoin(url,a['href']) for a in soup.select('a[href]') if re.fullmatch('/[a-z0-9]{8}',a['href'])}
-    for target in sorted(links)[:12]:
+    from student import destination
+    import rastreo
+    def luma(value):
+        if not isinstance(value,str):return None
+        try:
+            host,path=destination(value)
+            if host=='luma.com':return 'https://luma.com'+path
+        except (ValueError,TypeError):return None
+    if not luma(url) or luma(url)!=luma(src.get('url',url)):raise ValueError('Cambio de agenda')
+    links={}
+    for anchor in soup.select('a[href]'):
+        target=luma(urljoin(url,anchor['href']))
+        if target and re.fullmatch(r'https://luma\.com/[a-z0-9]{8}',target):
+            links[target]=(0,dict(id=url,url=target))
+    for link in rastreo.batch(c,{url:links},12):
+        target=link['url']
         try:
             final,_,page=document(target)
-            if final!=target:continue
+            if luma(final)!=target:continue
             for node in page.select('script[type="application/ld+json"]'):
-                for item in descubrir.events(json.loads(node.string or '')):
+                try:items=list(descubrir.events(json.loads(node.string or '')))
+                except (TypeError,ValueError):continue
+                for item in items:
                     parties=item.get('organizer') or []
                     if isinstance(parties,dict):parties=[parties]
-                    if not any(isinstance(p,dict) and p.get('url')==url and p.get('name')==src['publisher'] for p in parties):continue
-                    if item.get('url')!=target:continue
+                    if not any(isinstance(p,dict) and luma(p.get('url'))==luma(url) and p.get('name')==src['publisher'] for p in parties):continue
+                    if luma(item.get('url'))!=target:continue
                     record=panorama.session(item,target,dict(kind='luma',url=url))
                     if not record:
-                        c.execute('DELETE FROM community_links WHERE url=?',(target,))
+                        if str(item.get('eventStatus')).endswith(('EventCancelled','EventPostponed')):
+                            c.execute('DELETE FROM community_links WHERE url=?',(target,))
                         continue
                     c.execute('INSERT OR REPLACE INTO community_links VALUES(?,?,?,?,?,?,?)',
                         (target,record['name'],src['publisher'],record['city'],record['start'],record['end'],url))

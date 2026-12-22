@@ -39,11 +39,18 @@ def rows(c):
                 data=json.loads(r['payload'])
                 for field in ('type','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
+                if data.get('sponsors') and c.execute("""SELECT 1 FROM evidence WHERE event_id=? AND field_path='sponsors'
+                        AND json(value_json)=json(?)""",(ident,json.dumps(data['sponsors'],ensure_ascii=False))).fetchone():
+                    item['sponsors']=[s for s in data['sponsors'] if isinstance(s,str) and 0<len(s)<180]
                 for field in ('place','registration'):
                     for k in ('url','source'):
                         if (item.get(field) or {}).get(k):estilos.host(item[field][k])
                 saved=c.execute('SELECT place FROM venue_points WHERE event_id=? AND signature=?',(ident,location_key(data))).fetchone()
-                if saved:item['place']=json.loads(saved[0])
+                if saved:
+                    place=json.loads(saved[0])
+                    if c.execute("""SELECT 1 FROM evidence WHERE event_id=? AND field_path='place.point'
+                        AND source_url=? AND json(value_json)=json(?)""",
+                        (ident,place.get('geo'),json.dumps(place.get('point')))).fetchone():item['place']=place
                 reg=item.get('registration') or {}
                 if reg.get('status')=='open':
                     today=str(student.descubrir.today())
@@ -64,7 +71,9 @@ def rows(c):
                 if item['website']:estilos.host(item['website'])
                 if table=='organizations':
                     geo=c.execute('SELECT * FROM municipalities WHERE id=?',(r['municipality_id'],)).fetchone()
+                    review=c.execute('SELECT status FROM activity_reviews WHERE organization_id=?',(ident,)).fetchone()
                     item.update(kind=r['kind'],parentId=r['parent_id'],lastActivityAt=r['last_activity_at'],
+                        activityStatus=review[0] if review else ('active' if r['last_activity_at'] else 'pending'),
                         city=geo['name'] if geo else None,region=geo['region'] if geo else None,province=geo['province'] if geo else None,
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
                     for link in item['channels']:estilos.host(link['url'])
@@ -85,7 +94,9 @@ def rows(c):
         if row['parentId'] not in orgs:row['parentId']=None
     for row in result['events']:
         if row['organizationId'] and row['organizationId'] not in orgs:raise ValueError('Organización inactiva')
-        row['organizationRoles']=[dict(organizationId=r[0],role=r[1]) for r in c.execute('SELECT organization_id,role FROM event_organizations WHERE event_id=?',(row['id'],)) if r[0] in orgs]
+        roles={(r[0],r[1]) for r in c.execute('SELECT organization_id,role FROM event_organizations WHERE event_id=?',(row['id'],)) if r[0] in orgs}
+        if row['organizationId']:roles.add((row['organizationId'],'organizer'))
+        row['organizationRoles']=[dict(organizationId=k,role=v) for k,v in sorted(roles)]
     result['events'].sort(key=lambda x:x['start'] or '9999')
     return result
 
@@ -151,12 +162,26 @@ def cancellations(c):
     return result
 
 
-def generate(stage,records,meta,assets,cancelled,news,community):
+def featured(c):
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='showcase'").fetchone():return []
+    items=[]
+    for item,digest,quotes,body in c.execute("""SELECT payload,document_sha256,quotes,body FROM showcase
+            LEFT JOIN documents ON digest=document_sha256 ORDER BY id"""):
+        if not body or sha256(body.encode()).hexdigest()!=digest:raise ValueError('Cartel sin fuente')
+        text=json.loads(body)['text']
+        if not all(q in text for q in json.loads(quotes)):raise ValueError('Cartel sin cita')
+        row=json.loads(item)
+        estilos.host(row['url'])
+        if not row.get('end') or row['end']>=str(student.descubrir.today()):items.append(row)
+    return items
+
+
+def generate(stage,records,meta,assets,cancelled,news,community,posters=()):
     paths={}
     for kind,name in FILES.items():
         body={**meta,kind:records[kind]}
         if kind=='events':
-            body.update(cancelled=cancelled,headlines=news,community=community)
+            body.update(cancelled=cancelled,headlines=news,community=community,featured=posters)
             agenda_html.generate(body,stage)
         else:directory(stage,kind,records[kind],records['events'])
         paths[name]=encoded(body)
@@ -191,7 +216,8 @@ def publish(c,root,*,migrate=False,assets_override=None):
     data=rows(c)
     rastreo.audit_records(data)
     counts={k:len(v) for k,v in data.items()}
-    active={e['id'] for e in data['events']}
+    posters=featured(c)
+    active={e['id'] for e in data['events']+posters}
     assets={}
     for name in ('marcas.json','paletas.json'):
         target=root/name
@@ -203,11 +229,16 @@ def publish(c,root,*,migrate=False,assets_override=None):
     else:
         for kind,name in FILES.items():
             previous=json.loads((root/name).read_text())[kind]
-            check_decline(previous,counts[kind],kind,datetime.now(timezone.utc))
+            # Solo se descuentan bajas explícitas y persistidas, nunca una ausencia del rastreo.
+            reasons={'startups':{'historical_source','expired_and_down','expired_no_website'},
+                     'organizations':{'no_activity'},'events':{'cancelled','osix_featured'}}
+            retired={r[0] for r in c.execute(f"SELECT id,status_reason FROM {kind} WHERE status='archived'")
+                     if r[1] in reasons[kind]}
+            check_decline([x for x in previous if x.get('id') not in retired],counts[kind],kind,datetime.now(timezone.utc))
     cancelled=cancellations(c)
     news=actualidad.latest(c)
     community=actualidad.upcoming(c)
-    revision=student.key(data,cancelled,news,community,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
+    revision=student.key(data,cancelled,news,community,posters,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
     if baseline.get('revision')==revision and (root/'manifest.json').exists():
         current=json.loads((root/'manifest.json').read_text())
         if (current.get('revision')==revision and all((root/f/'index.html').is_file() for f in ('agenda',*BASES.values()))
@@ -220,7 +251,7 @@ def publish(c,root,*,migrate=False,assets_override=None):
         stage=Path(tmp)
         for name in ['index.html','historia.html']:
             if (root/name).exists():shutil.copy2(root/name,stage/name)
-        generate(stage,data,meta,assets,cancelled,news,community)
+        generate(stage,data,meta,assets,cancelled,news,community,posters)
         audit=auditar.audit(root=stage)
         if audit['errores']:raise ValueError(str(audit['errores'][:2]))
         manifest=json.loads((stage/'manifest.json').read_bytes())

@@ -60,6 +60,23 @@ class Calls(TestCase):
         snapshots=[json.loads(r[0]) for r in self.c.execute("SELECT payload FROM revisions WHERE actor='student' ORDER BY id")]
         self.assertEqual([s['name'] for s in snapshots],[before['name'],after['name']])
 
+    def test_cancellation_beats_visible_notice(self):
+        event,=self.run_item()
+        body='Cancelado<script type="application/ld+json">'+json.dumps(dict(self.obj,eventStatus='EventCancelled'))+'</script>'
+        with patch.object(student,'document',return_value=page(self.target,body)):
+            student.watch(self.c,self.src,self.catalogue(self.listing))
+        self.assertEqual(self.c.execute('SELECT status FROM events WHERE id=?',(event['id'],)).fetchone()[0],'archived')
+
+    def test_directory_local_end_and_multiple_editions(self):
+        self.listing['location']['address']['addressCountry']='España'
+        self.listing['endDate']='2027-02-01T23:15Z'
+        other=dict(self.listing,startDate='2027-03-05',endDate='2027-03-06')
+        body='<script type="application/ld+json">'+json.dumps(self.obj)+'</script>'
+        with patch.object(student,'document',return_value=page(self.target,body)):
+            student.watch(self.c,self.src,self.catalogue(self.listing,other))
+        event,=release.rows(self.c)['events']
+        self.assertEqual(event['end'],'2027-02-02')
+
     def test_cancellation_matches_one_edition(self):
         event,=self.run_item()
         self.assertFalse(self.run_item(eventStatus='EventCancelled'))
@@ -153,14 +170,19 @@ class Calls(TestCase):
         data="""<h3>JORNADAS DE SEGURIDAD Y CIBERDEFENSA</h3>26 y 27 de enero de 2027.
         Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá.
         <a href="/talleres">Talleres</a>"""
-        workshop='prioridad para estudiantes de la UAH <h3>27 de enero de 2027</h3><span>9:00 · Aula 1</span><h4>Workshop A</h4>'
+        workshop='<h2>Talleres</h2>Dirigidos a estudiantes de la UAH <h3>27 de enero de 2027</h3><span>9:00 · Aula 1</span><h4>Workshop A</h4>'
         src=dict(self.src,location=self.target)
-        for claim in ['Delegaciones de Estudiantes de la Escuela Politécnica Superior','']:
+        for claim in ['Organizan las Delegaciones de Estudiantes de la Escuela Politécnica Superior','']:
             with patch('estilos.fetch',return_value=('Escuela Politécnica Superior 28805 Alcalá de Henares (Madrid)',self.target)),\
                  patch.object(student,'document',return_value=page(self.base+'talleres',workshop)):
                 programas.ciberseg(self.c,src,page(self.base,data+claim))
         event,=release.rows(self.c)['events']
         self.assertEqual(event['type'],'Talleres')
+        limited=workshop.replace('Dirigidos a','Aforo limitado, con prioridad para')
+        with patch('estilos.fetch',return_value=('Escuela Politécnica Superior 28805 Alcalá de Henares (Madrid)',self.target)),patch.object(
+                student,'document',return_value=page(self.base+'talleres',limited)):
+            programas.ciberseg(self.c,src,page(self.base,data))
+        self.assertFalse(release.rows(self.c)['events'])
         self.assertTrue(self.c.execute("SELECT 1 FROM events WHERE status_reason='missing_eligibility'").fetchone())
 
     def test_security_news_does_not_create_dates_or_events(self):

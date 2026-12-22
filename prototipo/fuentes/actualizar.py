@@ -1,5 +1,5 @@
 """Orquesta las fuentes del prototipo. Todas las rutas de entrada usan el mismo bloqueo."""
-import argparse, os, subprocess
+import argparse, os, subprocess, sqlite3
 import agenda_html
 from contextlib import contextmanager,closing
 import fcntl
@@ -178,48 +178,53 @@ def update(c,mode):
             for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','panorama','directorio'):
                 if key in previous:report.setdefault(key,previous[key])
         report['ultimaEjecucion']=tracker.now().isoformat()
-        if report.get('scope')=='student':
-            import rastreo
-            config={}
-            try:
-                report.update(student.discovery_counts(c))
-                config=student.configuration()
-                report['calidad']=rastreo.metrics(c,config)
-                complete=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
-                effective='full' if complete and complete!=complete_before else mode
+        try:
+            if report.get('scope')=='student':
+                import rastreo
+                config={}
                 if not success:c.rollback()
-                report['ultimas_72h']=rastreo.history(c,started,effective,success)
-                stale=report['calidad']['sin_verificar_72h']
-                if stale:report['alertas'].append(f'Fichas sin verificar en 72 horas · {len(stale)}')
-            except (OSError,ValueError,TypeError,KeyError) as exc:
-                report['alertas'].append('Medición incompleta · '+error_text(exc))
-            report['monitorizacion']=list(rastreo.monitored_sources(c,config))
-            report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion']
-                                     if r['vigente'] and r['failures']>=3)
-            report['catalogo']={t:dict(c.execute(f'SELECT status,count(*) FROM {t} GROUP BY status')) for t in student.TABLE.values()}
-            report['review_queue']=dict(c.execute('SELECT kind,count(*) FROM review_queue GROUP BY kind'))
-            report['submissions']=dict(c.execute('SELECT status,count(*) FROM submissions GROUP BY status'))
-            report['conflictos']=[r[0] for r in c.execute("""SELECT DISTINCT event_id FROM revisions r
-                WHERE status='quarantine' AND actor='ingest' AND NOT EXISTS(
-                SELECT 1 FROM revisions v WHERE v.event_id=r.event_id AND v.id>r.id AND v.status='active')
-                ORDER BY event_id""")]
-            for reason,count in [('En revisión',sum(report['review_queue'].values())),
-                    ('Propuestas pendientes',sum(report['submissions'].get(s,0) for s in ('queued','quarantine'))),
-                    ('Eventos en cuarentena',report['catalogo']['events'].get('quarantine',0))]:
-                if count:report['alertas'].append(f'{reason} · {count}')
-            report['alertas'].extend('Cambio de sesión pendiente · '+i for i in report['conflictos'])
-        else:
-            report['revisiones']=tracker.REVIEWS
-            report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
-                WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
-                ELSE COALESCE(json_extract(payload,'$.source_id'),
-                  CASE WHEN json_extract(payload,'$.url') LIKE 'https://dev.events/%' THEN 'dev.events' ELSE 'discovery' END)
-                END,COUNT(*) FROM events WHERE state IN ('confirmed','pending') GROUP BY 1''')}
-            report['fuentes']=[dict(r) for r in c.execute('SELECT * FROM sources ORDER BY source_id')]
-            report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
-            report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
-            report['ciclosParciales']=dict(c.execute('SELECT source_id,runs FROM partial_runs'))
-            report['alertas']+=[sid+': lecturas parciales consecutivas' for sid,runs in report['ciclosParciales'].items() if runs>=3]
+                try:
+                    report.update(student.discovery_counts(c))
+                    config=student.configuration(c)
+                    report['calidad']=rastreo.metrics(c,config)
+                    complete=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
+                    effective='full' if complete and complete!=complete_before else mode
+                    report['ultimas_72h']=rastreo.history(c,started,effective,success)
+                    stale=report['calidad']['sin_verificar_72h']
+                    if stale:report['alertas'].append(f'Fichas sin verificar en 72 horas · {len(stale)}')
+                except (OSError,ValueError,TypeError,KeyError) as exc:
+                    report['alertas'].append('Medición incompleta · '+error_text(exc))
+                report['monitorizacion']=list(rastreo.monitored_sources(c,config))
+                report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion']
+                                         if r['vigente'] and r['failures']>=3)
+                report['catalogo']={t:dict(c.execute(f'SELECT status,count(*) FROM {t} GROUP BY status')) for t in student.TABLE.values()}
+                report['review_queue']=dict(c.execute('SELECT kind,count(*) FROM review_queue GROUP BY kind'))
+                report['submissions']=dict(c.execute('SELECT status,count(*) FROM submissions GROUP BY status'))
+                report['conflictos']=[r[0] for r in c.execute("""SELECT DISTINCT event_id FROM revisions r
+                    WHERE status='quarantine' AND actor='ingest'
+                    AND EXISTS(SELECT 1 FROM events e WHERE e.id=r.event_id AND e.status='quarantine')
+                    AND NOT EXISTS(
+                    SELECT 1 FROM revisions v WHERE v.event_id=r.event_id AND v.id>r.id AND v.status='active')
+                    ORDER BY event_id""")]
+                for reason,count in [('En revisión',sum(report['review_queue'].values())),
+                        ('Propuestas pendientes',sum(report['submissions'].get(s,0) for s in ('queued','quarantine'))),
+                        ('Eventos en cuarentena',report['catalogo']['events'].get('quarantine',0))]:
+                    if count:report['alertas'].append(f'{reason} · {count}')
+                report['alertas'].extend('Cambio de sesión pendiente · '+i for i in report['conflictos'])
+            else:
+                report['revisiones']=tracker.REVIEWS
+                report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
+                    WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
+                    ELSE COALESCE(json_extract(payload,'$.source_id'),
+                      CASE WHEN json_extract(payload,'$.url') LIKE 'https://dev.events/%' THEN 'dev.events' ELSE 'discovery' END)
+                    END,COUNT(*) FROM events WHERE state IN ('confirmed','pending') GROUP BY 1''')}
+                report['fuentes']=[dict(r) for r in c.execute('SELECT * FROM sources ORDER BY source_id')]
+                report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
+                report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
+                report['ciclosParciales']=dict(c.execute('SELECT source_id,runs FROM partial_runs'))
+                report['alertas']+=[sid+': lecturas parciales consecutivas' for sid,runs in report['ciclosParciales'].items() if runs>=3]
+        except sqlite3.Error as exc:
+            report['alertas'].append('Lectura incompleta de SQLite · '+type(exc).__name__)
         hook=os.getenv('OSIX_ALERT_HOOK')
         if hook and report['alertas']:
             previous_alerts=read_report().get('notificadas',[])

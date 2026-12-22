@@ -177,7 +177,7 @@
       const [agenda,brands,orgs,startups]=await Promise.all(['agenda','marcas','organizaciones','startups'].map(name=>get(meta.files[name+'.json'].path,name+'.json')))
       if([agenda,orgs,startups].some(x=>x.revision!==meta.revision))throw Error('Actualización en curso')
       data={agenda,brands,orgs,startups}
-      const own=agenda.events.filter(e=>e.osixAction&&(!e.end||e.end>=today()))
+      const own=[...agenda.events,...(agenda.featured||[])].filter(e=>e.osixAction&&(!e.end||e.end>=today()))
       features.replaceChildren(...own.map(poster))
       $('#propios').hidden=!own.length
       filters()

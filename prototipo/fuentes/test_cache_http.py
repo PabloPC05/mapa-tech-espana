@@ -27,10 +27,16 @@ class HttpCache(unittest.TestCase):
             self.addCleanup(mock.stop)
         for obj, attr, result in [(estilos.socket, 'gethostbyname', '8.8.8.8'),
                                   (estilos.time, 'sleep', None),
-                                  (estilos.subprocess, 'check_output', None)]:
+                                  (estilos,'limited_output', None)]:
             mock = patch.object(obj, attr, return_value=result)
             self.curl = mock.start()
             self.addCleanup(mock.stop)
+
+    def test_transient_read_retry(self):
+        import subprocess
+        self.curl.side_effect=[response(404),subprocess.CalledProcessError(56,'curl'),response(200,b'OK')]
+        self.assertEqual(estilos.fetch(self.url)[0],'OK')
+        self.assertEqual(self.curl.call_count,3)
 
     def test_persistent_binary_and_text(self):
         body = b'\xff\nraw\n'

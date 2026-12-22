@@ -35,8 +35,25 @@ class Agendas(TestCase):
         symposium.detail(self.c,self.src,doc)
         return release.rows(self.c)['events']
 
+    def test_literal_audience_with_nonbreaking_space(self):
+        rows=self.detail(description='Dirigida a\u00a0Estudiantes de doctorado')
+        self.assertEqual(len(rows),1)
+        quote,body=self.c.execute("""SELECT quote,body FROM evidence JOIN documents ON document_sha256=digest
+                        WHERE field_path='eligibility' AND event_id IS NOT NULL""").fetchone()
+        self.assertEqual(quote,r'Dirigida a\u00a0Estudiantes')
+        self.assertIn(quote,body)
+        self.assertFalse(symposium.audience_match("Dirigida a\u00a0estudiantes y\nprofesionales"))
+        self.assertFalse(symposium.audience_match("Dirigida a estudiantes. Everyone is welcome."))
+
+    def test_professional_context_is_not_an_audience(self):
+        for text in ['Dirigida a estudiantes de doctorado. Aplicaciones en ámbitos profesionales.',
+                     'Una invitación a estudiantes para trabajar junto a profesionales.']:
+            self.assertTrue(symposium.audience_match(text))
+        for text in ['Dirigida a estudiantes de Madrid y profesionales', 'For students and professionals']:
+            self.assertFalse(symposium.audience_match(text))
+
     def test_requires_offline_local_student_target(self):
-        for changes in [dict(description='Hay descuentos para estudiantes'),dict(description='Abierto a todos'),
+        for changes in [dict(description='Dirigido a estudiantes y profesionales'),dict(description='Hay descuentos para estudiantes'),dict(description='Abierto a todos'),
                         dict(eventAttendanceMode='https://schema.org/OnlineEventAttendanceMode'),
                         dict(location=dict(name='Centro educativo',address=dict(addressLocality='Madrid',addressCountry='ES'))),
                         dict(location=dict(name='Campus, Madrid, España',address=dict(addressCountry='MX'))),
@@ -44,6 +61,11 @@ class Agendas(TestCase):
             if 'url' in changes:
                 with self.assertRaises(ValueError):self.detail(**changes)
             else:self.assertFalse(self.detail(**changes))
+
+    def test_eligibility_lost_after_publication(self):
+        self.assertEqual(len(self.detail()),1)
+        self.assertFalse(self.detail(description='Seminario para profesionales'))
+        self.assertEqual(self.c.execute("SELECT status FROM events").fetchone()[0],'quarantine')
 
     def test_offers_and_cancellation(self):
         offer=dict(availability='http://schema.org/InStock',url=self.url,validFrom='2027-01-01')
@@ -93,10 +115,10 @@ class Agendas(TestCase):
         src=dict(url='https://club.example.org/',location='https://campus.example.org/')
         body="""<h2>26 y 27 de enero de 2027</h2>
              <h3>XIV JORNADAS DE SEGURIDAD Y CIBERDEFENSA</h3>
-             Delegaciones de Estudiantes de la Escuela Politécnica Superior.
+             Organizan las Delegaciones de Estudiantes de la Escuela Politécnica Superior.
              Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá.
              <a href="/talleres">Talleres</a>"""
-        workshop="""Con prioridad para estudiantes de la UAH.
+        workshop="""<h2>Talleres</h2>Dirigidos a estudiantes de la UAH.
              <h3>Viernes, 15 de enero de 2027</h3><span>12:00 · Aula A</span><h4>Workshop A</h4>
              <h3>Lunes, 18 de enero de 2027</h3><h4>Workshop sin sede</h4>
              <h3>Fecha por anunciar</h3><span>12:00 · Aula B</span><h4>Workshop B</h4>"""
@@ -136,7 +158,8 @@ class Agendas(TestCase):
         second=src['url'].replace('123','124')
         symposium.detail(self.c,dict(url=second),page(target.replace('123','124'),html.split('?>',1)[1]))
         self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='possible_duplicate'").fetchone())
-        self.assertEqual(len(release.rows(self.c)['events']),1)
+        self.assertFalse(release.rows(self.c)['events'])
+        self.assertEqual(self.c.execute("SELECT status FROM events").fetchone()[0],'quarantine')
 
     def test_symposium_postponed_rescheduled(self):
         record,=self.detail()

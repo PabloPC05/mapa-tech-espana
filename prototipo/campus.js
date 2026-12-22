@@ -13,7 +13,7 @@ function escapeText(value){
 }
 const ticket=$('#ticket')
 const params=new URLSearchParams(location.search)
-let pendingFeature=null
+let pendingFeature=null,featuredEvents=[]
 const embedded=document.documentElement.classList.contains('embedded')
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
@@ -28,7 +28,7 @@ function install({data,colors,logos,revision}){
   headlines=Array.isArray(data.headlines)?data.headlines:[]
   const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
-  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
+  const rows=[...data.events,...(data.featured||[])].filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
   agenda=rows.map(a=>{
     const location=a.place||logos[a.id]
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
@@ -39,6 +39,8 @@ function install({data,colors,logos,revision}){
     return {...a,town:a.city,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
   }).sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999')
     ||(a.startAt||'').localeCompare(b.startAt||'')||a.name.localeCompare(b.name,'es'))
+  featuredEvents=agenda.filter(a=>a.scope==='osix')
+  agenda=agenda.filter(a=>a.scope!=='osix')
   palettes=colors
   brands=logos
   stamp=revision
@@ -46,7 +48,7 @@ function install({data,colors,logos,revision}){
   render()
   if($('#newsletter').open)preview()
   if(first){
-    const initial=agenda.find(a=>a.id===(pendingFeature||params.get('evento')||location.hash.slice(1)))
+    const initial=[...agenda,...featuredEvents].find(a=>a.id===(pendingFeature||params.get('evento')||location.hash.slice(1)))
     if(initial)openEvent(null,initial,{featured:initial.id===pendingFeature})
     pendingFeature=null
   }
@@ -1117,7 +1119,7 @@ updateFeed()
 if(embedded)window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='osix-event')return
   const id=event.data.id
-  const entry=agenda.find(item=>item.osixAction&&item.id===id)
+  const entry=[...agenda,...featuredEvents].find(item=>item.osixAction&&item.id===id)
   if(entry){
     if(showing)closeEvent(false)
     if(calendar.active)$('#mapView').click()

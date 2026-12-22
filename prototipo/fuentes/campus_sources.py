@@ -19,9 +19,32 @@ FACULTIES={
     'fdi':('.contenido_vcard','h2','a[href]',r'Libre Lab UCM|ASCII|FDIst|RadioHacking FDI|Delegación de estudiantes'),
 }
 
-def websites(anchors):
+# Las portadas institucionales y los directorios no acreditan el control de una agenda.
+SHARED_CAMPUS={'upm.es','ucm.es','uc3m.es','uam.es','uab.cat','urjc.es','ub.edu','upc.edu',
+               'web.ub.edu','fib.upc.edu','telecos.upc.edu','informatica.ucm.es','etsit.upm.es',
+               'etsiinf.da.upm.es','etsisi.upm.es','industriales.upm.es','ieeespain.org','fsecosystem.es'}
+
+def institutional(url,base=None):
+    domain=(urlsplit(url).hostname or '').removeprefix('www.')
+    origin=(urlsplit(base or '').hostname or '').removeprefix('www.')
+    directory=bool(re.search(r'/(?:asociacion|associaci|clubs?(?:/|$)|directorio|facultad|escuela|grupo)',urlsplit(base or '').path,re.I))
+    return (domain in SHARED_CAMPUS or bool(origin and origin.endswith('.'+domain))
+            or directory and domain==origin and not domain.startswith('gdg.'))
+
+def generic_channel(url,base=None):
+    if not institutional(url,base):return False
+    path=urlsplit(url).path.strip('/').lower()
+    return bool(not path or re.fullmatch(r'(?:(?:es|ca|en|gl)/)?(?:agenda|eventos|noticias|events|home|inicio|index\.html|asociaciones|es|en|ca|gl|organizacion)(?:/.*)?',path))
+
+def websites(anchors,base=None):
     for a in anchors:
         href=a['href'].strip()
+        if not href or href.startswith(('#','?','mailto:','tel:')):continue
+        if base:
+            href=urljoin(base,href)
+            if generic_channel(href,base):continue
+            if href.split('#')[0].rstrip('/')==base.rstrip('/'):continue
+        if urlsplit(href).path.startswith('/cdn-cgi/'):continue
         if href.startswith('http://'):href='https://'+href[7:]
         if not href.startswith('https://') or re.search(r'[\s@]',href):continue
         try:domain=estilos.host(href).removeprefix('www.')
@@ -33,42 +56,50 @@ TECH_GROUP=re.compile(r'\b(?:ciberseguridad|ciberseguretat|programaci[oó]n?|sof
 OUTSIDE=re.compile(r'\b(?:tuna|teatr[oe]|deportiv\w*|esportiu|lectura|ajedrez|alumni|antiguos|rugby|música)\b',re.I)
 
 def faculty(c,src,doc):
-    from student import plain,organization,proof
+    from student import plain,organization,supplement
     selector,heading,links,pattern=FACULTIES[src['adapter']]
     count=0
     for card in doc[2].select(selector):
-        title=card.select_one(heading) if heading else card
-        if not title:continue
-        name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
-        name=name.rstrip('→ ').strip()
-        if not re.fullmatch(pattern,name,re.I):
-            if not TECH_GROUP.search(name) or OUTSIDE.search(name):continue
-        city=src['city']
-        if src['adapter']=='urjc':
-            from bs4 import BeautifulSoup
-            nodes=[]
-            for sibling in card.next_siblings:
-                if sibling.name=='h2':break
-                nodes.append(str(sibling))
-            card=BeautifulSoup(str(card)+''.join(nodes),'html.parser')
-            if 'de Quintana' in plain(card):city='Madrid'
-            elif 'de Móstoles' not in plain(card):city=None
-        if src['adapter']=='fib':card=card.parent
-        sites=list(websites(card.select(links) if links else [card]))
-        ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites)
-        proof(c,'organization',ident,(doc[0],str(card),selector),'channels',sites,str(card))
-        count+=1
+        c.execute('SAVEPOINT faculty_card')
+        try:
+            title=card.select_one(heading) if heading else card
+            if not title:continue
+            name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
+            name=name.rstrip('→ ').strip()
+            if not re.fullmatch(pattern,name,re.I):
+                if not TECH_GROUP.search(name) or OUTSIDE.search(name):continue
+            city=src['city']
+            if src['adapter']=='urjc':
+                from bs4 import BeautifulSoup
+                nodes=[]
+                for sibling in card.next_siblings:
+                    if sibling.name=='h2':break
+                    nodes.append(str(sibling))
+                card=BeautifulSoup(str(card)+''.join(nodes),'html.parser')
+                if 'de Quintana' in plain(card):city='Madrid'
+                elif 'de Móstoles' not in plain(card):city=None
+            if src['adapter']=='fib':card=card.parent
+            sites=list(websites(card.select(links) if links else [card],doc[0]))
+            ident=organization(c,doc,name,'Asociación estudiantil',name,src['university'],city,sites)
+            supplement(c,'organization',ident,(doc[0],str(card),selector),'channels',sites,str(card))
+            count+=1
+        except (ValueError,TypeError,KeyError,AttributeError) as error:
+            c.execute('ROLLBACK TO faculty_card')
+            from student import hold
+            hold(c,'organization',doc[0],'invalid_profile',dict(card=plain(card)[:180],error=type(error).__name__))
+        finally:
+            c.execute('RELEASE faculty_card')
     if not count:raise ValueError('Directorio de escuela sin asociaciones reconocidas')
 
 def profile(c,src,doc):
-    from student import plain,proof,channel
+    from student import plain,supplement,channel
     url,_,page=doc
     if url!=src['url']:raise ValueError('Cambio de perfil')
     for a in page.select('a[href]'):
         if 'Web oficial' not in plain(a):continue
-        for site in websites([a]):
+        for site in websites([a],doc[0]):
             ident=src['team']
-            proof(c,'organization',ident,(url,str(a),'a[href] Web oficial'),'website',site,str(a))
+            supplement(c,'organization',ident,(url,str(a),'a[href] Web oficial'),'website',site,str(a))
             channel(c,ident,site,url)
             c.execute('UPDATE organizations SET website=? WHERE id=?',(site,ident))
             return
@@ -79,6 +110,7 @@ def gdg_links(c,sources):
               if urlsplit(s['url']).hostname=='gdg.community.dev' and '/gdg-on-campus-' in s['url']}
     if not chapters:return
     day=descubrir.today()
+    successes=0
     for delta in (1,2,0):
         y,m=divmod(day.month-1+delta,12)
         url=f'https://gdg.community.dev/sitemap-events-{day.year+y}-{m+1:02}.xml'
@@ -90,8 +122,22 @@ def gdg_links(c,sources):
             monitored(c,index,exc)
             continue
         monitored(c,index,None)
+        successes+=1
         for link,slug in re.findall(r'<loc>(https://gdg\.community\.dev/events/details/google-([\w-]+?)-presents-[\w-]+/?)</loc>',xml):
             if slug in chapters:yield chapters[slug],link
+
+    from rastreo import channel_failure
+    from student import now
+    for ch in chapters.values():
+        if successes==3:
+            c.execute("""UPDATE organization_channels SET last_ok=?,failures=0,
+                      next_check_at=datetime('now','+12 hours') WHERE id=?""",(now(),ch['id']))
+        elif successes:
+            # Las fichas encontradas siguen siendo válidas. Reintentar antes sin declarar éxito.
+            c.execute("""UPDATE organization_channels SET failures=failures+1,
+                      next_check_at=datetime('now','+3 hours') WHERE id=?""",(ch['id'],))
+        else:channel_failure(c,ch)
+
 
 def mlh(c,doc):
     from student import hold,key,save_event
@@ -111,18 +157,27 @@ def mlh(c,doc):
             if not point:raise ValueError()
             zone=ZoneInfo('Atlantic/Canary' if point[1]<30 else 'Europe/Madrid')
             a,b=[datetime.fromisoformat(row[k].replace('Z','+00:00')).astimezone(zone).date() for k in ('startsAt','endsAt')]
-            if b<descubrir.today() or not 0<=(b-a).days<=14:continue
+            if b<descubrir.local_day(city) or not 0<=(b-a).days<=14:continue
             if row.get('status') not in ('active','pending','upcoming','live'):raise ValueError()
             if not row.get('id'):raise ValueError()
             ident=key('mlh',row['id'])
         except (KeyError,ValueError,TypeError,AttributeError):
             hold(c,'event',url,'mlh_incomplete',row)
             continue
-        if c.execute("SELECT 1 FROM events WHERE status='active' AND id<>? AND (source_url=? OR (name=? AND start=?))",(ident,target,row['name'],str(a))).fetchone():continue
+        from convocatorias import identity
+        if any(identity(link)==identity(target) or (stamp==str(a) and estilos.norm(name)==estilos.norm(row['name']))
+               for link,name,stamp in c.execute("SELECT source_url,name,start FROM events WHERE status='active' AND id<>?",(ident,))):continue
+        from symposium import audience_match
+        description=row.get('description')
+        match=audience_match(description) if isinstance(description,str) else None
+        if not match:
+            hold(c,'event',target,'mlh_eligibility',dict(name=row['name'],source=url))
+            continue
         item=dict(url=target,city=city,name=row['name'],type='Hackathons',start=str(a),end=str(b),listingUrl=url)
         raw=str(node.string)
+        from student import json_quote
         save_event(c,ident,item,None,(url,raw,'props.upcomingEvents '+str(row['id'])),
-                   {'eligibility':('audience',raw),'session':(item,raw)})
+                   {'session':(item,raw)},eligibility_doc=(url,raw,json_quote(raw,match[0])))
 
 def school_calendar(c,src,doc):
     """El calendario de la escuela no acredita por sí solo a un organizador."""
@@ -133,50 +188,75 @@ def school_calendar(c,src,doc):
     import panorama
     url,raw,_=doc
     groups={}
-    for r in c.execute("""SELECT o.id,ch.url FROM organizations o JOIN organization_channels ch
+    for r in c.execute("""SELECT o.id,ch.url,o.name FROM organizations o JOIN organization_channels ch
         ON o.id=ch.organization_id JOIN universities u ON o.university_id=u.id WHERE u.name=?
-        AND o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(src['university'],)):
+        AND (o.status='active' OR o.status_reason='no_activity') AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(src['university'],)):
         domain=estilos.host(r[1]).removeprefix('www.')
-        if domain in PLATFORMS or domain in {'gdg.community.dev','sites.google.com','github.com'}:continue
-        groups.setdefault(domain,set()).add(r[0])
-    for e in Calendar.from_ical(raw).walk('VEVENT'):
-        if e.get('STATUS')=='CANCELLED' and e.get('UID'):
-            uid=conectores.calendar_uid(e)
-            known=c.execute('SELECT organization FROM session_keys WHERE feed=? AND uid=?',(url,uid)).fetchall()
-            if len(known)==1:
-                rastreo.cancel_uid(c,known[0][0],url,uid,e.to_ical().decode())
-                continue
+        if institutional(r[1]) or domain in PLATFORMS or domain in {'gdg.community.dev','sites.google.com','github.com'}:continue
+        if domain==estilos.host(url).removeprefix('www.'):continue
+        if any(domain==base or domain.endswith('.'+base) for base in src.get('shared_domains',())):continue
+        group=groups.setdefault(domain,{}).setdefault(r[0],(r[2],set()))
+        group[1].add(urlsplit(r[1]).path.rstrip('/'))
+    calendar=Calendar.from_ical(raw)
+    cancelled=str(calendar.get('METHOD')).upper()=='CANCEL'
+    for e in calendar.walk('VEVENT'):
+        if (cancelled or e.get('STATUS')=='CANCELLED') and e.get('UID'):
+            rastreo.cancel_uid(c,None,url,conectores.calendar_uid(e,cancelled=True),e.to_ical().decode())
+    if cancelled:return
+    for e in conectores.occurrences(calendar,src):
         if 'DTSTART' not in e or str(e.get('CLASS','PUBLIC'))!='PUBLIC':continue
         start=e.decoded('DTSTART')
-        end=e.decoded('DTEND') if 'DTEND' in e else start
-        if not isinstance(start,datetime) or not isinstance(end,datetime):continue
-        if end<start or end.date()<descubrir.today():continue
+        end=e.decoded('DTEND') if 'DTEND' in e else start+e.decoded('DURATION') if 'DURATION' in e else start
+        if isinstance(start,datetime)!=isinstance(end,datetime):continue
+        if isinstance(start,datetime):
+            zone=ZoneInfo(src.get('timezone','Europe/Madrid'))
+            if start.tzinfo:start=start.astimezone(zone)
+            if end.tzinfo:end=end.astimezone(zone)
+            if bool(start.tzinfo)!=bool(end.tzinfo):continue
+            first=start.date()
+            last=end.date() if 'DTEND' in e or 'DURATION' in e else None
+        else:
+            from datetime import timedelta
+            first,last=start,end-timedelta(days=1) if end>start else end
+        if end<start or (last or first)<descubrir.local_day(src['city']):continue
         title=str(e.get('SUMMARY') or '').strip()
         if not title:continue
         venue=str(e.get('LOCATION') or '').strip()
         if venue not in src.get('venues',[]) and not venue.endswith(', '+src['city']):continue
         body=BeautifulSoup(str(e.get('DESCRIPTION','')),'html.parser')
-        links=[str(e.get('URL') or '')]+[a['href'] for a in body.select('a[href]')]
+        primary=str(e.get('URL') or '')
+        links=[primary]+[a['href'] for a in body.select('a[href]')]
         links.extend(re.findall(r'https://[^\s<>"\x27]+',body.get_text()))
         matches={}
         for link in links:
             target=descubrir.public_url(link,url)
             if not target:continue
-            for org in groups.get(estilos.host(target).removeprefix('www.'),()):
-                matches.setdefault(org,target)
+            owners=groups.get(estilos.host(target).removeprefix('www.'),{})
+            if len(owners)!=1:continue
+            org,(name,paths)=next(iter(owners.items()))
+            path=urlsplit(target).path.rstrip('/')
+            if not any(path==base or path.startswith(base+'/') for base in paths):continue
+            # Un enlace secundario a la portada no demuestra quién organiza el acto.
+            title_match=estilos.norm(re.sub(r'\b20\d\d\b','',title))==estilos.norm(name)
+            attributed=re.search(r'\b(?:organiza|organitza|organized by)\s*:?\s*'+re.escape(name)+r'(?!\w)',
+                                 body.get_text(' ',strip=True),re.I)
+            if not (title_match or attributed or link==primary and urlsplit(target).path.strip('/')):continue
+            matches.setdefault(org,target)
         if len(matches)==1:
             org,target=next(iter(matches.items()))
             data=e.to_ical().decode()
             evidence=(url,data,'VEVENT '+str(e.get('UID')))
             if e.get('STATUS')=='CANCELLED':
-                change(c,org,target,dict(name=title,startDate=str(start.date())),'EventCancelled',evidence)
+                change(c,org,target,dict(name=title,startDate=str(first)),'EventCancelled',evidence)
                 continue
             if e.get('STATUS','CONFIRMED')!='CONFIRMED':continue
             record=dict(name=title,city=src['city'],type=panorama.category(title),url=target,listingUrl=url,
-                        place=dict(venue=venue,source=url),start=str(start.date()),end=str(end.date()),
-                        startAt=start.isoformat(),endAt=end.isoformat())
+                        place=dict(venue=venue,source=url),start=str(first),end=str(last) if last else None)
+            if isinstance(start,datetime):
+                record['startAt']=start.isoformat()
+                if end!=start:record['endAt']=end.isoformat()
             rastreo.session(c,org,record,evidence,{'eligibility':('organizer',data),'session':(record,data)},
-                             uid=conectores.calendar_uid(e))
+                             uid=conectores.calendar_uid(e),series=str(e.get('UID') or ''))
 
 def regional_index(c,src,doc):
     """Descubrir las fases clasificatorias desde el listado oficial de la OIE."""
@@ -255,6 +335,8 @@ def regional(c,src,doc):
     url,text,soup=doc
     domain=estilos.host(src['url']).removeprefix('www.')
     if estilos.host(url).removeprefix('www.')!=domain:return
+    import programas,rastreo
+    if programas.STOP.search(text):return rastreo.review_status(c,url,text,name=src['name'])
     sites=src.get('venues',[])
     sessions=list(regional_sessions(c,text,sites))
     for a in soup.select('a[href]'):
@@ -268,6 +350,7 @@ def regional(c,src,doc):
             hold(c,'event',target,'edition_unavailable',dict(error=type(exc).__name__))
             continue
         if estilos.host(sub[0]).removeprefix('www.')!=domain:continue
+        if programas.STOP.search(sub[1]):return rastreo.review_status(c,sub[0],sub[1],name=src['name'])
         found=list(regional_sessions(c,sub[1],sites))
         if found and src['name'] in sub[1]:
             url,text,soup=sub
@@ -291,8 +374,8 @@ def regional(c,src,doc):
         ident=key('regional',title,city,a.year)
         # La acreditación de alumnado procede de la OIE, la fecha y sede de la fase local.
         if signup:record['registration']=dict(url=signup[0],source=url)
-        save_event(c,ident,record,None,(url,text,None),fields,eligibility_doc=src['audience'],reschedule=True)
-        rastreo.signup(c,ident,url,record,signup)
+        if save_event(c,ident,record,None,(url,text,None),fields,eligibility_doc=src['audience'],reschedule=True):
+            rastreo.signup(c,ident,url,record,signup)
 
 def plain_session(c,src,doc):
     """Fichas sin Schema.org con etiquetas explícitas. Nunca usar la ciudad del club como sede."""

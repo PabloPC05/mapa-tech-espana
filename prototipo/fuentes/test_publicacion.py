@@ -64,7 +64,7 @@ class Robots(unittest.TestCase):
             request.assert_called_once()
 
     def test_ip_no_publica(self):
-        with patch.object(estilos.socket,'gethostbyname',return_value='127.0.0.1'), patch.object(estilos.subprocess,'check_output') as curl:
+        with patch.object(estilos.socket,'gethostbyname',return_value='127.0.0.1'), patch.object(estilos,'limited_output') as curl:
             with self.assertRaises(ValueError):
                 estilos.fetch('https://local.example/agenda')
             curl.assert_not_called()

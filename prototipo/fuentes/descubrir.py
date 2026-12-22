@@ -11,6 +11,11 @@ from zoneinfo import ZoneInfo
 from geografia import CITIES, CITY_KEYS, event_place, coords
 from publicacion import atomic
 
+def local_day(city):
+    point=coords(city,{}) if city else None
+    if point and point[1]<30:return dt.datetime.now(ZoneInfo('Atlantic/Canary')).date()
+    return today()
+
 def today():
     return dt.datetime.now(ZoneInfo('Europe/Madrid')).date()
 
@@ -311,7 +316,8 @@ def _bevy(html, source):
         address.update(streetAddress=event.get('venue_address'),postalCode=event.get('venue_zip_code'))
     city,location=event_place({'location':{'address':address}})
     if not city:return
-    start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
+    from convocatorias import local_stamp
+    start,end=(local_stamp(event.get(k),{'location':{'address':address}}) for k in ('start_date_iso','end_date_iso'))
     if not start or not end or end<start:return
     venue={}
     if not event.get('hide_location'):

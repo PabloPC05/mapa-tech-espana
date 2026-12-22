@@ -1,5 +1,6 @@
 """De los índices a la convocatoria original. El índice nunca acredita sede ni público."""
-from datetime import timedelta
+from datetime import datetime,timedelta
+from zoneinfo import ZoneInfo
 import json
 import re
 from urllib.parse import urlsplit,parse_qsl,urlencode
@@ -12,6 +13,17 @@ RANGE=r'\d{1,2}\s*[-–—]\s*\d{1,2} (?:de )?[a-záéíóú]+ (?:de )?20\d\d'
 STOP=re.compile(r'\b(?:cancelad[ao]|aplazad[ao]|anulad[ao]|pospuest[ao]|postponed|cancelled|canceled|en preparación|fecha por confirmar)\b',re.I)
 
 
+def local_stamp(value,record,zone=None):
+    if not value:return None
+    stamp=datetime.fromisoformat(value)
+    if stamp.tzinfo:
+        town=geografia.event_place(record)[0]
+        coords=geografia.coords(town,{}) if town else None
+        zone=zone or ('Atlantic/Canary' if coords and coords[1]<30 else 'Europe/Madrid')
+        stamp=stamp.astimezone(ZoneInfo(zone))
+    return stamp.date().isoformat()
+
+
 def domain(url):
     return estilos.host(url).removeprefix('www.')
 
@@ -20,7 +32,13 @@ def identity(url):
     """Joomla expone el mismo artículo de URJC en varios menús."""
     part=urlsplit(url)
     host=(part.hostname or '').removeprefix('www.')
+    host={'lu.ma':'luma.com','eventbrite.es':'eventbrite.com'}.get(host,host)
     path=part.path.rstrip('/')
+    if host.startswith('eventos.') or host.endswith('.symposium.events'):
+        path=re.sub(r'^/agenda/show_event/(\d+)/',r'/\1/detail/',path)
+    if host=='eventbrite.com' and path.startswith('/e/'):
+        ticket=re.search(r'(?:/|-)(\d+)$',path)
+        if ticket:path='/e/'+ticket[1]
     if host=='urjc.es' and re.fullmatch(r'\d+-[\w-]+',path.split('/')[-1]):
         path='/'+path.split('/')[-1]
     query=urlencode([(k,v) for k,v in parse_qsl(part.query,keep_blank_values=True)
@@ -37,7 +55,7 @@ def evidence_fields(row):
     # Cada selector apunta al dato original, antes de normalizar la ficha.
     paths={'start':'startDate','end':'endDate','name':'name','eligibility':'description',
            'city':'location.address.addressLocality','place':'location',
-           'registration':'offers' if row.get('offers') else 'url','organizer':'organizer',
+           'registration':'offers','organizer':'organizer','sponsors':'sponsor',
            'startAt':'startDate','endAt':'endDate'}
     for field,path in paths.items():
         value=row
@@ -50,7 +68,7 @@ def evidence_fields(row):
 def save(c,source,doc,title,locality,when,audience,*,category='Hackathons',city=None,
          place=None,slot=False,structured=None):
     """Una convocatoria repetida respalda la misma sesión, sin sustituir sus datos curados."""
-    from student import save_event,proof,key,hold,town
+    from student import save_event,proof,key,hold,town,supplement
     url,text,soup=doc
     start,end=evidencia.interval(when)
     if structured:
@@ -59,7 +77,11 @@ def save(c,source,doc,title,locality,when,audience,*,category='Hackathons',city=
     today=descubrir.today()
     city=city or geografia.canonical_city(locality)
     if not city or not town(c,city) or end<today or start>today+timedelta(days=550):return
-    if source.get('start') and (str(start)!=source['start'] or source.get('end') not in (None,str(end))):
+    if source.get('editions'):
+        candidates=[(a,b,proof) for a,b,proof in source['editions'] if a==str(start) and b in (None,str(end))]
+        if not candidates:return hold(c,'event',url,'directory_dates',dict(start=str(start),end=str(end)))
+        source=dict(source,trail=[entry[2] for entry in candidates])
+    elif source.get('start') and (str(start)!=source['start'] or source.get('end') not in (None,str(end))):
         return hold(c,'event',url,'directory_dates',dict(start=str(start),end=str(end)))
     fields=dict(name=(title,title),eligibility=('audience',audience),city=(city,locality),
                 start=(str(start),when),end=(str(end),when))
@@ -69,7 +91,7 @@ def save(c,source,doc,title,locality,when,audience,*,category='Hackathons',city=
         item.update(event)
         fields={}
         item.pop('listingUrl',None)
-        for key_name in ('start','end','name','city','eligibility','place','registration','organizer','startAt','endAt'):
+        for key_name in ('start','end','name','city','eligibility','place','registration','organizer','sponsors','startAt','endAt'):
             if key_name=='eligibility':fields[key_name]=('audience',audience)
             elif item.get(key_name):fields[key_name]=(item[key_name],text)
     else:
@@ -83,18 +105,20 @@ def save(c,source,doc,title,locality,when,audience,*,category='Hackathons',city=
         selectors={}
         for field,path,raw in evidence_fields(row):
             if field in fields:
-                fields[field]=(fields[field][0],raw)
+                fields[field]=(fields[field][0],text)
                 selectors[field]='Event.'+path
         if fields.keys()!=selectors.keys():raise ValueError('Campo estructurado sin selector')
         doc=(url,text,selectors)
     ident=key('convocatoria',identity(url),start.year,str(start) if slot else '')
-    existing=[r for r in c.execute("SELECT id,source_url,start,end,payload FROM events WHERE id<>?",(ident,))
+    existing=[r for r in c.execute("SELECT id,source_url,start,end,payload,status FROM events WHERE id<>? AND (status='active' OR start=?)",(ident,str(start)))
               if identity(r['source_url'])==identity(url) and json.loads(r['payload']).get('city')==city]
     if existing:
         match=[r for r in existing if (r['start'],r['end'])==(str(start),str(end))]
+        if len(match)==1 and match[0]['status']!='active':
+            return hold(c,'event',url,'inactive_collision',dict(id=match[0]['id'],start=str(start)))
         if len(match)==1:
             # No adjuntar al editorial valores calculados que difieren de su contenido.
-            for args in source['trail']:proof(c,'event',match[0]['id'],*args)
+            for args in source['trail']:supplement(c,'event',match[0]['id'],*args)
             return
         if not slot and any((r['start'] or '')[:4]==str(start.year) for r in existing):
             return hold(c,'event',url,'ambiguous_edition',dict(start=str(start),city=city))
@@ -111,35 +135,39 @@ def save(c,source,doc,title,locality,when,audience,*,category='Hackathons',city=
             return review(c,url,'missing_fields',dict(id=ident))
         if any(k not in item['registration'] for k in before.get('registration') or {}):
             return review(c,url,'missing_registration_fields',dict(id=ident))
+    if structured:
+        from student import json_quote
+        proof_args.append(((url,text,None),'eligibility','audience',json_quote(text,audience)))
     if save_event(c,ident,item,None,doc,fields,extra_proofs=proof_args):
         rastreo.signup(c,ident,url,item,anchor)
 
 
-def structured_event(c,src,url,row):
+def structured_event(c,src,url,row,raw):
     """Validar la ficha enlazada, no el JSON-LD del agregador."""
     if row.get('url') and identity(row['url'])!=identity(url):return
     status=str(row.get('eventStatus','')).split('/')[-1]
     if status in ('EventCancelled','EventPostponed'):
         from student import change
-        return change(c,None,url,row,status,(url,json.dumps(row,ensure_ascii=False),'Event.eventStatus'))
+        return change(c,None,url,row,status,(url,raw,'Event.eventStatus'))
     if (status!='EventScheduled' or
         str(row.get('eventAttendanceMode','')).split('/')[-1]!='OfflineEventAttendanceMode'):
         return review(c,url,'status_review')
     if not isinstance(row.get('location'),dict):return
     address=row['location'].get('address') or {}
-    if not isinstance(address,dict) or address.get('addressCountry') not in ('Spain','España','ES'):return
+    if not isinstance(address,dict) or geografia._country(address.get('addressCountry')) not in geografia._COUNTRIES:return
     description=row.get('description') or ''
     if not isinstance(description,str):return
     if re.search(r'\b(?:professionals?|profesionales|perfiles técnicos|anyone|everybody|everyone|cualquier persona|todos los públicos)\b',
                  description,re.I):return review(c,url,'mixed_audience')
-    audience=re.search(r'\bbrings together (?:university )?students who\b',description,re.I) or symposium.AUDIENCE.search(description)
+    audience=re.search(r'\bbrings together (?:university )?students who\b',description,re.I) or symposium.audience_match(description)
     if not audience:return
     item=panorama.session(row,url,dict(kind='luma' if domain(url) in ('luma.com','lu.ma') else 'radar',url=url))
     if not item or not item.get('end') or not row.get('endDate'):return
-    if not row.get('offers') and not row.get('url'):item.pop('registration',None)
+    item.update(start=local_stamp(row['startDate'],row),end=local_stamp(row['endDate'],row))
+    if item['end']<item['start']:return
+    if not row.get('offers'):item.pop('registration',None)
     if not re.search(r'hacka(?:th|t)[oó]n|game jam|\bCTF\b',item['name'],re.I):return
     item['type']='CTF' if panorama.CTF.search(item['name']) else 'Hackathons'
-    raw=json.dumps(row,ensure_ascii=False,sort_keys=True)
     town=address.get('addressLocality','')
     if not town or geografia.canonical_city(town)!=item['city']:return
     save(c,src,(url,raw,'application/ld+json Event'),item['name'],town,item['start'],
@@ -150,23 +178,27 @@ def detail(c,src,doc):
     from student import plain,hold
     url,text,soup=doc
     if domain(url)!=domain(src['url']):raise ValueError('Cambio de dominio de convocatoria')
-    if STOP.search(text):return hold(c,'event',url,'status_review',dict(index=src['parent']))
     kind=src['index']
+    if kind=='hack_directory':
+        events=list(panorama.with_source(str(soup)))
+        if len(events)==1 and str(events[0][0].get('eventStatus')).split('/')[-1] in ('EventCancelled','EventPostponed'):
+            return structured_event(c,src,url,*events[0])
+    if STOP.search(text):return rastreo.review_status(c,url,text)
     headings=[plain(h) for h in soup.select('h1,h2') if re.search(r'hack|tech challenge',plain(h),re.I)]
     title=headings[0] if len(headings)==1 else None
     if kind=='hack_directory':
-        events=list(panorama.structured(str(soup)))
-        if len(events)==1:return structured_event(c,src,url,events[0])
+        if len(events)==1:return structured_event(c,src,url,*events[0])
+        if len(events)>1:return review(c,url,'shared_event_page')
         if events or not title or not re.search(r'\bhackathon\b',text,re.I):return
         session=re.search('('+RANGE+r') (?:[A-Z]{2,6} · )?Campus de ([\wáéíóúñ-]+)\b',text,re.I)
         audience=re.search(r'Estudiantes que pasan (?:\w+ )?días? en el campus de (\w+)',text,re.I)
-        if not audience:audience=symposium.AUDIENCE.search(text)
+        if not audience:audience=symposium.audience_match(text)
         if session and audience and (not audience.groups() or session[2].casefold()==audience[1].casefold()):
             save(c,src,doc,title,session[2],session[1],audience[0])
     elif kind=='school_visits' and title:
         block=re.search(r'Fechas:\s*(.{1,350}?) Horario:',text)
         venue=re.search(r'((?:Vivero de Empresas|Centro de Innovación|Campus) de ([\w -]+))\.',text)
-        scope=re.search(r'diseñado para que los estudiantes, principalmente de bachillerato y ciclos formativos',text,re.I) or symposium.AUDIENCE.search(text)
+        scope=re.search(r'diseñado para que los estudiantes, principalmente de bachillerato y ciclos formativos',text,re.I) or symposium.audience_match(text)
         if not (block and venue and scope):return
         for match in re.finditer(r'('+programas.DATE+r')\s+LIBRE\b',block[1],re.I):
             save(c,src,doc,title,venue[2],match[1],scope[0],place=venue[1],slot=True)
@@ -191,7 +223,7 @@ def detail(c,src,doc):
 def finish(c,src,doc):
     url,text,soup=doc
     if domain(url)!=domain(src['url']):raise ValueError('Cambio del sitio oficial')
-    if STOP.search(text):return review(c,url,'status_review')
+    if STOP.search(text):return rastreo.review_status(c,url,text)
     if src['stamp']+' GRAN FINAL en '+src['city'] not in text:return
     scope=re.search(r'dirigido a alumnos de .{1,45}Bachillerato, FP',text,re.I)
     if not scope or src['title'] not in text:return
@@ -269,16 +301,20 @@ def index(c,src,doc):
                 try:
                     if row['eventStatus'].split('/')[-1]!='EventScheduled':continue
                     if row['eventAttendanceMode'].split('/')[-1]!='OfflineEventAttendanceMode':continue
-                    if row['location']['address']['addressCountry']!='ES':continue
+                    if geografia._country(row['location']['address'].get('addressCountry')) not in geografia._COUNTRIES:continue
                     target=descubrir.public_url(row['offers']['url'],url)
-                    start=descubrir.iso_day(row['startDate'])
+                    start=local_stamp(row['startDate'],row)
                     if not target or not start or not str(descubrir.today())<=start<=str(descubrir.today()+timedelta(days=365)):continue
                     if not re.search(r'hack|ctf',row['name'],re.I):continue
                     # Una pantalla de acceso no es una convocatoria pública.
                     if domain(target).startswith(('os.','auth.','login.','accounts.')):continue
                     if domain(target) in ('airtable.com','forms.gle','forms.cloud.microsoft','tally.so'):continue
-                    links[target]=queued(src,url,target,json.dumps(row,ensure_ascii=False),'ItemList.item.offers.url',
-                        dict(start=str(start),end=(row.get('endDate') or '')[:10] or None))
+                    end=local_stamp(row.get('endDate'),row)
+                    entry=queued(src,url,target,json.dumps(row,ensure_ascii=False),'ItemList.item.offers.url',
+                                 dict(start=start,editions=[]))
+                    retained=links.setdefault(target,entry)
+                    retained['editions'].append((start,end,entry['trail'][0]))
+                    retained['start']=min(start,retained['start'])
                 except (KeyError,AttributeError,TypeError,ValueError):continue
         if not found:
             raise ValueError('Directorio sin datos estructurados')

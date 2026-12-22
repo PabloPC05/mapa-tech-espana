@@ -3,10 +3,10 @@ from datetime import date
 import re
 from urllib.parse import urljoin,urlsplit,parse_qs
 
-import descubrir,estilos,evidencia,geografia
+import descubrir,estilos,evidencia,geografia,rastreo
 
 DATE=r'(\d{1,2}) (?:de )?([a-záéíóú]+) (?:de )?(20\d\d)'
-STOP=re.compile(r'\b(?:cancelad[ao]|aplazad[ao]|suspendid[ao]|anulad[ao]|pospuest[ao])\b',re.I)
+STOP=re.compile(r'\b(?:cancelad[ao]s?|aplazad[ao]s?|suspendid[ao]s?|anulad[ao]s?|pospuest[ao]s?|cancel·lad[ae]s?|ajornad[ae]s?|adiad[ao]s?|cancelled|canceled|postponed)\b',re.I)
 
 
 def day(stamp):
@@ -24,9 +24,9 @@ def require(pattern,text):
 
 def audience_event(c,doc,program,edition,title,city,locality,start,end,when,eligibility,
                    *,category='Competiciones',place=None,owner=None,registration=None,slot=None,site=None):
-    from student import save_event,key,proof,town
+    from student import save_event,key,proof,town,supplement
     url,body,_=doc
-    if not start or not end or end<start or end<descubrir.today() or not town(c,city):return
+    if not start or not end or end<start or end<descubrir.local_day(city) or not town(c,city):return
     if not (0<=(end-start).days<=30 and (start-descubrir.today()).days<=550):return
     ident=key('program',program,edition)
     item=dict(name=title,url=url,city=city,type=category,start=str(start),end=str(end))
@@ -36,7 +36,7 @@ def audience_event(c,doc,program,edition,title,city,locality,start,end,when,elig
         for k,v in place.items():fields['place.'+k]=(v,v)
     if site:
         source,extra,marker=site
-        item['place'].update(extra,source=source[0])
+        item.setdefault('place',{}).update(extra,source=source[0])
     if owner:
         item['organizer']=owner
         fields['organizer']=(owner,owner)
@@ -49,12 +49,12 @@ def audience_event(c,doc,program,edition,title,city,locality,start,end,when,elig
     if not save_event(c,ident,item,None,doc,fields,eligibility,reschedule=True):return
     if site:
         for k in ('address','postalCode'):
-            proof(c,'event',ident,source,'place.'+k,extra[k],extra[k])
-        proof(c,'event',ident,source,'city',city,city)
+            supplement(c,'event',ident,source,'place.'+k,extra[k],extra[k])
+        supplement(c,'event',ident,source,'city',city,city)
         if marker:
-            proof(c,'event',ident,(source[0],marker,'iframe[src] marker'),'place.point',extra['point'],marker)
+            supplement(c,'event',ident,(source[0],marker,'iframe[src] marker'),'place.point',extra['point'],marker)
     if item.get('registration'):
-        proof(c,'event',ident,(url,str(anchor),'a[href]'),'registration',item['registration'],str(anchor))
+        supplement(c,'event',ident,(url,str(anchor),'a[href]'),'registration',item['registration'],str(anchor))
 
 
 def first(c,src,doc):
@@ -145,7 +145,11 @@ def first_calendar(c,doc,audience):
         city,locality=loc
         dates={plain(row.select('td')[-1]) for row in block.select('tr') if len(row.select('td'))==2 and 'FIRST LEGO League' in plain(row)}
         days={day(re.sub(r' \((?:Mañana|Tarde)\)$','',d,re.I)) for d in dates}
-        if len(days)!=1 or None in days or STOP.search(raw):
+        if STOP.search(raw):
+            from student import key
+            rastreo.review_status(c,url,raw,ident=key('program','first',(season,label)))
+            continue
+        if len(days)!=1 or None in days:
             hold(c,'event',url,'program_date',dict(title=title,dates=sorted(dates)))
             continue
         stamp=days.pop()
@@ -168,12 +172,13 @@ def first_calendar(c,doc,audience):
 
 def cansat(c,src,doc):
     url,text,_=doc
+    if STOP.search(text):return rastreo.review_status(c,url,text)
     audience=require(r'desafía a estudiantes.{0,90}satélite',text)[0]
     match=require(r'(Final Nacional CanSat (20\d{2})) tendrá lugar en (.+?) los días (\d{1,2}) y '+DATE,text)
     city=geografia.canonical_city(match[3])
     start=day(f'{match[4]} {match[6]} {match[7]}')
     end=day(f'{match[5]} {match[6]} {match[7]}')
-    if city and match[2]==match[7] and not STOP.search(text):
+    if city and match[2]==match[7]:
         audience_event(c,doc,'cansat',match[2],match[1],city,match[3],start,end,match[0],(url,text,audience))
 
 
@@ -199,7 +204,11 @@ def uc3m(c,src,doc):
         block=h.find_parent(lambda n:n.name=='div' and re.search('Fechas?:',plain(n)))
         if not block:continue
         body=plain(block)
-        if re.findall(r'Fechas?: (.+?)(?:\.|$)',body)!=[common[3]] or STOP.search(body):continue
+        if STOP.search(body):
+            from student import key
+            rastreo.review_status(c,url,body,ident=key('program','stem4girls',(common[6],title)))
+            continue
+        if re.findall(r'Fechas?: (.+?)(?:\.|$)',body)!=[common[3]]:continue
         anchor=next((a for a in block.select('a[href]') if plain(a)=='Inscripción'),None)
         registration=(anchor,'soldout' if 'AFORO COMPLETO' in heading else None) if anchor else None
         audience_event(c,(url,text,soup),'stem4girls',(common[6],title),title,city,common[2],stamp,stamp,
@@ -209,11 +218,14 @@ def uc3m(c,src,doc):
 
 def regional_sites(c,src,doc):
     """Solo una página de localización oficial puede resolver una sede sin municipio."""
-    from student import document,plain,key,save_event,proof,town
+    from student import document,plain,key,save_event,proof,town,supplement
     url,text,soup=doc
     domain=estilos.host(url).removeprefix('www.')
     if domain not in {'olimpiadainformatica.uib.es','oig.gal'}:return False
-    if src['name'] not in text or STOP.search(text):return False
+    if STOP.search(text):
+        rastreo.review_status(c,url,text,name=src['name'])
+        return True
+    if src['name'] not in text:return False
     places=[]
     if domain=='olimpiadainformatica.uib.es':
         dates=require(r'se celebrará el día ('+DATE+r')',text)
@@ -249,10 +261,10 @@ def regional_sites(c,src,doc):
         if target:row['registration']=dict(source=url,url=target)
         fields=dict(name=(title,title),start=(str(stamp),dates[0]),end=(str(stamp),dates[0]))
         if not save_event(c,ident,row,None,doc,fields,eligibility_doc=src['audience'],reschedule=True):continue
-        proof(c,'event',ident,address_doc,'city',city,locality)
+        supplement(c,'event',ident,address_doc,'city',city,locality)
         for k,v in place.items():
-            proof(c,'event',ident,address_doc if v in address_doc[1] else doc,'place.'+k,v,v)
-        if target:proof(c,'event',ident,(url,str(signup),'a[href]'),'registration',target,str(signup))
+            supplement(c,'event',ident,address_doc if v in address_doc[1] else doc,'place.'+k,v,v)
+        if target:supplement(c,'event',ident,(url,str(signup),'a[href]'),'registration',target,str(signup))
     return True
 
 
@@ -268,18 +280,19 @@ def aula_emprende(c,src,doc):
         match=re.search(r'/curso-(20\d\d)-(20\d\d)/premios-ideas-aula-emprende-.*presentaciones-y-entrega-de-premios\.html$',url)
         if match and year-2<=int(match[2])<=year and int(match[2])==int(match[1])+1:paths.add(url)
     if not paths:raise ValueError('Faltan resultados recientes de Aula Emprende')
-    for target in sorted(paths,reverse=True)[:3]:
-        page=document(target)
+    from student import each
+    def edition(c,source,page):
+        target=source['url']
         if page[0]!=target:raise ValueError('Cambio de edición de Aula Emprende')
         prefix=target.rsplit('/',1)[0]+'/'
         links={urljoin(target,a['href']) for a in page[2].select('a[href]')}
         rules=[link for link in links if link.startswith(prefix+'programa-ideas-aula-emprende-') and link.endswith('-estudiantes.html')]
         if len(rules)!=1:
-            hold(c,'startup',target,'missing_rules',dict(program='Ideas Aula Emprende'))
-            continue
+            return hold(c,'startup',target,'missing_rules',dict(program='Ideas Aula Emprende'))
         terms=document(rules[0])
         if terms[0]!=rules[0]:raise ValueError('Cambio de bases de Aula Emprende')
         award_projects(c,page,terms)
+    each(c,[dict(url=target,adapter='aula_edition') for target in sorted(paths,reverse=True)[:3]],edition,nested=True)
 
 
 def award_projects(c,page,terms):
@@ -290,19 +303,32 @@ def award_projects(c,page,terms):
     stamp=day(published)
     if not stamp or stamp>descubrir.today() or stamp.year!=int(url.split('/curso-')[1][5:9]):
         raise ValueError('Fecha de premios dudosa')
-    if c.execute("SELECT date(?)<date(?,'-24 months')",(str(stamp),str(descubrir.today()))).fetchone()[0]:return
+    historical=c.execute("SELECT date(?)<date(?,'-24 months')",(str(stamp),str(descubrir.today()))).fetchone()[0]
+    recent={r[0] for r in c.execute("SELECT id FROM startups WHERE status='active' AND date(last_confirmed_at)>=date(?,'-24 months')",(str(descubrir.today()),))}
+    if historical and not recent:return
     program=require(r'Ideas Aula Emprende 20\d\d-20\d\d',text)[0]
     if program.split()[-1]!=url.split('/curso-')[1].split('/')[0]:raise ValueError('Curso distinto')
     quote=require(r'PROYECTOS GANADORES (.{1,420}?) NOTA DE PRENSA',text)[0]
     prizes=re.findall(r'\b(\d)º Premio (.+?)(?= \dº Premio| NOTA DE PRENSA)',quote)
     if not prizes or len(prizes)!=quote.count('º Premio'):raise ValueError('Listado incompleto de proyectos')
     for _,name in prizes:
-        if len(name)>85 or not name.isupper():raise ValueError('Revisar el nombre del proyecto')
-        ident=key('startup',estilos.norm(name),url)
+        if len(name)>85 or not name.isupper():
+            hold(c,'startup',url,'name_review',dict(name=name[:85]))
+            continue
+        identity=university(c,'Universidad de Alicante')
+        same=[r for r in c.execute('SELECT * FROM startups WHERE university_id=?',(identity,))
+              if estilos.norm(r['name'])==estilos.norm(name)]
+        if len(same)>1 or same and same[0]['program_or_hackathon']!=program:
+            hold(c,'startup',url,'program_change',dict(name=name,program=program))
+            continue
+        if historical and not (same and same[0]['id'] in recent):continue
+        ident=same[0]['id'] if same else key('startup',estilos.norm(name),identity)
         c.execute("""INSERT OR IGNORE INTO startups
             (id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,reconfirm_due_at)
             VALUES(?,?,?,?,'student','proyecto',?,datetime('now','+6 months'))""",
             (ident,name,university(c,'Universidad de Alicante'),program,url))
+        from student import reviewed
+        if reviewed(c,'startup',ident):continue
         row=c.execute('SELECT name,status FROM startups WHERE id=?',(ident,)).fetchone()
         if row['status'] in ('archived','quarantine'):continue
         if row['name']!=name:
@@ -318,7 +344,7 @@ SOURCES={'first':first,'cansat':cansat,'stem4girls':uc3m,'aula_emprende':aula_em
 
 def cyberlehia(c,src,doc):
     """La fase en línea y el plazo de alta no son la fecha de la final presencial."""
-    from student import save_event,key,proof,plain
+    from student import save_event,key,proof,plain,supplement
     url,text,soup=doc
     if url!=src['url']:raise ValueError('Cambio de bases de la competición')
     year=require(r'CyberLehia (20\d\d) Fases de la competición',text)
@@ -328,7 +354,7 @@ def cyberlehia(c,src,doc):
     stamp=day(final[1]+' de '+year[1])
     if STOP.search(text):
         from student import hold
-        return hold(c,'event',url,'status_review',dict(year=year[1]))
+        return rastreo.review_status(c,url,text)
     if not city or not stamp or stamp<descubrir.today():return
     ident=key('cyberlehia','final',year[1])
     item=dict(name='CyberLehia '+year[1]+' · Final',url=url,type='Competiciones',city=city,start=str(stamp),end=str(stamp))
@@ -345,7 +371,7 @@ def cyberlehia(c,src,doc):
             for field in ('opens','closes'):fields['registration.'+field]=(item['registration'][field],window[0])
     def publish(code,record,evidence):
         if save_event(c,code,record,None,doc,evidence,reschedule=True) and record.get('registration'):
-            proof(c,'event',code,(url,str(anchor),'a[href]'),'registration.url',target,str(anchor))
+            supplement(c,'event',code,(url,str(anchor),'a[href]'),'registration.url',target,str(anchor))
     publish(ident,item,fields)
     phase=re.search(r'Primera fase \(Online CTF\): Del (\d{1,2}) al (\d{1,2}) de ([a-z]+)\.',text,re.I)
     if not phase:return
@@ -369,21 +395,21 @@ def ciberseg(c,src,doc):
     from bs4 import BeautifulSoup
     url,text,soup=doc
     if url!=src['url']:raise ValueError('Cambio de sede electrónica')
-    audience=re.search(r'Delegaciones de Estudiantes de la Escuela Politécnica Superior',text)
+    audience=re.search(r'(?i)(?:organiza(?:n|das? por)?|coorganiza(?:n|das? por)?)\s*:?\s*(?:las )?Delegaciones de Estudiantes de la Escuela Politécnica Superior',text)
     venue=require(r'Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá',text)[0]
     title=next(plain(h) for h in soup.select('h3') if 'JORNADAS DE SEGURIDAD Y CIBERDEFENSA' in plain(h))
     when=require(r'\b(\d{1,2}) y ('+DATE+')',text)
     first,last=day(when[1]+when[2][len(when[3]):]),day(when[2])
     if STOP.search(text):
         from student import hold
-        return hold(c,'event',url,'status_review',dict(name=title))
+        return rastreo.review_status(c,url,text,name=title)
     if not first or not last or last<descubrir.today() or not 0<=(last-first).days<=5:return
     address,site=estilos.fetch(src['location'],max_delay=60)
     if site!=src['location']:raise ValueError('Cambio de escuela')
     location=plain(BeautifulSoup(address,'html.parser'))
     require(r'Escuela Politécnica Superior',location)
     city=require(r'\b28805 (Alcalá de Henares) \(Madrid\)',location)[1]
-    def save(page,label,category,room,a,b,dates,eligibility,hour=None):
+    def save(page,label,category,room,a,b,dates,eligibility,hour=None,org=None):
         target,body,_=page
         ident=key('ciberseg',a.year,estilos.norm(label))
         item=dict(name=label,url=target,type=category,city=city,start=str(a),end=str(b),place=dict(venue=room,source=target))
@@ -392,14 +418,21 @@ def ciberseg(c,src,doc):
         if hour:
             item['startAt']=str(a)+'T'+hour.zfill(5)+':00'
             fields['startAt']=(item['startAt'],hour)
-        save_event(c,ident,item,None,page,fields,reschedule=True,
+        if org:fields['eligibility']=('organizer',eligibility)
+        save_event(c,ident,item,org,page,fields,reschedule=True,
                    extra_proofs=[((site,location,None),'city',city,city)])
     if audience:
-        save(doc,title,'Conferencias',venue,first,last,when[0],audience[0])
+        from student import organization,supplement
+        name=audience[0][audience[0].lower().index('delegaciones de estudiantes'):]
+        group=organization(c,doc,name,'Delegaciones estudiantiles',audience[0],'Universidad de Alcalá',city)
+        supplement(c,'organization',group,(site,location,None),'city',city,city)
+        supplement(c,'organization',group,doc,'university','Universidad de Alcalá','Universidad de Alcalá')
+        save(doc,title,'Conferencias',venue,first,last,when[0],audience[0],org=group)
     else:
         # La prioridad del alumnado en los talleres no acredita las charlas del congreso.
         from student import hold
         ident=key('ciberseg',first.year,estilos.norm(title))
+        c.execute("DELETE FROM activity WHERE event_id=?",(ident,))
         c.execute("""UPDATE events SET status='quarantine',status_reason='missing_eligibility'
                      WHERE id=? AND status='active' AND source_url=?""",(ident,url))
         hold(c,'event',url,'missing_eligibility',dict(name=title))
@@ -409,8 +442,23 @@ def ciberseg(c,src,doc):
     if target!=urljoin(url,'/talleres'):return
     def workshops(c,sub,page):
         final,body,section=page
-        if final!=target or STOP.search(body):return
-        signal=require(r'prioridad para estudiantes de la UAH',body)[0]
+        if final!=target:return
+        if STOP.search(body):return rastreo.review_status(c,final,body)
+        # El público se acredita en la introducción de los talleres. Un descuento o
+        # preferencia de aforo no identifica a sus destinatarios.
+        from symposium import audience_match
+        from datetime import timedelta
+        from student import hold
+        first_group=section.find('h3')
+        intro=body.split(plain(first_group),1)[0] if first_group else ''
+        policy=audience_match(intro)
+        if not policy:
+            for row in c.execute("SELECT id FROM events WHERE status='active' AND source_url=? AND start BETWEEN ? AND ?",
+                                 (final,str(first-timedelta(days=21)),str(last))).fetchall():
+                c.execute("UPDATE events SET status='quarantine',status_reason='missing_eligibility' WHERE id=?",(row[0],))
+                hold(c,'event',final,'missing_eligibility',dict(id=row[0]))
+            return hold(c,'event',final,'missing_eligibility',dict(name='Talleres'))
+        signal=policy[0]
         for heading in section.select('h4'):
             date_heading=heading.find_previous('h3')
             span=heading.find_previous_sibling()

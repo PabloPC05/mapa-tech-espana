@@ -74,7 +74,7 @@ def _state(item):
         return 'cancelled'
     if state == 'postponed':
         return state
-    if state != 'confirmed' or not _moment(item, 'start') or item.get('conflict'):
+    if state not in ('active','confirmed','rescheduled') or not _moment(item, 'start') or item.get('conflict'):
         return 'pending'
     return 'rescheduled' if _previous(item) else 'confirmed'
 

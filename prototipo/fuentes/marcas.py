@@ -109,6 +109,7 @@ def choose(event,html,url):
     return {}
 
 def locate(event,html):
+    if not event.get('city'):return {}
     for text in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>',html,re.S|re.I):
         try:items=list(events(json.loads(text)))
         except Exception:continue
