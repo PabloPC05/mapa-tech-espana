@@ -229,6 +229,16 @@ def signals(c,sources,queue):
         hold(c,'source','https://api.x.com/','x_unavailable',dict(error=type(error).__name__))
 
 
+def is_presentation(event):
+    """El título del capítulo a menudo omite el formato anunciado en el detalle."""
+    from bs4 import BeautifulSoup
+    from student import plain
+    body=plain(BeautifulSoup(event.get('description') or '', 'html.parser'))
+    if re.search(r'\b(?:workshop|taller|hackathon|competition|concurso|curso)\b',body+' '+str(event.get('title')),re.I):
+        return False
+    return bool(re.search(r'\b(?:(?:esta |la )?(?:charla|ponencia|conferencia)|(?:a |this )?(?:talk|session) by)\b',body,re.I))
+
+
 def navigation(href,label):
     text=re.sub('[-_/]+',' ',urlsplit(href).path+' '+label)
     return bool(TALK.search(text) or AGENDA.search(text) or AI.search(text))

@@ -507,6 +507,22 @@
   ],
   "watch": [
     {
+      "adapter": "madrid_ciencia",
+      "url": "https://www.madrimasd.org/semanacienciaeinnovacion/actividades"
+    },
+    {
+      "adapter": "setmana",
+      "url": "https://setmanaciencia.fcri.cat/"
+    },
+    {
+      "adapter": "cyl_ciencia",
+      "url": "https://semanadelacienciacyl.es/"
+    },
+    {
+      "adapter": "cafe",
+      "url": "https://cafeconciencia.fundaciondescubre.es/sitemap_index.xml"
+    },
+    {
       "adapter": "congreso_estudiantes",
       "url": "https://www.unav.edu/web/FORUN"
     },

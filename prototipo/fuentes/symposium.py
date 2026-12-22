@@ -9,7 +9,7 @@ TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurit
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
 AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:para (?:el |la )?alumnado de|diseñad[ao] para que los (?:jóvenes )?estudiantes de|adreça(?:t|da) (?:a |als )?estudiants|dirixi[dt][ao] (?:a |ao )?alumnado|dirigido a:\s*estudiantes|dirigida a:\s*estudiantes)\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
 STUDENT_TEAMS=re.compile(r'\bequipos (?:formados |compuestos )?(?:de|por) estudiantes (?:deberán|participarán|resolverán|competirán|presentarán)\b',re.I)
-AUDIENCE_REVISION=3
+AUDIENCE_REVISION=4
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -27,7 +27,9 @@ def delegation(c,url,text):
 
 
 def audience_match(value):
-    match=AUDIENCE.search(value) or STUDENT_TEAMS.search(value)
+    match=AUDIENCE.search(value) or STUDENT_TEAMS.search(value) or re.search(
+        r"\b(?:designed (?:particularly )?for (?:master.s |undergraduate )?students|"
+        r"(?:seminario|charla|ponencia) (?:pretende |busca )?acercar al alumnado de)\b", value, re.I)
     if not match:return
     left=' '.join(re.split(r'[.;!?]',value[:match.start()])[-1].split())
     if re.search(r'\b(?:premios?|entradas?|becas?|descuentos?|bonos?|tarifas?|ofertas?|precios?|discounts?|tickets?|prioridad|preferencia)\b.{0,48}$',left,re.I):return
@@ -197,6 +199,9 @@ def detail(c,src,doc):
         hold(c,'event',url,'possible_duplicate',item)
         return
     if re.search(r'(?:sesión|charla|ponencia) diseñada para que los (?:jóvenes )?estudiantes',description,re.I) and item['start']==item['end']:
+        item['type']='Charlas'
+    if charlas.AI.search(title) and item['start']==item['end'] and re.search(
+            r'\b(?:seminar(?:io)?|charla|conferencia|ponencia)\b',title+' '+description[:200],re.I):
         item['type']='Charlas'
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
     if re.search(r'\bdatath[oó]n\b',title,re.I):item['type']='Hackathons'

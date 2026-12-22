@@ -1,5 +1,48 @@
 # Medición de la agenda
 
+## Charlas de IA en España del 1 de octubre al 30 de noviembre de 2026
+
+El 22 de diciembre se identificaron **23 títulos distintos programados**, 2 en octubre y 21 en noviembre. La fecha es la de la actividad. El archivo a posteriori no permite reconstruir el día en que se hizo público el anuncio. No está acreditada individualmente la celebración de las 23 sesiones.
+
+| Procedencia | Títulos | Cómo se descubrieron |
+|---|---:|---|
+| [Madrid](https://www.madrimasd.org/semanacienciaeinnovacion/actividades) | 8 | Formulario, páginas de conferencias y mesa redonda, fichas |
+| [Café con Ciencia](https://cafeconciencia.fundaciondescubre.es/) | 7 | Índice, programa y mesa con fecha y sede propias. Cinco cruces con los [programas escolares andaluces](https://semanadelaciencia.fundaciondescubre.es/) |
+| Asociaciones UC3M | 3 | Directorio, web del colectivo, archivo y ficha con ponente |
+| [Setmana de la Ciència](https://setmanaciencia.fcri.cat/) | 2 | Programa, fichas en catalán y público destinatario |
+| Symposium | 2 | Índices de 16 universidades y seminarios en JSON-LD |
+| GDG on Campus | 1 | Directorio español, índices mensuales y ficha del capítulo |
+| [Castilla y León](https://semanadelacienciacyl.es/) | 0 | Formato, fecha e identificación del alumnado exigidos también en el archivo |
+
+Hay 16 títulos entre ponencias, seminarios y actividades catalogadas como conferencias o mesas redondas. Otros 7 son mesas de conversación de Café con Ciencia. Cuatro convocatorias proceden de colectivos acreditados y 19 identifican expresamente al alumnado. En siete de las 19 también figura público general. Se dejaron fuera nueve casos donde la etiqueta de público universitario no especificaba estudiantes, tres menciones contextuales de IA, dos cancelaciones o aplazamientos y una repetición. Una misma mesa anunciada en dos portales no multiplica el total. La concentración en la Semana de la Ciencia limita la extrapolación a otros meses.
+
+Tres fichas tienen galería, otra contiene un contador de asistentes y dos mesas aparecen en un programa con crónica de la jornada. Son indicios de distinto alcance. Un contador puede reflejar inscripciones y la crónica de una jornada no acredita por sí sola cada intervención.
+
+### Medición por iteración
+
+Se recreó el 1 de octubre en SQLite vacía con los relojes de descubrimiento y persistencia sincronizados. Se ejecutaron dos ciclos de la ruta habitual por versión, con las capturas públicas disponibles en diciembre. El control de `af89ed1` usó los índices generales UC3M, GDG y Symposium. La variante incorporó los programas agregados. Se excluyeron las altas editoriales, fuentes por ficha y listas de resultados. La comparación cruza título, fecha y URL únicamente después de ejecutar los dos motores.
+
+| Paso | Resultado |
+|---|---|
+| Control sobre los 23 títulos | 1 charla, 1 encuentro, 4 en revisión, 17 sin visita a su ficha |
+| Primera extracción de archivos | 26 candidatos distintos después de eliminar repeticiones |
+| Revisión de criterios | 23. Se excluyeron dos títulos con IA como contexto y un seminario que solo ofrecía acceso al alumnado |
+| Dos ciclos con conectores integrados | 13 títulos admisibles para la agenda simulada. Los otros 10 quedaron en revisión de localidad |
+| Calendario vigente | 0 altas históricas. Ninguna escritura en la base activa ni en el sitio publicado |
+
+**17 títulos provienen de fichas nuevas para el control**. Otros cuatro ya tenían rastro previo, uno cambió de tipo y uno ya era charla. Las cifras de descubrimiento retrospectivo, aptitud para el mapa y celebración acreditada se miden por separado. Estas cifras no miden novedades diarias ni cobertura de todas las charlas en España.
+
+### Reproducción local
+
+Desde la raíz, con las dependencias del proyecto. La captura privada de esta prueba está en `datos/retrospectiva-ia-oct-nov-2026/`. Se recorren índices generales configurados, nunca una lista de títulos, eventos manuales ni un informe anterior. Nuevas páginas, enlaces de asociaciones y fichas se derivan durante la ejecución. Para una captura nueva hay que elegir otra carpeta y quitar `--offline`. El contenido remoto puede cambiar.
+
+```sh
+python3 prototipo/fuentes/retrospectiva.py --desde 2026-10-01 --hasta 2026-11-30 \
+  --salida datos/retrospectiva-ia-oct-nov-2026 --offline
+```
+
+La repetición abre `captura.sqlite3` en modo lectura y comprueba los SHA-256. Se procesaron 820 documentos de descubrimiento y 38 de contraste. Se contrastaron 144 citas literales con el texto normalizado o los campos estructurados de las fuentes. Dos repeticiones produjeron archivos idénticos. `informe.html` permite desplegar las pruebas, `charlas.json` y `charlas.csv` contienen los resultados, `documentos.json` conserva la huella y la fecha de lectura. `descartes.json`, `errores.json` y `resumen.json` separan decisiones y fallos. Las capturas y sus derivados permanecen en la carpeta privada excluida de Git.
+
 ## Descubrimiento de charlas · contraste del 22 de diciembre de 2026
 
 **El catálogo con historial alcanzó 96 eventos, 592 organizaciones y 7 proyectos.** De los eventos, 94 tienen fecha. Solo hay tres sesiones clasificadas como charlas y dos títulos distintos. El único título de IA se repite en Getafe y Leganés. La otra charla es en Madrid.

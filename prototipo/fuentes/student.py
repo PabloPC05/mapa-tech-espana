@@ -502,7 +502,7 @@ def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
     try:
-        if src['adapter'] in ('rss','school_calendar','symposium','fp_sitemap','club_sitemap'):
+        if src['adapter'] in ('rss','cafe','school_calendar','symposium','fp_sitemap','club_sitemap'):
             raw,url=estilos.fetch(src['url'],binary=True)
             return url,raw,None
         return document(src['url'])
@@ -940,7 +940,8 @@ def structured(c,src,doc):
                      title=bevy.get('title'),channel=src.get('_channel'),selector='__NEXT_DATA__.props.pageProps.eventData'))
                 return
         if node and row and row['end']>=str(descubrir.local_day(row['city'])):
-            if charlas.TALK.search(row['name']) and row['type']=='Meetups':row['type']='Charlas'
+            if row['type']=='Meetups' and (charlas.TALK.search(row['name']) or charlas.is_presentation(bevy)):
+                row['type']='Charlas'
             raw=str(node.string)
             if not organizer_matches(c,src,row):
                 hold(c,'event',url,'chapter_mismatch',row)
@@ -1125,6 +1126,7 @@ def channels(c,config,scheduled=False,*,due=None):
         topic=re.sub(r'[-_/]+',' ',target+' '+(plain(anchor) if anchor else ''))
         if charlas.TALK.search(topic):priority-=2
         if charlas.AI.search(topic):priority-=2
+        if re.search(r'\bml engineer\b',topic,re.I):priority-=2
         if src.get('_upcoming'):priority=-10
         group=details.setdefault(org,{})
         if target not in group or priority<group[target][0]:group[target]=(priority,link)
@@ -1250,7 +1252,9 @@ def channels(c,config,scheduled=False,*,due=None):
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
-    import programas,convocatorias
+    import programas,convocatorias,divulgacion
+    if src['adapter'] in divulgacion.ROOTS or src['adapter']=='cafe':
+        return divulgacion.watch(c,src,doc)
     red_estudiantil.observe(c,src,doc)
     if src['adapter'] in convocatorias.SOURCES:return convocatorias.index(c,src,doc)
     import academicas
