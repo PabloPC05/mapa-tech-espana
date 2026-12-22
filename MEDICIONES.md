@@ -1,5 +1,37 @@
 # Medición de la agenda
 
+## Descubrimiento de charlas · contraste del 22 de diciembre de 2026
+
+**El catálogo con historial alcanzó 96 eventos, 592 organizaciones y 7 proyectos.** De los eventos, 94 tienen fecha. Solo hay tres sesiones clasificadas como charlas y dos títulos distintos. El único título de IA se repite en Getafe y Leganés. La otra charla es en Madrid.
+
+### Prueba con la misma muestra
+
+Se reprodujeron dos ciclos por versión en bases SQLite vacías, sin altas de eventos o proyectos de `student.json`. El transporte usó 5.404 registros de peticiones a 3.058 URL distintas, incluidas consultas servidas desde caché. Los registros abarcan de las 15:47 a las 17:05, hora peninsular. El resumen de cada pasada compara las sesiones con el historial acumulado. La referencia inicial fue `db59c6a`.
+
+| Tras dos ciclos | `862f68b` | `c05a3be` |
+|---|---:|---:|
+| Eventos | 89 | 90 |
+| Sesiones de charla | 3 | 3 |
+| Títulos de charla distintos | 2 | 2 |
+| Títulos de charla de IA nuevos | 0 | 0 |
+| Organizaciones | 591 | 589 |
+| Organizaciones con un canal rastreable | 187 | 188 |
+| Organizaciones con al menos una lectura correcta del canal | 133 | 135 |
+| Colectivos encontrados al seguir enlaces del campus | 1 | 2 |
+| Enlaces candidatos en subíndices | 0 | 28 |
+| Proyectos recuperados | 6 | 6 |
+| Solicitudes sin respuesta guardada en la muestra | 0 | 3 |
+
+La primera pasada con el código nuevo recuperó 85 sesiones sin cambios, tres con títulos distintos y una reclasificada. La segunda conservó las 89 y recuperó una convocatoria adicional, la datathon multicampus de la UCLM. Se muestra una sola vez con la sede de la dirección explícita y las tres localizaciones en la ficha. La nueva regla exige que el texto describa la participación de equipos de estudiantes. La convocatoria se encontró en un índice preconfigurado y no se contabiliza como charla de IA.
+
+El censo de la UPM permitió considerar 31 direcciones sin protocolo. Tres portadas confirmaron la identidad del club, 27 quedaron sin acreditar y una pendiente. Una segunda reproducción que incorporó las respuestas de las tres solicitudes ausentes de la muestra volvió a obtener 90 eventos. Los seis proyectos compartidos conservaron su identificador público. La reconstrucción sin altas manuales no recuperó Myko.
+
+### Alcance de las cifras diarias
+
+Las dos publicaciones locales con historial sumaron seis títulos desconocidos en el periodo observado. Tres llegaron del índice de la UCM, dos del de la UCLM y uno del de la UPM. Ninguna alta llegó de un canal de club recién descubierto. Hubo 77 redescubrimientos y una reclasificación en la copia de trabajo que aplicó la regla de créditos académicos. El registro diario deduplica las sesiones entre ciclos. Las capturas son de un mismo día y se solapan. No permiten estimar una media diaria ni fechar el primer anuncio de cada actividad.
+
+En la instantánea pública `c05a3be`, 30 de 592 organizaciones tienen actividad confirmada, 262 carecen de municipio y 273 no muestran canales. El catálogo conserva dos convocatorias sin fecha. Las comprobaciones de integridad incluyen 96 fichas HTML legibles, 50 páginas de ciudad y 18 fichas con datos estructurados Event. Estas comprobaciones no miden cuántos anuncios se han omitido.
+
 ## Descubrimiento diario · 22 de diciembre de 2026
 
 **La base con historial pasó de 90 a 93 eventos y de 579 a 593 organizaciones. Sigue teniendo 7 proyectos.** La rotación de un índice universitario preconfigurado encontró tres talleres de la UCM en Madrid para doctorandos, sobre microscopía, análisis químico y caracterización de materiales. Son altas verificables respecto a la base previa. Se leyeron el 22 de diciembre. Las fichas no incluyen una fecha estructurada de primera publicación. Ninguna de las tres es una charla de IA. La agenda conserva tres sesiones de charla y dos títulos, uno de IA.
