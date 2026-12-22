@@ -167,6 +167,7 @@ class Lifecycle(TestCase):
         self.assertFalse(self.c.execute("SELECT id FROM evidence WHERE field_path='end'").fetchall())
         hygiene.maintain(self.c,datetime(2098,1,5,tzinfo=timezone.utc))
         self.assertEqual(self.c.execute("SELECT status_reason FROM events").fetchone()[0],'unknown_duration')
+        self.assertEqual(self.c.execute("SELECT count(*) FROM activity").fetchone()[0],0)
         self.assertTrue(self.c.execute("SELECT id FROM review_queue WHERE reason='unknown_duration'").fetchone())
 
     def test_unlisted_session_still_checked(self):

@@ -63,6 +63,8 @@ def maintain(c,stamp,mail=None):
             THEN ? ELSE ? END""",(canary,today)).fetchall():
         hold(c,'event',url,'unknown_duration',dict(id=ident,start=start))
         c.execute("UPDATE events SET status='pending',status_reason='unknown_duration' WHERE id=?",(ident,))
+    c.execute("""DELETE FROM activity WHERE event_id IN
+        (SELECT id FROM events WHERE status_reason='unknown_duration' AND status='pending')""")
     c.execute("""UPDATE organizations SET activity_state='active',last_activity_at=(
         SELECT max(day) FROM activity WHERE organization_id=organizations.id AND day<=?)
         WHERE status='active' AND EXISTS(SELECT 1 FROM activity WHERE organization_id=organizations.id

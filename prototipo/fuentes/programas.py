@@ -355,7 +355,8 @@ def award_projects(c,page,terms):
             hold(c,'startup',url,'program_change',dict(name=name,program=program))
             continue
         if historical and not (same and same[0]['id'] in recent):continue
-        ident=same[0]['id'] if same else key('startup',estilos.norm(name),identity)
+        # Mantener las rutas públicas históricas también en una reconstrucción sin BD.
+        ident=same[0]['id'] if same else key('startup',estilos.norm(name),url)
         c.execute("""INSERT OR IGNORE INTO startups
             (id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,reconfirm_due_at)
             VALUES(?,?,?,?,'student','proyecto',?,datetime('now','+6 months'))""",

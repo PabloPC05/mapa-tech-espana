@@ -8,7 +8,8 @@ import descubrir,estilos,geografia,panorama,charlas
 TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
 AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:para (?:el |la )?alumnado de|diseñad[ao] para que los (?:jóvenes )?estudiantes de|adreça(?:t|da) (?:a |als )?estudiants|dirixi[dt][ao] (?:a |ao )?alumnado|dirigido a:\s*estudiantes|dirigida a:\s*estudiantes)\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
-AUDIENCE_REVISION=2
+STUDENT_TEAMS=re.compile(r'\bequipos (?:formados |compuestos )?(?:de|por) estudiantes (?:deberán|participarán|resolverán|competirán|presentarán)\b',re.I)
+AUDIENCE_REVISION=3
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -26,7 +27,7 @@ def delegation(c,url,text):
 
 
 def audience_match(value):
-    match=AUDIENCE.search(value)
+    match=AUDIENCE.search(value) or STUDENT_TEAMS.search(value)
     if not match:return
     left=' '.join(re.split(r'[.;!?]',value[:match.start()])[-1].split())
     if re.search(r'\b(?:premios?|entradas?|becas?|descuentos?|bonos?|tarifas?|ofertas?|precios?|discounts?|tickets?|prioridad|preferencia)\b.{0,48}$',left,re.I):return
@@ -107,6 +108,27 @@ def located(record):
         return dict(record,location=dict(location,address=dict(addr,addressLocality=city)))
 
 
+def simultaneous_sites(record):
+    """Una convocatoria y varias sedes explícitas. El mapa usa la sede de la dirección."""
+    location=record.get('location')
+    if not isinstance(location,dict):return
+    addr=location.get('address')
+    if not isinstance(addr,dict):return
+    text=str(addr.get('addressLocality') or '')
+    if not re.match(r'^simultáneamente en ',text,re.I):return
+    if geografia._country(addr.get('addressCountry')) not in geografia._COUNTRIES:return False
+    city,_=geografia.event_place({'location':str(location.get('name') or '')})
+    parts=re.split(r',\s*|\s+y\s+',text)
+    cities=set()
+    for part in parts:
+        names={geografia.canonical_city(part[m.end():]) for m in re.finditer(r'\b(?:de|en) ',part)}
+        names.discard(None)
+        if len(names)!=1:return False
+        cities.update(names)
+    if len(cities)<2 or city not in cities:return False
+    return city,text
+
+
 def detail(c,src,doc):
     from student import change,hold,key,save_event
     url,_,soup=doc
@@ -152,6 +174,10 @@ def detail(c,src,doc):
     record=located(row)
     if not audience or EXCLUDE.search(title):return reject('eligibility_changed')
     if re.search(r'\ben todos sus campus\b',description,re.I):return reject('multiple_locations')
+    sites=simultaneous_sites(row)
+    if sites is False:return reject('multiple_locations')
+    if sites:
+        record=dict(row,location=dict(address=dict(addressLocality=sites[0],addressCountry='ES')))
     if not record:return reject('location_review')
     # Una dirección administrativa del campus no es la sede de una sesión virtual.
     mode=re.search(r'\bmodalidad\s*:\s*(?:virtual|online|en l[ií]nea)\b',description,re.I)
@@ -173,6 +199,12 @@ def detail(c,src,doc):
     if re.search(r'(?:sesión|charla|ponencia) diseñada para que los (?:jóvenes )?estudiantes',description,re.I) and item['start']==item['end']:
         item['type']='Charlas'
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
+    if re.search(r'\bdatath[oó]n\b',title,re.I):item['type']='Hackathons'
+    if re.search(r'\b(?:asignatura|curso)\b',description,re.I) and re.search(r'\d\s*ECTS\b',description,re.I):
+        item['type']='Talleres'
+    if sites:
+        if mode or item.get('city')!=sites[0]:return reject('multiple_locations')
+        item['place']=dict(venue=sites[1],source=url)
     fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer','sponsors')}
     from student import json_quote
     if mode:

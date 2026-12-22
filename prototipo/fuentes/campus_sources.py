@@ -1,7 +1,7 @@
 """Directorios de escuelas y calendarios con identidad de canal verificable."""
 from datetime import datetime
 import json,re
-from urllib.parse import urljoin,urlsplit
+from urllib.parse import urljoin,urlsplit,unquote
 from zoneinfo import ZoneInfo
 import descubrir,estilos,geografia
 
@@ -30,6 +30,16 @@ def institutional(url,base=None):
     directory=bool(re.search(r'/(?:asociacion|associaci|clubs?(?:/|$)|directorio|facultad|escuela|grupo)',urlsplit(base or '').path,re.I))
     return (domain in SHARED_CAMPUS or bool(origin and origin.endswith('.'+domain))
             or directory and domain==origin and not domain.startswith('gdg.'))
+
+def within(home,target):
+    """Una ruta dentro de un portal no otorga al club el resto del portal."""
+    base=urlsplit(home)
+    link=urlsplit(target)
+    if (link.hostname or '').removeprefix('www.')!=(base.hostname or '').removeprefix('www.'):return False
+    path=unquote(link.path).rstrip('/')
+    if '\\' in path or '..' in path.split('/') or '%' in path:return False
+    start=unquote(base.path).rstrip('/')
+    return path==start or path.startswith(start+'/')
 
 def generic_channel(url,base=None):
     if not institutional(url,base):return False
@@ -72,7 +82,7 @@ def faculty(c,src,doc):
             # En listados dedicados, el marcado de una ficha acredita al colectivo.
             # En menús o párrafos libres el nombre por sí solo no basta.
             dedicated=src['adapter'] in {'etsiinf','etsit','urjc','fib','telecos','etsisi','fdi','ub'}
-            if not name or re.search(r'\balumni\b|antiguos alumnos|^normativa\b',name,re.I):continue
+            if not name or re.search(r'alumni\b|antiguos alumnos|^normativa\b',name,re.I):continue
             listed=dedicated and (src.get('url')==doc[0] or card.select_one('a[href]') or len(plain(card))>len(name))
             if not listed and not re.fullmatch(pattern,name,re.I):
                 if not re.search(r'\b(?:associaci[oó]|asociaci[oó]n|grup|club|equip[o]?|estudiants?|estudiantes|delegaci[oó]n?|colectivo)\b',name,re.I) and not (
@@ -203,14 +213,14 @@ def school_calendar(c,src,doc):
     """El calendario de la escuela no acredita por sí solo a un organizador."""
     from icalendar import Calendar
     from bs4 import BeautifulSoup
-    from student import change
+    from student import change,university
     import rastreo,conectores
     import panorama
     url,raw,_=doc
     groups={}
     for r in c.execute("""SELECT o.id,ch.url,o.name FROM organizations o JOIN organization_channels ch
-        ON o.id=ch.organization_id JOIN universities u ON o.university_id=u.id WHERE u.name=?
-        AND (o.status='active' OR o.status_reason='no_activity') AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(src['university'],)):
+        ON o.id=ch.organization_id WHERE o.university_id=?
+        AND (o.status='active' OR o.status_reason='no_activity') AND ch.enabled AND ch.verified_at IS NOT NULL AND ch.kind='website'""",(university(c,src['university']),)):
         domain=estilos.host(r[1]).removeprefix('www.')
         if institutional(r[1]) or domain in PLATFORMS or domain in {'gdg.community.dev','sites.google.com','github.com'}:continue
         if domain==estilos.host(url).removeprefix('www.'):continue

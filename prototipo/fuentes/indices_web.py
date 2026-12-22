@@ -1,5 +1,7 @@
 """Índices anunciados por sitios acreditados. Los slugs son pistas, nunca evidencia del acto."""
-import re,time
+import gzip,re,time
+from io import BytesIO
+from itertools import zip_longest
 from urllib.parse import urlsplit,unquote
 from defusedxml import ElementTree
 import descubrir,charlas,estilos,campus_sources as campus
@@ -49,25 +51,42 @@ def observe(c,src,doc):
         record(c,src['id'],link,'https://'+domain+'/robots.txt',0)
 
 
+def unpack(raw,limit=2_500_000):
+    if isinstance(raw,bytes) and raw.startswith(b'\x1f\x8b'):
+        with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
+            raw=stream.read(limit+1)
+    if len(raw)>limit:raise ValueError('Índice demasiado grande')
+    return raw
+
+
 def scan(c,sources,queue,limit=32):
     from student import each,now
     homes={s['id']:s for s in sources if s.get('kind')=='website'}
     selected=[]
     used=set()
-    for channel,link,depth in c.execute("""SELECT i.channel,i.url,i.depth FROM site_indexes i
+    rows=c.execute("""SELECT i.channel,i.url,i.depth FROM site_indexes i
             LEFT JOIN monitored m ON i.url=m.url
             WHERE datetime(i.seen)>datetime('now','-15 days') AND
             (coalesce(m.failures,0)=0 OR datetime(m.last_attempt)<datetime('now','-24 hours'))
-            ORDER BY i.checked IS NOT NULL,i.checked,i.reads,i.depth,i.url"""):
-        if channel not in homes or channel in used or not scoped(homes[channel]['url'],link):continue
-        used.add(channel)
-        selected.append(dict(url=link,adapter='club_sitemap',owner=channel,level=depth))
+            ORDER BY i.checked IS NOT NULL,i.checked,i.reads,i.depth,i.url""").fetchall()
+    # Una raíz o un subíndice por club. Alternar profundidades sin relegar raíces antiguas.
+    roots,children=[],[]
+    for row in rows:
+        if row[0] in used or row[0] not in homes or not scoped(homes[row[0]]['url'],row[1]):continue
+        used.add(row[0])
+        (children if row[2] else roots).append(row)
+    for pair in zip_longest(roots,children):
+        for row in pair:
+            if row is None:continue
+            channel,link,depth=row
+            selected.append(dict(url=link,adapter='club_sitemap',owner=channel,level=depth))
+            if len(selected)>=limit:break
         if len(selected)>=limit:break
     def parse(c,src,doc):
         owner=src['owner']
         site=homes[owner]['url']
         if not scoped(site,doc[0]):raise ValueError('Cambio de sitio en sitemap')
-        tree=ElementTree.fromstring(doc[1])
+        tree=ElementTree.fromstring(unpack(doc[1]))
         kind=tree.tag.split('}')[-1]
         if kind not in ('sitemapindex','urlset'):raise ValueError('Índice de club no reconocido')
         listing=kind=='sitemapindex'
@@ -78,7 +97,7 @@ def scan(c,sources,queue,limit=32):
             link=(node.text or '').strip()
             if not scoped(site,link) or link in (site,src['url']):continue
             if listing:
-                if not src['level'] and link.endswith('.xml'):
+                if not src['level'] and link.endswith(('.xml','.xml.gz')):
                     pending[link]=int(not re.search(r'(?:post|event|agenda|page)',link))
                 continue
             topic=re.sub(r'[-_/+.]+',' ',unquote(urlsplit(link).path))

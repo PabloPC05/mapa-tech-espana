@@ -174,6 +174,27 @@ def structured_event(c,src,url,row,raw):
          audience[0],structured=(item,row))
 
 
+def student_call(c,src,doc,group):
+    """Retener una edición identificable aunque falte el municipio o la entidad acreditada."""
+    from student import plain
+    url,_,soup=doc
+    data=dict(quote=group[0],source=url)
+    dates={}
+    for node in soup.select('h1,h2,h3,time'):
+        label=plain(node)
+        try:
+            a,b=evidencia.interval(label)
+        except (ValueError,KeyError):continue
+        if b>=descubrir.today():dates[(str(a),str(b))]=label
+    if len(dates)==1:
+        (start,end),quote=next(iter(dates.items()))
+        matched=[trail for a,b,trail in src.get('editions',()) if a==start and b in (None,end)]
+        if src.get('editions') and not matched:return review(c,url,'directory_dates',dict(data,start=start,end=end,dates=quote))
+        data.update(start=start,end=end,dates=quote)
+        if soup.title:data['heading']=plain(soup.title)[:200]
+    review(c,url,'student_organizer',data)
+
+
 def detail(c,src,doc):
     from student import plain,hold
     url,text,soup=doc
@@ -197,7 +218,7 @@ def detail(c,src,doc):
             return review(c,url,'status_review')
     if kind=='hack_directory':
         group=re.search(r'organizad[oa] por (?:alumnos|estudiantes) [^.]{3,170}',text,re.I)
-        if group:review(c,url,'student_organizer',dict(quote=group[0],source=url))
+        if group:student_call(c,src,doc,group)
         if not title or not re.search(r'\bhackathon\b',text,re.I):return
         session=re.search('('+RANGE+r') (?:[A-Z]{2,6} · )?Campus de ([\wáéíóúñ-]+)\b',text,re.I)
         audience=re.search(r'Estudiantes que pasan (?:\w+ )?días? en el campus de (\w+)',text,re.I)

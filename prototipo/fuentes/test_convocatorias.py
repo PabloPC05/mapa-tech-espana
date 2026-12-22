@@ -40,6 +40,15 @@ class Calls(TestCase):
             student.watch(self.c,self.src,self.catalogue(self.listing))
         return release.rows(self.c)['events']
 
+    def test_organizer_dates_without_invented_campus(self):
+        html='<title>Ciclo de software</title><h2>1 y 2 de febrero de 2027</h2>Organizado por estudiantes de primer curso.'
+        with patch.object(student,'document',return_value=page(self.target,html)):
+            student.watch(self.c,self.src,self.catalogue(self.listing))
+        self.assertFalse(release.rows(self.c)['events'])
+        draft=json.loads(self.c.execute("SELECT draft FROM review_queue WHERE reason='student_organizer'").fetchone()[0])
+        self.assertEqual((draft['start'],draft['end']),('2027-02-01','2027-02-02'))
+        self.assertNotIn('city',draft)
+
     def test_primary_not_aggregator_and_fields_have_selectors(self):
         for _ in range(2):
             event,=self.run_item()

@@ -196,7 +196,8 @@ def verify(c,kind,ident,doc,fields,extra=(),*,unchanged=False):
 def university(c,name,url=None):
     if not name:return None
     name=re.sub(r'^(Universidad .+?)\. (?:ETS[A-Z]+|Campus .+)$',r'\1',name)
-    name={'Autonomous University of Madrid':'Universidad Autónoma de Madrid',
+    name={'UPC':'Universitat Politècnica de Catalunya',
+          'Autonomous University of Madrid':'Universidad Autónoma de Madrid',
           'Universidad Politécnica de Valencia':'Universitat Politècnica de València',
           'Universidad de Valencia':'Universitat de València',
           'Polytechnic University of Valencia':'Universitat Politècnica de València',
@@ -302,6 +303,8 @@ def organizer_matches(c,src,item):
                 if short and not re.search(r'(?:/|-)' + short[1] + r'$',final[1]):return False
         if not shared and target.hostname.removeprefix('www.') in campus.PLATFORMS:
             return bool(exact or actual and abbreviated(src['name'],item['organizer']))
+    if not shared and kind=='website' and scoped and not campus.within(channel_url,item['url']):
+        return False
     if exact and not shared:return True
     if shared:
         slug=base.path.strip('/').split('/')[0]
@@ -312,6 +315,14 @@ def organizer_matches(c,src,item):
     if not scoped:return False
     if not actual or exact:return True
     full=estilos.norm(src['name'])
+    # Sigla explícita en el nombre oficial y en el dominio exclusivo del club.
+    if (kind=='website' and not shared and not base.path.strip('/') and
+        re.fullmatch('[A-Z]{3,5}',src['name']) and full not in {'gdg','ieee','acm'} and
+        domain.split('.')[0]==full and re.search(r'\('+src['name']+r'\)\s*$',item['organizer'])):
+        return not any(estilos.host(r[0]).removeprefix('www.')==domain for r in c.execute("""
+            SELECT ch.url FROM organization_channels ch JOIN organizations o ON o.id=ch.organization_id
+            WHERE o.status='active' AND ch.organization_id<>? AND ch.enabled AND ch.verified_at IS NOT NULL
+            AND ch.kind='website'""",(src['organization_id'],)))
     alias=estilos.norm(re.split(r'\s+[-–]\s+',src['name'])[0])
     return len(actual)>=6 and (actual==alias or (len(full)>=6 and full in actual) or
         (actual.startswith(('ieee','gdgoncampus')) and len(actual)>12 and actual in full))
@@ -1184,6 +1195,7 @@ def channels(c,config,scheduled=False,*,due=None):
                 if not target or target in known or target==doc[0]:continue
                 host=estilos.host(target).removeprefix('www.')
                 base=estilos.host(doc[0]).removeprefix('www.')
+                if host==base and host not in campus.PLATFORMS and not campus.within(src['url'],target):continue
                 subpage=(host in ('talks.'+base,'events.'+base,'agenda.'+base) and not campus.institutional(doc[0]))
                 if host!=base and host not in campus.PLATFORMS and not subpage:continue
                 if urlsplit(target).query=='ical=1':continue
@@ -1228,6 +1240,7 @@ def channels(c,config,scheduled=False,*,due=None):
             if a.find_parent("blockquote",class_="twitter-tweet"):continue
             if host not in campus.PLATFORMS and (host!=charlas.domain(doc[0]) or not charlas.navigation(target,plain(a))):continue
             if re.search(r'\.(?:jpg|jpeg|webp|png|svg|pdf|zip|ics)$',urlsplit(target).path,re.I):continue
+            if host==base and host not in campus.PLATFORMS and not campus.within(home,target):continue
             inner=dict(src,url=home,_listing=doc[0])
             inner.pop('direct',None)
             queue(inner,target,a)

@@ -23,6 +23,26 @@ class Recorrido(TestCase):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_verified_local_acronym(self):
+        site='https://lug.escuela.example.org/'
+        student.organization(self.c,(self.directory,'LUG',None),'LUG','Club','LUG',links=[site])
+        src=dict(self.c.execute('SELECT * FROM organization_channels').fetchone(),name='LUG')
+        event=dict(url=site+'taller',organizer='Linux Users Group (LUG)')
+        self.assertTrue(student.organizer_matches(self.c,src,event))
+        for bad in [dict(organizer='Grupo (LUGX)'),dict(url=self.home+'taller')]:
+            self.assertFalse(student.organizer_matches(self.c,src,{**event,**bad}))
+        student.organization(self.c,(self.directory,'Grupo 2',None),'Grupo 2','Club','Grupo 2',links=[site])
+        self.assertFalse(student.organizer_matches(self.c,src,event))
+
+    def test_shared_path_and_compressed_indexes(self):
+        import gzip
+        site=self.home+'es/club'
+        self.assertTrue(student.campus.within(site,site+'/charla'))
+        for target in (site+'es/evento',site+'/%2e%2e/facultad',self.home+'es/agenda'):
+            self.assertFalse(student.campus.within(site,target))
+        self.assertEqual(indices_web.unpack(gzip.compress(b'<urlset/>')),b'<urlset/>')
+        with self.assertRaises(ValueError):indices_web.unpack(gzip.compress(b'a'*100),limit=99)
+
     def test_from_directory_to_next_cycle(self):
         portal=self.root+'alumnos'
         site_map=self.home+'sitemap.xml'

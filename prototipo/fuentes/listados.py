@@ -267,6 +267,15 @@ def consolidate(c):
     """Una misma web, campus y marca. Mantener el historial de los alias."""
     from student import hold,reviewed,supplement,channel
     from collections import defaultdict
+    from student import university
+    for uid,name in c.execute("SELECT id,name FROM universities").fetchall():
+        canonical=university(c,name)
+        if canonical!=uid:
+            c.execute("UPDATE organizations SET university_id=? WHERE university_id=?",(canonical,uid))
+    for ident,name,source in c.execute("SELECT id,name,source_url FROM organizations WHERE status='active' AND lower(name) LIKE '%alumni%'").fetchall():
+        if re.search(r'alumni\b',name,re.I) and not reviewed(c,'organization',ident):
+            hold(c,'organization',source,'outside_tech',dict(id=ident,name=name))
+            c.execute("UPDATE organizations SET status='quarantine',status_reason='outside_tech' WHERE id=?",(ident,))
     groups=defaultdict(list)
     for row in c.execute("""SELECT o.id,o.name,o.university_id,o.municipality_id,m.name city,ch.url,
              o.source_url,(SELECT count(*) FROM events e WHERE e.organization_id=o.id) uses
@@ -281,7 +290,10 @@ def consolidate(c):
             short=row['name'].split(' (')[0].replace('@','at')
             key=estilos.norm(short)
             city=estilos.norm(row['city'] or '')
-            return {key,key.removesuffix(city)}-{''}
+            values={key,key.removesuffix(city)}
+            if re.match(r'^[A-Z]{4,8} · Universidad ',short):
+                values.add(estilos.norm(short.split(' · ')[0]))
+            return values-{''}
         a,b=rows[:2]
         same=aliases(a)&aliases(b)
         if (len(rows)!=2 or not a['university_id'] or not a['municipality_id'] or

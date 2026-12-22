@@ -29,6 +29,18 @@ class Agendas(TestCase):
                   'eventAttendanceMode':'https://schema.org/OfflineEventAttendanceMode',
                   'location':dict(name='Campus, Madrid, España',address=dict(addressLocality='Aula 206',addressCountry='ES'))}
 
+    def test_simultaneous_student_teams(self):
+        sites='Simultáneamente en Facultad de Madrid, en Escuela de Sevilla y la Escuela de Bilbao'
+        args=dict(name='Datathon abierto',description='Los equipos de estudiantes deberán resolver los retos.',
+                  location=dict(name='Escuela, Sevilla, España',address=dict(addressCountry='ES',addressLocality=sites)))
+        row,=self.detail(**args)
+        self.assertEqual((row['city'],row['type']),('Sevilla','Hackathons'))
+        self.assertEqual(row['place']['venue'],sites)
+        self.assertNotIn('point',row['place'])
+        args['location']['name']='Campus, Toledo, España'
+        self.assertFalse(symposium.simultaneous_sites(args))
+        self.assertFalse(symposium.audience_match('Los equipos de estudiantes y profesionales competirán.'))
+
     def detail(self,**changes):
         item=dict(self.obj,**changes)
         doc=page(self.url,'<script type="application/ld+json">'+json.dumps(item)+'</script>')
