@@ -9,6 +9,9 @@ seen_groups=ContextVar('seen_groups',default=None)
 
 
 def setup(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS site_candidates(
+        organization TEXT REFERENCES organizations(id),directory TEXT,url TEXT,anchor TEXT,
+        seen TEXT,checked TEXT,state TEXT DEFAULT 'pending',PRIMARY KEY(organization,url))""")
     c.execute("""CREATE TABLE IF NOT EXISTS listing_members(
         url TEXT,scope TEXT,kind TEXT,entity_id TEXT,last_seen TEXT NOT NULL,missing_since TEXT,
         PRIMARY KEY(url,scope,kind,entity_id))""")
@@ -210,6 +213,66 @@ def cards(adapter,nodes,soup):
                 if label:yield label[1],node
 
 
+def site_hint(c,org,directory,anchor):
+    """Solo en el campo web de una asociación. Un dominio sin esquema aún no es un canal."""
+    from student import now
+    import charlas,campus_sources
+    raw=anchor['href'].strip().removeprefix('//')
+    if not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]*\.)+(?:es|org|io|net|com|edu|cat|gal|eus|dev|tech|eu)(?:/[\w./-]*)?',raw,re.I):return
+    site='https://'+raw
+    host=charlas.domain(site)
+    if (not host or host in charlas.PLATFORMS or campus_sources.institutional(site,directory)
+            or not campus_sources.within(site,site) or host in {'facebook.com','twitter.com','x.com',
+            'github.com','t.me','linktr.ee','linkedin.com','instagram.com','youtube.com'}):return
+    c.execute("""INSERT INTO site_candidates(organization,directory,url,anchor,seen)
+        VALUES(?,?,?,?,?) ON CONFLICT(organization,url) DO UPDATE SET
+        directory=excluded.directory,anchor=excluded.anchor,seen=excluded.seen""",
+        (org,directory,site,str(anchor),now()))
+
+
+def verify_sites(c,limit=15):
+    """Exigir que la propia portada identifique al club del directorio antes de seguir enlaces."""
+    from student import each,channel,supplement,plain,reviewed,now
+    import campus_sources
+    due=c.execute("""SELECT p.*,o.name FROM site_candidates p JOIN organizations o ON p.organization=o.id
+        WHERE datetime(p.seen)>datetime('now','-7 days') AND o.status='active'
+        AND (p.checked IS NULL OR datetime(p.checked)<datetime('now','-7 days'))
+        AND NOT EXISTS (SELECT 1 FROM organization_channels ch WHERE ch.organization_id=o.id
+                       AND ch.enabled AND ch.kind='website' AND ch.verified_at IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM site_candidates s WHERE s.url=p.url AND s.organization<>o.id)
+        ORDER BY p.checked IS NOT NULL,p.checked,p.url LIMIT 250""").fetchall()
+    # Dar preferencia a clubes técnicos sin agotar el turno de los demás.
+    due.sort(key=lambda r:(bool(r['checked']),not campus_sources.TECH_GROUP.search(r['name'])))
+    batch=[]
+    for row in due:
+        if len(batch)>=limit:break
+        if reviewed(c,'organization',row['organization']):continue
+        batch.append(dict(row,adapter='site_candidate'))
+        c.execute("UPDATE site_candidates SET checked=?,state='unverified' WHERE organization=? AND url=?",
+                  (now(),row['organization'],row['url']))
+    def verify(c,src,doc):
+        url,text,page=doc
+        if not campus_sources.within(src['url'],url):return
+        if re.search(r'domain (?:is )?for sale|dominio en venta|buy this domain',text,re.I):return
+        label=src['name']
+        variants=[label,re.sub(r'^asociaci[oó]n (?:de )?(?:estudiantes )?','',label,flags=re.I)]
+        variants+=re.findall(r'\(([A-Z]{4,12})\)',label)
+        keys={estilos.norm(v) for v in variants if len(estilos.norm(v))>=4}
+        keys-={'club','asociacion','estudiantes','alumnos','deportes','teatro','universidad'}
+        for h in page.select('title,h1,h2')[:6]:
+            title=plain(h)
+            if not title or title not in text:continue
+            if not keys.intersection(estilos.norm(t) for t in re.split(r'\s+[-–—|·:]\s+',title)):continue
+            oid=src['organization']
+            channel(c,oid,url,src['directory'])
+            supplement(c,'organization',oid,(src['directory'],src['anchor'],None),'channel',src['url'],src['anchor'])
+            supplement(c,'organization',oid,doc,'website',url,title)
+            c.execute("UPDATE organizations SET website=coalesce(website,?) WHERE id=?",(url,oid))
+            c.execute("UPDATE site_candidates SET state='verified' WHERE organization=? AND url=?",(oid,src['url']))
+            return
+    if batch:each(c,batch,verify)
+
+
 def registry(c,src,doc):
     """Contrastar el censo central con los perfiles de escuela sin cambiar su canal."""
     from student import organization,hold,university,supplement
@@ -258,6 +321,8 @@ def registry(c,src,doc):
                     if part.name in ('p','ul') and not part.find('strong'):
                         anchors.extend(part.select('a[href]'))
                         if part.name=='ul':break
+            if kind=='registro_upm':
+                for anchor in anchors:site_hint(c,ident,url,anchor)
             charlas.links_in_card(c,ident,url,anchors)
         count+=1
     if not count:raise ValueError('Registro sin fichas reconocibles')

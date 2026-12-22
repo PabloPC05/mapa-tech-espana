@@ -1308,6 +1308,7 @@ def refresh(c,scheduled=False):
         c.commit()
     each(c,missing_profiles(c),campus.profile)
     red_estudiantil.scan(c,config)
+    listados.verify_sites(c)
     listados.consolidate(c)
     channels(c,config,scheduled=scheduled)
     agendas.scan(c,config)

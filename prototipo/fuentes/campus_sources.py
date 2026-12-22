@@ -63,7 +63,7 @@ def websites(anchors,base=None):
         if domain not in {'x.com','twitter.com','youtube.com','linkedin.com','facebook.com','t.me','allmylinks.com','discord.gg'}:
             yield href
 
-TECH_GROUP=re.compile(r'\b(?:ciberseguridad|ciberseguretat|programaci[oó]n?|software|rob[oòó]tica|hackers?|coding|linux|informática|machine learning|inteligencia artificial|intel·ligència artificial|electr[oòó]nica|dr[oó]nes|blockchain|CTF|open source)\b',re.I)
+TECH_GROUP=re.compile(r'\b(?:ciberseguridad|ciberseguretat|programaci[oó]n?|software|rob[oòó]tica|hackers?|coding|linux|inform[aá]tica|machine learning|inteligencia artificial|intel·ligència artificial|electr[oòó]nica|dr[oó]nes|blockchain|CTF|open source)\b',re.I)
 OUTSIDE=re.compile(r'\b(?:tuna|teatr[oe]|deportiv\w*|esportiu|lectura|ajedrez|alumni|antiguos|rugby|música)\b',re.I)
 
 def faculty(c,src,doc):

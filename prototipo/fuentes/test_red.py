@@ -43,6 +43,24 @@ class Recorrido(TestCase):
         self.assertEqual(indices_web.unpack(gzip.compress(b'<urlset/>')),b'<urlset/>')
         with self.assertRaises(ValueError):indices_web.unpack(gzip.compress(b'a'*100),limit=99)
 
+    def test_unqualified_address_is_not_a_verified_channel(self):
+        import listados
+        for num in range(2):
+            label='Laboratorio de Robótica '+str(num)
+            org=student.organization(self.c,(self.directory,label,None),label,'Club',label)
+            for raw in ('grupo'+str(num)+'.example.org','enlace.html','127.0.0.1','datos@otro.org','otro.org/../club'):
+                node=page(self.directory,'<a href="'+raw+'">Web</a>')[2].a
+                listados.site_hint(self.c,org,self.directory,node)
+        self.assertEqual(self.c.execute('SELECT count(*) FROM site_candidates').fetchone()[0],2)
+        self.assertFalse(self.c.execute('SELECT 1 FROM organization_channels').fetchone())
+        with patch.object(student,'document',side_effect=lambda u:page(u,'<h1>Laboratorio de Robótica 1</h1>')) as read:
+            listados.verify_sites(self.c)
+            listados.verify_sites(self.c)
+            self.assertEqual(read.call_count,2)
+        rows=self.c.execute('SELECT url,source_url FROM organization_channels').fetchall()
+        self.assertEqual([tuple(r) for r in rows],[('https://grupo1.example.org',self.directory)])
+        rastreo.verify_documents(self.c)
+
     def test_from_directory_to_next_cycle(self):
         portal=self.root+'alumnos'
         site_map=self.home+'sitemap.xml'

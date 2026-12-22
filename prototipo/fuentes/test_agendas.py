@@ -29,6 +29,10 @@ class Agendas(TestCase):
                   'eventAttendanceMode':'https://schema.org/OfflineEventAttendanceMode',
                   'location':dict(name='Campus, Madrid, España',address=dict(addressLocality='Aula 206',addressCountry='ES'))}
 
+    def test_academic_training_with_credits(self):
+        item,=self.detail(name='Desarrollo de software',description='Curso para estudiantes de informática. Créditos ECTS\n 2')
+        self.assertEqual(item['type'],'Talleres')
+
     def test_simultaneous_student_teams(self):
         sites='Simultáneamente en Facultad de Madrid, en Escuela de Sevilla y la Escuela de Bilbao'
         args=dict(name='Datathon abierto',description='Los equipos de estudiantes deberán resolver los retos.',

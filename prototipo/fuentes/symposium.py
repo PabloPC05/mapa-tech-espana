@@ -200,7 +200,7 @@ def detail(c,src,doc):
         item['type']='Charlas'
     if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
     if re.search(r'\bdatath[oó]n\b',title,re.I):item['type']='Hackathons'
-    if re.search(r'\b(?:asignatura|curso)\b',description,re.I) and re.search(r'\d\s*ECTS\b',description,re.I):
+    if re.search(r'\b(?:asignatura|curso)\b',description,re.I) and re.search(r'(?:\d\s*ECTS\b|\bECTS\s*:?\s*\d)',description,re.I):
         item['type']='Talleres'
     if sites:
         if mode or item.get('city')!=sites[0]:return reject('multiple_locations')
