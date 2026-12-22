@@ -1,5 +1,49 @@
 # Medición de la agenda
 
+## Segunda medición del 22 de diciembre de 2026
+
+Se comparó `64b9de6` con dos ejecuciones completas sobre el historial y un reintento de siete páginas que habían redirigido a la plantilla antigua de Symposium. Se conservan las 13 fichas editoriales de `student.json`. En el conjunto publicado no se perdió ninguno de los 58 identificadores anteriores.
+
+| Indicador | Antes | Ahora |
+|---|---:|---:|
+| Eventos | 58 | 67 |
+| Eventos descubiertos sin ficha editorial | 45 | 54 |
+| URL distintas en esos eventos | 10 | 18 |
+| Dominios distintos en esos eventos | 10 | 16 |
+| Municipios | 41 | 43 |
+| Provincias | 27 | 27 |
+| Comunidades autónomas | 15 | 15 |
+| Con fecha de celebración | 56 | 65 |
+| Con sede o dirección | 49 | 57 |
+| Con enlace de inscripción | 24 | 30 |
+| Con coordenadas de la sede | 8 | 8 |
+| Organizaciones | 100 | 100 |
+| Proyectos acreditados | 4 | 4 |
+
+### Nueve fichas nuevas
+
+- La [Universidad de Alcalá](https://ciberseg.uah.es/) publica sus jornadas con participación de delegaciones de estudiantes y [dos talleres](https://ciberseg.uah.es/talleres) con prioridad para alumnado. Se contrastó el municipio con la [página de la escuela](https://escuelapolitecnica.uah.es/es/escuela/localizacion/).
+- Las [bases de CyberLehia](https://cyberlehia.fpeuskadi.eus/es/conoce-cyberlehia/fases-y-bases/) distinguen la final de Bilbao, las eliminatorias por internet y el plazo para formar equipos. Se publicó únicamente la final presencial.
+- De 16 índices universitarios de Symposium entraron el [Hackathon Humanización](https://eventos.comillas.edu/163222/detail/hackathon-humanizacion-2027.html), la [Olimpiada Informática de Sevilla](https://eventos.us.es/161571/detail/xi-olimpiada-informatica-de-sevilla-fase-local.html), un [taller de programación en R](https://eventos.ucm.es/161912/detail/actividad-formativa-de-doctorado-presencial-introduccion-a-la-programacion-en-r-5o-edicion.html) y las sesiones de inteligencia artificial y ajedrez en [Getafe](https://eventos.uc3m.es/agenda/show_event/163189/sesion-monografica-ajedrez-y-competicion-educacion-vs-inteligencia-artificial.html) y [Leganés](https://eventos.uc3m.es/agenda/show_event/163195/sesion-monografica-ajedrez-y-competicion-educacion-vs-inteligencia-artificial.html). En Leganés dos horas de fin discrepaban. Se publicó la de inicio y se abrió revisión de la de fin.
+
+### Ensayo sin eventos editoriales
+
+Se vaciaron únicamente las semillas de eventos en una copia con SQLite y caché vacíos. Se conservaron los directorios, canales y programas de partida. En el primer ensayo se publicaron 54 fichas. Tras incorporar la plantilla XHTML de Symposium y separar la fecha de HackUDC del aviso de inscripciones, el segundo publicó 57. Coinciden con las 54 automáticas del catálogo normal y tres editoriales, HackAsturIAs, HackUDC y ETSIIdIA. La comparación utiliza la URL sin barra final, el municipio y ambas fechas, contando las repeticiones una sola vez por coincidencia. Se puede reproducir desde la raíz con Python 3.12 y las dependencias del proyecto.
+
+```sh
+python prototipo/fuentes/medir_descubrimiento.py --sin-semillas
+```
+
+El ensayo hace peticiones de red en una carpeta temporal sin activar servicios opcionales. Para contrastar un ensayo conservado se puede usar `--comparar /ruta/a/la/copia/prototipo`. Los resultados pueden variar con las fuentes y la rotación de hasta cinco fichas nuevas por índice y ciclo. El informe local desglosa las categorías, dominios y URL distintas de la agenda automática.
+
+En el segundo ensayo fallaron 16 de las 255 URL monitorizadas. El catálogo con historial conserva también intentos de ciclos anteriores. Las páginas con restricciones o fallos de red no se consideran consultadas con éxito. Las 57 fichas sin semillas son 40 competiciones, nueve talleres, tres conferencias, tres hackathones y dos charlas. Hay 28 sedes de FIRST LEGO League y ningún CTF recuperado sin ficha editorial. Diez de los 13 eventos editoriales siguen dependiendo de esa vía. Esta comparación mide la recuperación de la muestra conocida. Se desconoce cuántas convocatorias españolas están fuera de la muestra.
+
+### Controles
+
+Pasaron 236 pruebas con Python 3.12. Se comprobaron los cinco hashes, los documentos de evidencia y las citas literales en SQLite, la integridad referencial y la ausencia de sesiones duplicadas. La restauración generó dos publicaciones idénticas. Una caída simulada de las fuentes de seguimiento conservó las 67 fichas. Retirar las 28 de FIRST activó el corte por pérdida superior al 30 %. El cálculo descuenta las fechas ya vencidas en cada zona horaria y mantiene los anuncios sin fecha.
+
+Gemini Neon revisó el código mediante `agy` y dio su aprobación técnica tras contrastar las correcciones de cuarentena, bajas, reprogramaciones, reintentos, enlaces de organizadores y extracción de agendas. Las pruebas de red se ejecutaron localmente. Queda por medir la continuidad de un servicio en producción durante varios días.
+
 ## Rastreo estudiantil del 22 de diciembre de 2026
 
 Se comparó `caab021` con un arranque con SQLite vacío y otro con el historial anterior. Ambos recuperaron los mismos conjuntos de identificadores de eventos, colectivos y proyectos. La lista editorial de 13 eventos se mantiene intacta. Las fichas con varias sedes cuentan una vez por municipio y convocatoria. Los talleres con título propio cuentan por separado.

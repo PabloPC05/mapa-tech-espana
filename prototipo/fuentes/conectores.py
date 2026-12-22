@@ -279,8 +279,8 @@ def meetup_detail(source, event, organizer, description):
 
 def calendar(source, fallback=None):
     from icalendar import Calendar
-    raw = fetch(source['url'])[0]
-    if source.get('_capture'):source['_raw']=raw
+    raw, final = fetch(source['url'])
+    if source.get('_capture'):source.update(_raw=raw,_source=final)
     data = Calendar.from_ical(raw)
     if source.get('_capture'):
         source['_cancelled']=[calendar_uid(e) for e in data.walk('VEVENT')

@@ -60,8 +60,12 @@ def cycle(c,mode,root,warnings=None):
     submit.process(c)
     last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
     full=mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12))
+    # Si el rastreo terminó y la publicación falló, reintentar publicar sin descargar todo otra vez.
+    retry=c.execute("SELECT last_success FROM jobs WHERE name='student_scanned'").fetchone()
+    resumed=bool(mode=='tick' and retry and datetime.fromisoformat(retry[0])>stamp-timedelta(minutes=30))
+    if resumed:full=False
     partial=False
-    if mode=='tick' and not full:
+    if mode=='tick' and not full and not resumed:
         import rastreo
         sources=list(rastreo.due(c,student.configuration(),stamp))
         for group,handler in [('events',student.event),('watch',student.watch)]:
@@ -71,14 +75,16 @@ def cycle(c,mode,root,warnings=None):
                 partial=True
     if full:
         student.refresh(c)
+        c.execute("INSERT OR REPLACE INTO jobs VALUES('student_scanned',?)",(student.now(),))
         c.commit()
         estilos.prune_cache()
     hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
     c.commit()
     db.check(c)
-    assets=enrich(c,release.rows(c)['events']) if full or partial else None
+    assets=enrich(c,release.rows(c)['events']) if full or resumed or partial else None
     counts=release.publish(c,root,assets_override=assets)
-    if full:
+    if full or resumed:
+        c.execute("DELETE FROM jobs WHERE name='student_scanned'")
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
         c.commit()
     heartbeat=os.getenv('OSIX_HEARTBEAT_URL')

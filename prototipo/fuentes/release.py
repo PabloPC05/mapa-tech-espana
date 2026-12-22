@@ -44,6 +44,13 @@ def rows(c):
                         if (item.get(field) or {}).get(k):estilos.host(item[field][k])
                 saved=c.execute('SELECT place FROM venue_points WHERE event_id=? AND signature=?',(ident,location_key(data))).fetchone()
                 if saved:item['place']=json.loads(saved[0])
+                reg=item.get('registration') or {}
+                if reg.get('status')=='open':
+                    today=str(student.descubrir.today())
+                    if reg.get('closes','9999')<today:reg['status']='closed'
+                    elif reg.get('opens','')>today:reg.pop('status')
+                if r['state']=='postponed':
+                    for field in ('startAt','endAt','registration'):item.pop(field,None)
                 # Cubrir también registros de SQLite anteriores a la normalización.
                 if data.get('city'):
                     item['city']=geografia.canonical_city(data['city']) or data['city']
@@ -168,6 +175,16 @@ def generate(stage,records,meta,assets,cancelled,news,community):
     (stage/'manifest.json').write_bytes(encoded(dict(**meta,files=manifest)))
 
 
+def check_decline(previous,count,kind,stamp):
+    # La caducidad prevista no es una caída del rastreador. Sin fecha se sigue contando.
+    if kind=='events':
+        from zoneinfo import ZoneInfo
+        days={z:stamp.astimezone(ZoneInfo(z)).date().isoformat() for z in ('Europe/Madrid','Atlantic/Canary')}
+        previous=[e for e in previous if not e.get('end') or
+                  e['end']>=days.get(e.get('timezone'),days['Europe/Madrid'])]
+    if count*10<len(previous)*7:raise ValueError('Caída superior al 30 % en '+kind)
+
+
 def publish(c,root,*,migrate=False,assets_override=None):
     import rastreo
     rastreo.verify_documents(c)
@@ -186,7 +203,7 @@ def publish(c,root,*,migrate=False,assets_override=None):
     else:
         for kind,name in FILES.items():
             previous=json.loads((root/name).read_text())[kind]
-            if counts[kind]*10<len(previous)*7:raise ValueError('Caída superior al 30 % en '+kind)
+            check_decline(previous,counts[kind],kind,datetime.now(timezone.utc))
     cancelled=cancellations(c)
     news=actualidad.latest(c)
     community=actualidad.upcoming(c)

@@ -1,0 +1,179 @@
+"""Índices públicos de agendas universitarias. Un campus por sí solo no acredita público estudiantil."""
+from datetime import timedelta
+import json,re
+from urllib.parse import urlsplit
+from defusedxml import ElementTree
+import descubrir,estilos,geografia,panorama
+
+TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
+EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
+AUDIENCE=re.compile(r'\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?) a (?:los |las |todos los |todas las |el )?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público objetivo|requisitos de participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para (?:estudiantes|alumnado|alumnos) de|organiza(?:n|do por)? (?:la )?delegación de estudiantes|for (?:university |undergraduate )?students)\b',re.I)
+PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
+
+
+def index(c,src,doc):
+    """Mantener la vigilancia de fichas activas aunque el sitemap ya no las enumere."""
+    from student import each
+    url,raw,_=doc
+    domain=estilos.host(src['url'])
+    if estilos.host(url)!=domain:raise ValueError('Cambio de agenda')
+    tree=ElementTree.fromstring(raw)
+    if tree.tag.split('}')[-1]!='urlset':raise ValueError('Índice de agenda no reconocido')
+    prefix='https://'+domain+'/'
+    active=[re.sub(r'/agenda/show_event/(\d+)/',r'/\1/detail/',r[0]) for r in c.execute(
+        "SELECT DISTINCT source_url FROM events WHERE status='active' AND organization_id IS NULL AND source_url LIKE ?",
+        (prefix+'%',))]
+    active=[link for link in active if PATH.fullmatch(urlsplit(link).path)]
+    checked=dict(c.execute("SELECT url,last_attempt FROM monitored WHERE kind='symposium_detail' AND url LIKE ?",(prefix+'%',)))
+    links={}
+    valid=0
+    for node in tree.findall('./{*}url/{*}loc'):
+        target=(node.text or '').strip()
+        if not target.startswith(prefix):continue
+        match=PATH.fullmatch(target[len(prefix)-1:])
+        if not match:continue
+        valid+=1
+        if not TOPIC.search(target) or EXCLUDE.search(target):continue
+        years=[int(n) for n in re.findall(r'(?<!\d)20\d{2}(?!\d)',target.split('/detail/',1)[1])]
+        if years and max(years)<descubrir.today().year:continue
+        links[target]=int(match[1])
+    if not valid:raise ValueError('Sin fichas reconocibles en el índice')
+    # Revisar las activas y rotar el presupuesto de exploración, empezando por las altas recientes.
+    def priority(link):
+        return checked.get(link,''),-links[link]
+    due=sorted((u for u in links if u not in active),key=priority)[:5]
+    targets=[*active,*due]
+    each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
+
+
+def located(record):
+    location=record.get('location')
+    if not isinstance(location,dict):return
+    label=str(location.get('name') or '')
+    if re.fullmatch(r'centro educativo|online|virtual|por confirmar',label.strip(),re.I):return
+    if geografia.event_place(record)[0]:return record
+    # Algunos portales ponen el aula en addressLocality y la dirección completa en name.
+    addr=location.get('address')
+    if not isinstance(addr,dict) or estilos.norm(str(addr.get('addressCountry',''))) not in ('es','espana','spain'):return
+    city,_=geografia.event_place({'location':label})
+    if city:
+        return dict(record,location=dict(location,address=dict(addr,addressLocality=city)))
+
+
+def detail(c,src,doc):
+    from student import change,hold,key,save_event
+    url,_,soup=doc
+    if url!=src['url']:
+        expected=re.sub(r'^/(\d+)/detail/',r'/agenda/show_event/\1/',urlsplit(src['url']).path)
+        final=urlsplit(url)
+        if (estilos.host(url)==estilos.host(src['url']) and final.path==expected
+                and not final.query and not final.fragment):
+            return legacy(c,src,doc)
+        raise ValueError('Redirección de ficha universitaria')
+    rows=[]
+    for node in soup.select('script[type="application/ld+json"]'):
+        raw=str(node.string or '')
+        try:items=list(descubrir.events(json.loads(raw)))
+        except ValueError:continue
+        rows.extend((item,raw) for item in items if item.get('url')==url)
+    if len(rows)!=1:raise ValueError('Falta una ficha Event inequívoca')
+    row,raw=rows[0]
+    source=(url,raw,'JSON-LD Event')
+    state=str(row.get('eventStatus','')).split('/')[-1]
+    ident=key('symposium',url)
+    existing=c.execute('SELECT status FROM events WHERE id=?',(ident,)).fetchone()
+    if state in ('EventCancelled','EventPostponed'):
+        if existing:change(c,None,url,row,state,source)
+        return
+    if state=='EventRescheduled':row=dict(row,eventStatus='EventScheduled')
+    if not isinstance(row.get('name'),str) or not isinstance(row.get('description'),str):
+        if existing:hold(c,'event',url,'missing_fields',dict(id=ident))
+        return
+    title=' '.join(row['name'].split())
+    description=' '.join(row['description'].split())
+    audience=AUDIENCE.search(description)
+    record=located(row)
+    if (not TOPIC.search(title) or EXCLUDE.search(title) or not record or not audience
+        or not str(row.get('eventAttendanceMode','')).endswith('/OfflineEventAttendanceMode')):
+        if existing:hold(c,'event',url,'eligibility_changed',dict(name=title))
+        return
+    item=panorama.session(record,url,dict(kind='symposium',url=url))
+    today=descubrir.today()
+    if not item or not descubrir.iso_day(row.get('endDate')) or item['start']>str(today+timedelta(days=400)):
+        if existing:hold(c,'event',url,'date_review',dict(id=ident))
+        return
+    if not existing and c.execute("""SELECT 1 FROM events WHERE status='active' AND
+            (source_url=? OR (name=? AND start=? AND municipality_id=?))""",
+            (url,item['name'],item['start'],geografia.municipality_id(item['city']))).fetchone():
+        hold(c,'event',url,'possible_duplicate',item)
+        return
+    if re.search(r'activida[d] formativa|workshop|taller',title,re.I):item['type']='Talleres'
+    fields={k:(v,raw) for k,v in item.items() if k in ('name','start','end','city','place','registration','organizer')}
+    fields['eligibility']=('audience',raw)
+    save_event(c,ident,item,None,source,fields,reschedule=True)
+
+
+def legacy(c,src,doc):
+    """Plantilla XHTML de Symposium. Nunca deducir el año del mes mostrado en la cabecera."""
+    from student import plain,save_event,key,proof,hold
+    import programas
+    url,text,soup=doc
+    ident=key('symposium',src['url'])
+    active=c.execute("SELECT id FROM events WHERE id=? AND status='active'",(ident,)).fetchone()
+    def review(reason):
+        if active:hold(c,'event',url,reason,dict(id=ident))
+    node=soup.select_one('.ag_event')
+    if not node:raise ValueError('Falta el contenedor de evento de Symposium')
+    def part(cls):
+        element=node.select_one('.ag_'+cls)
+        return plain(element) if element else ''
+    title,venue,body,header=map(part,('title','place','description','date'))
+    eligibility=AUDIENCE.search(body)
+    if programas.STOP.search(body) or programas.STOP.search(title):
+        return review('status_review')
+    if not (eligibility and TOPIC.search(title) and 5<len(title)<190 and venue):
+        return review('eligibility_changed')
+    if EXCLUDE.search(title) or re.search(r'modalidad\s*:\s*(?:virtual|online|en línea)',body,re.I):
+        return review('modality_changed')
+    label=re.findall(r'\bFecha:\s*(?:[a-zéá]+,? )?(\d{1,2} de [a-z]+ de 20\d\d)\b',body,re.I)
+    if len(label)!=1:return review('date_review')
+    day=programas.day(label[0])
+    if not day or day<descubrir.today() or day>descubrir.today()+timedelta(days=400):return review('date_review')
+    # Los dos extremos deben corresponder al día completo que consta en la descripción.
+    dates=re.findall(r'(inicio|fin): [^,]+, (\d{1,2} [a-z]+) (\d\d?:\d\d)',header.lower())
+    if ([tag for tag,_,_ in dates]!=['inicio','fin'] or
+            any(programas.day(d+' '+str(day.year))!=day for _,d,_ in dates)):
+        return review('date_review')
+    city,_=geografia.event_place({'location':venue})
+    if not city and estilos.host(url)=='eventos.uc3m.es':
+        # El campus debe aparecer dos veces, en el campo Campus y en la sede.
+        campus=re.fullmatch(r'Campus de la UC3M - (.+)',venue)
+        if campus and 'Campus: '+campus[1]+' Aula:' in body:city=geografia.canonical_city(campus[1])
+    if not city:return review('location_review')
+    if not active and c.execute("""SELECT 1 FROM events WHERE status='active' AND
+            (source_url=? OR (name=? AND start=? AND municipality_id=?))""",
+            (url,title,str(day),geografia.municipality_id(city))).fetchone():
+        return hold(c,'event',url,'possible_duplicate',dict(name=title,city=city,start=str(day)))
+    category='Charlas' if title.startswith('Sesión Monográfica') else panorama.category(title)
+    item=dict(name=title,url=url,city=city,start=str(day),end=str(day),type=category,place=dict(venue=venue,source=url))
+    fields=dict(name=(title,title),start=(str(day),label[0]),end=(str(day),label[0]),city=(city,venue),
+                eligibility=('audience',eligibility[0]),**{'place.venue':(venue,venue)})
+    hours=re.search(r'\bHora: de (\d\d?:\d\d) a (\d\d?:\d\d)',body)
+    if hours:
+        for i,k in enumerate(('startAt','endAt')):
+            h=hours[i+1].zfill(5)
+            if h!=dates[i][2].zfill(5) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',h):
+                hold(c,'event',url,'time_disagreement',dict(label=k,header=header,body=hours[0]))
+                continue
+            if i and ('startAt' not in item or h<=hours[1].zfill(5)):continue
+            item[k]=str(day)+'T'+h+':00'
+            fields[k]=(item[k],hours[0])
+    anchors=[a for a in node.select('.ag_description a[href]') if re.fullmatch(r'Inscripción(?: online)?',plain(a),re.I)]
+    if len(anchors)==1 and (target:=descubrir.public_url(anchors[0]['href'],url)):
+        item['registration']=dict(source=url,url=target)
+        closing=re.search(r'Fecha límite para inscribirse: (\d{1,2} de [a-z]+ de 20\d\d)',body,re.I)
+        if closing and (d:=programas.day(closing[1])) and d<=day:
+            item['registration']['closes']=str(d)
+            fields['registration.closes']=(str(d),closing[0])
+    if save_event(c,ident,item,None,doc,fields,reschedule=True) and item.get('registration'):
+        proof(c,'event',ident,(url,str(anchors[0]),'a[href]'),'registration.url',target,str(anchors[0]))

@@ -224,7 +224,9 @@ class Catalog(TestCase):
         src=dict(id='demo',name='Demo',city='Madrid',quote='estudiantes',dateMode='range')
         for dates in ['26–28 de febrero de 2099. 26 al 28 de febrero de 2099','12 al 13 de abril de 2099']:
             student.event(self.c,src,(self.url,self.doc[1]+dates,None))
-        self.assertEqual(release.rows(self.c)['events'][0]['start'],'2099-02-26')
+        self.assertFalse(release.rows(self.c)['events'])
+        self.assertEqual(tuple(self.c.execute("SELECT status,start FROM events WHERE id='demo'").fetchone()),
+                         ('quarantine','2099-02-26'))
         self.c.execute("INSERT INTO jobs VALUES('student_enabled','1')")
         with TemporaryDirectory() as temp,patch.object(actualizar,'REPORT',Path(temp)/'report.json'),patch.object(
                 worker,'cycle',return_value={}),patch.dict(os.environ,OSIX_ALERT_HOOK=''):

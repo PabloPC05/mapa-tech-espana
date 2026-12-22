@@ -1,0 +1,155 @@
+"""Reproducción local de índices, convocatorias y programas. Sin depender de la red."""
+from datetime import date
+import json
+from unittest import TestCase
+from unittest.mock import patch
+from bs4 import BeautifulSoup
+import db,programas,release,student,symposium
+
+
+def page(url,html):
+    soup=BeautifulSoup(html,'html.parser')
+    return url,student.plain(soup),soup
+
+
+class Agendas(TestCase):
+    def setUp(self):
+        for target in ['descubrir.today','seguimiento.today']:
+            clock=patch(target,return_value=date(2026,12,22) if target.startswith('desc') else '2026-12-22')
+            clock.start()
+            self.addCleanup(clock.stop)
+        self.c=db.connect(':memory:')
+        self.addCleanup(self.c.close)
+        student.setup(self.c)
+        self.url='https://agenda.example.org/123/detail/hackathon-salud.html'
+        self.src=dict(url=self.url,adapter='symposium_detail')
+        self.obj={'@type':'Event','name':'Hackathon Salud','url':self.url,
+                  'startDate':'2027-02-01','endDate':'2027-02-02',
+                  'description':'Una invitación a estudiantes para mejorar la salud',
+                  'eventAttendanceMode':'https://schema.org/OfflineEventAttendanceMode',
+                  'location':dict(name='Campus, Madrid, España',address=dict(addressLocality='Aula 206',addressCountry='ES'))}
+
+    def detail(self,**changes):
+        item=dict(self.obj,**changes)
+        doc=page(self.url,'<script type="application/ld+json">'+json.dumps(item)+'</script>')
+        symposium.detail(self.c,self.src,doc)
+        return release.rows(self.c)['events']
+
+    def test_requires_offline_local_student_target(self):
+        for changes in [dict(description='Hay descuentos para estudiantes'),dict(description='Abierto a todos'),
+                        dict(eventAttendanceMode='https://schema.org/OnlineEventAttendanceMode'),
+                        dict(location=dict(name='Centro educativo',address=dict(addressLocality='Madrid',addressCountry='ES'))),
+                        dict(location=dict(name='Campus, Madrid, España',address=dict(addressCountry='MX'))),
+                        dict(url='https://other.example.org/'),dict(name='Defensa de tesis sobre robótica')]:
+            if 'url' in changes:
+                with self.assertRaises(ValueError):self.detail(**changes)
+            else:self.assertFalse(self.detail(**changes))
+
+    def test_offers_and_cancellation(self):
+        offer=dict(availability='http://schema.org/InStock',url=self.url,validFrom='2027-01-01')
+        record=self.detail(offers=[offer])[0]
+        self.assertEqual(record['city'],'Madrid')
+        self.assertNotEqual(record['registration'].get('status'),'open')
+        updated=self.detail(offers=[dict(offer,validFrom='2026-11-01')])[0]
+        self.assertEqual(updated['id'],record['id'])
+        self.assertEqual(updated['registration']['status'],'open')
+        self.assertFalse(self.detail(eventStatus='https://schema.org/EventCancelled'))
+
+    def test_rotation_without_cross_domain_or_old_links(self):
+        feed='https://agenda.example.org/sitemap.xml'
+        urls=[self.url.replace('123',str(i)) for i in range(8)]
+        links=urls+['https://other.example.org/555/detail/hackathon.html',self.url.replace('salud','2023')]
+        xml='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(
+            '<url><loc>'+u+'</loc></url>' for u in links)+'</urlset>'
+        def load(u):
+            item=dict(self.obj,url=u,description='Sin información')
+            return page(u,'<script type="application/ld+json">'+json.dumps(item)+'</script>')
+        with patch.object(student,'document',side_effect=load) as read:
+            for _ in range(2):symposium.index(self.c,dict(url=feed),(feed,xml,None))
+            self.assertEqual({call.args[0] for call in read.call_args_list},set(urls))
+            self.assertLessEqual(read.call_count,10)
+
+    def test_final_distinct_from_qualifiers(self):
+        src=dict(url='https://club.example.org/fases')
+        body="""CyberLehia 2027 Fases de la competición
+        Puede participar cualquier alumna o alumno de Centros Integrados de Formación Profesional de Euskadi.
+        Primera fase (Online CTF): Del 14 al 18 de enero.
+        Final: El 17 de marzo. Sede de la final: Bilbao .
+        La inscripción estará abierta del 1 de diciembre de 2026 al 13 de enero de 2027.
+        <a href="/registro">Inscríbete</a>"""
+        for _ in range(2):programas.cyberlehia(self.c,src,page(src['url'],body))
+        record,=release.rows(self.c)['events']
+        self.assertEqual((record['city'],record['start'],record['registration']['closes']),
+                         ('Bilbao','2027-03-17','2027-01-13'))
+        with self.assertRaises(ValueError):
+            programas.cyberlehia(self.c,src,page(src['url'],body.replace('Bilbao','')))
+
+    def test_workshops(self):
+        src=dict(url='https://club.example.org/',location='https://campus.example.org/')
+        body="""<h2>26 y 27 de enero de 2027</h2>
+             <h3>XIV JORNADAS DE SEGURIDAD Y CIBERDEFENSA</h3>
+             Delegaciones de Estudiantes de la Escuela Politécnica Superior.
+             Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá.
+             <a href="/talleres">Talleres</a>"""
+        workshop="""Con prioridad para estudiantes de la UAH.
+             <h3>Viernes, 15 de enero de 2027</h3><span>12:00 · Aula A</span><h4>Workshop A</h4>
+             <h3>Lunes, 18 de enero de 2027</h3><h4>Workshop sin sede</h4>
+             <h3>Fecha por anunciar</h3><span>12:00 · Aula B</span><h4>Workshop B</h4>"""
+        with patch('estilos.fetch',return_value=('Escuela Politécnica Superior. 28805 Alcalá de Henares (Madrid)',src['location'])),patch.object(
+                student,'document',return_value=page(src['url']+'talleres',workshop)):
+            programas.ciberseg(self.c,src,page(src['url'],body))
+        a,b=release.rows(self.c)['events']
+        self.assertEqual((a['startAt'],a['place']['venue']),('2027-01-15T12:00:00','Aula A'))
+        self.assertEqual((b['start'],b['end']),('2027-01-26','2027-01-27'))
+
+    def test_xhtml_same_id_only_conflicting_end_time(self):
+        src=dict(url='https://eventos.uc3m.es/123/detail/robotica.html')
+        target=src['url'].replace('/123/detail/','/agenda/show_event/123/')
+        html="""<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html>
+        <ul class="ag_event"><li class="ag_title">Sesión Monográfica de robótica</li>
+        <li class="ag_description">Destinatarios: Estudiantes UC3M Fecha: 21 de abril de 2027
+        Hora: de 11:30 a 13:00 Campus: Leganés Aula: A</li>
+        <li class="ag_date">Inicio: Miércoles, 21 abril 11:30 Fin: Miércoles, 21 abril 13:30</li>
+        <li class="ag_place">Campus de la UC3M - Leganés</li></ul></html>"""
+        with patch('estilos.fetch',return_value=(html,target)):
+            doc=student.document(src['url'])
+            with self.assertRaises(ValueError):symposium.detail(self.c,dict(url=src['url'].replace('123','124')),doc)
+            symposium.detail(self.c,src,doc)
+        record,=release.rows(self.c)['events']
+        self.assertEqual(record['city'],'Leganés')
+        self.assertNotIn('endAt',record)
+        self.assertEqual(record['startAt'],'2027-04-21T11:30:00')
+        self.assertEqual(self.c.execute("SELECT reason FROM review_queue").fetchone()[0],'time_disagreement')
+
+        with self.assertRaises(ValueError):
+            symposium.detail(self.c,src,(target+'?otro=1',doc[1],doc[2]))
+        for old,new,reason in [('Fin:', 'Inicio:', 'date_review'),('Fecha:', 'Día:', 'date_review'),
+                               ('Hora:', 'Modalidad: Online Hora:', 'modality_changed'),
+                               ('Hora:', 'Cancelado. Hora:', 'status_review')]:
+            symposium.detail(self.c,src,page(target,html.split('?>',1)[1].replace(old,new)))
+            self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason=?",(reason,)).fetchone())
+        second=src['url'].replace('123','124')
+        symposium.detail(self.c,dict(url=second),page(target.replace('123','124'),html.split('?>',1)[1]))
+        self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='possible_duplicate'").fetchone())
+        self.assertEqual(len(release.rows(self.c)['events']),1)
+
+    def test_symposium_postponed_rescheduled(self):
+        record,=self.detail()
+        postponed,=self.detail(eventStatus='https://schema.org/EventPostponed')
+        self.assertIsNone(postponed['start'])
+        moved,=self.detail(eventStatus='https://schema.org/EventRescheduled',startDate='2027-03-01',endDate='2027-03-02')
+        self.assertEqual((moved['id'],moved['start']),(record['id'],'2027-03-01'))
+        self.detail(eventStatus='https://schema.org/EventRescheduled',startDate='TBD')
+        self.assertEqual(self.c.execute("SELECT reason FROM review_queue").fetchone()[0],'date_review')
+
+    def test_seedless_comparison_distinguishes_sessions(self):
+        from medir_descubrimiento import compare
+        demo=dict(id='control',type='Charlas',start='2027-01-21',end='2027-01-21',
+                  name='Sesión',url=self.url,city='Leganés')
+        second=dict(demo,id='detected',city='Getafe')
+        result=compare([demo,second],[second,dict(demo,id='other',start='2027-01-20')],{'control'})
+        self.assertEqual(result['coincidencias_automaticas'],1)
+        self.assertEqual(result['editoriales_recuperados'],[])
+        result=compare([demo,second],[dict(demo,id='new',url=self.url+'/')],{'control'})
+        self.assertEqual(result['editoriales_recuperados'],['Sesión'])
+        self.assertEqual(result['coincidencias_automaticas'],0)

@@ -29,33 +29,36 @@ def batch(c,details,limit=6):
     return chosen
 
 
-def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None):
+def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None,feed_key=None):
     """Un UID o una ficha individual identifica una convocatoria aunque cambie la fecha.
     En listados compartidos la fecha sigue distinguiendo sesiones y sedes.
     """
     from student import key,save_event,hold
     target,start=item['url'],item['start']
-    feed=doc[0]
+    feed=feed_key or doc[0]
     name=estilos.norm(item['name'])
     mapping=(org,feed,str(uid))
     old=c.execute('SELECT event_id FROM session_keys WHERE organization=? AND feed=? AND uid=?',mapping).fetchone() if uid else None
-    rows=c.execute("""SELECT id,name,start,payload,organization_id FROM events WHERE source_url=?
-                      AND status='active'""",(target,)).fetchall()
+    rows=c.execute("""SELECT id,name,start,payload,organization_id,state,status FROM events WHERE source_url=?
+                      AND (status='active' OR status_reason='changed_session')""",(target,)).fetchall()
     same=[r for r in rows if r['organization_id']==org and estilos.norm(r['name'])==name]
+    if any(r['status']=='quarantine' for r in same):
+        hold(c,'event',target,'pending_session_review',item)
+        return
     exact=[r for r in same if r['start']==start]
     ident=old[0] if old else None
     when=item.get('startAt')
     if when and not single and not previous:
         exact=[r for r in exact if json.loads(r['payload']).get('startAt') in (None,when)]
     if not ident and previous and same and not exact:
-        matches=[r for r in same if r['start']==previous]
+        matches=[r for r in same if (r['start'] or json.loads(r['payload']).get('previousStart'))==previous]
         if len(matches)!=1:
             hold(c,'event',target,'change_without_match',item)
             return
         ident=matches[0]['id']
     if not ident and len(exact)==1:
         ident=exact[0]['id']
-    if not ident and single and len(same)==1 and not uid and same[0]['start'] is not None:
+    if not ident and single and len(same)==1 and not uid and (same[0]['start'] is not None or same[0]['state']=='postponed'):
         ident=same[0]['id']
     if not ident:
         if any(r['start']==start and estilos.norm(r['name'])==name
@@ -70,6 +73,19 @@ def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None):
     if uid:
         c.execute('INSERT OR IGNORE INTO session_keys VALUES(?,?,?,?)',(*mapping,ident))
     return ident
+
+
+def description_interval(text):
+    """Solo rangos sin indicios de inscripción o fechas alternativas."""
+    import re,evidencia
+    if re.search(r'cancelad|aplazad|pospuest|suspendid|cancelled|postponed',text,re.I):return
+    matches=[m for pat in evidencia.DATES for m in pat.finditer(text)]
+    if len(matches)==1 and matches[0].groupdict().get('last'):
+        # Una frase posterior sobre el cierre de inscripciones no cambia la fecha del evento.
+        fragment=text[:matches[0].end()]+re.split(r'[.!?]',text[matches[0].end():],1)[0]
+        if re.search(r'inscri|registr|plazo|solicitud|deadline|ticket|postul|apertura|entrega|cierre|env[ií]o|propuesta|cfp|abiert[ao]|votaci[oó]n|fase|appl[yi]|entradas',fragment,re.I):return
+        try:return evidencia.interval(matches[0][0])
+        except ValueError:return
 
 
 def registration(soup,url):
@@ -96,7 +112,7 @@ def signup(c,ident,url,item,anchor):
         proof(c,'event',ident,(url,anchor[1],'a[href]'),'registration.url',anchor[0],anchor[1])
 
 
-def cancel_uid(c,org,feed,uid,raw):
+def cancel_uid(c,org,feed,uid,raw,*,source=None):
     """Una baja solo afecta al UID comprobado previamente en el mismo calendario."""
     from student import change,hold
     if not uid:return
@@ -106,7 +122,7 @@ def cancel_uid(c,org,feed,uid,raw):
         hold(c,'event',feed,'unknown_cancelled_uid',dict(uid=uid))
     elif row['status']=='active':
         change(c,org,row['source_url'],dict(name=row['name'],startDate=row['start_at'] or row['start']),
-               'EventCancelled',(feed,raw,'VEVENT '+uid+' STATUS:CANCELLED'))
+               'EventCancelled',(source or feed,raw,'VEVENT '+uid+' STATUS:CANCELLED'))
 
 
 def due(c,config,stamp):
@@ -129,10 +145,14 @@ def metrics(c,config):
     from collections import Counter
     manual={e['id'] for e in config['events']}
     rows=list(c.execute("""SELECT e.id,e.source_url,e.registration_url,e.municipality_id,m.region,
-         e.verified_at, e.start, json_extract(e.payload,'$.place') site
+         e.verified_at, e.start, json_extract(e.payload,'$.place') site,e.category
          FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id WHERE e.status='active'"""))
     origins=Counter(estilos.host(row[1]).removeprefix('www.') for row in rows if row[0] not in manual)
+    auto=[row for row in rows if row[0] not in manual]
     return dict(automaticos_por_dominio=dict(origins.most_common()),
+                urls_distintas_automaticas=len({r[1] for r in auto}),
+                automaticos_por_categoria=dict(Counter(r[8] for r in auto).most_common()),
+                dominios_automaticos=len(origins),
                 municipios=len({row[3] for row in rows if row[3]}),
                 territorios=sorted({row[4] for row in rows if row[4]}),
                 con_inscripcion=sum(bool(row[2]) for row in rows),

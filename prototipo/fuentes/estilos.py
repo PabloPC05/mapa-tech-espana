@@ -155,7 +155,7 @@ def policy(domain):
             policies[domain] = (time.monotonic()+900, None)
             raise
 
-def fetch(url,binary=False):
+def fetch(url,binary=False,*,max_delay=10):
     for _ in range(5):
         domain=host(url)
         rules=policy(domain)
@@ -166,7 +166,7 @@ def fetch(url,binary=False):
                 return (body if binary else body.decode('utf-8','replace')), url
             cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
-            if pause>10:raise ValueError('espera larga')
+            if pause>max_delay:raise ValueError('espera larga')
             time.sleep(max(0,last[domain]+pause-time.monotonic()))
             text,code,redirect=request(url,binary)
             if code==200:

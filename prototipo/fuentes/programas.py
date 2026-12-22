@@ -314,3 +314,92 @@ def award_projects(c,page,terms):
 
 
 SOURCES={'first':first,'cansat':cansat,'stem4girls':uc3m,'aula_emprende':aula_emprende}
+
+
+def cyberlehia(c,src,doc):
+    """La fase en línea y el plazo de alta no son la fecha de la final presencial."""
+    from student import save_event,key,proof,plain
+    url,text,soup=doc
+    if url!=src['url']:raise ValueError('Cambio de bases de la competición')
+    year=require(r'CyberLehia (20\d\d) Fases de la competición',text)
+    audience=require(r'Puede participar cualquier alumna o alumno de Centros Integrados de Formación Profesional de Euskadi',text)[0]
+    final=require(r'Final: El (\d{1,2} de [a-z]+)\. Sede de la final: ([A-Za-záéíóúñ /-]+?)\s*\.',text)
+    city=geografia.canonical_city(final[2])
+    stamp=day(final[1]+' de '+year[1])
+    if STOP.search(text):
+        from student import hold
+        return hold(c,'event',url,'status_review',dict(year=year[1]))
+    if not city or not stamp or stamp<descubrir.today():return
+    ident=key('cyberlehia','final',year[1])
+    item=dict(name='CyberLehia '+year[1]+' · Final',url=url,type='Competiciones',city=city,start=str(stamp),end=str(stamp))
+    fields=dict(eligibility=('audience',audience),name=(item['name'],year[0]),city=(city,final[2]),
+                start=(str(stamp),final[0]),end=(str(stamp),final[0]),year=(year[1],year[0]))
+    window=re.search('La inscripción estará abierta del ('+DATE+') al ('+DATE+')',text,re.I)
+    anchors=[a for a in soup.select('a[href]') if plain(a).startswith('Inscríbete')]
+    anchor=anchors[0] if len(anchors)==1 else None
+    target=descubrir.public_url(anchor['href'],url) if anchor else None
+    if window and target:
+        opening,closing=day(window[1]),day(window[5])
+        if opening and closing and opening<=closing<stamp:
+            item['registration']=dict(source=url,url=target,opens=str(opening),closes=str(closing))
+            for field in ('opens','closes'):fields['registration.'+field]=(item['registration'][field],window[0])
+    if save_event(c,ident,item,None,doc,fields,reschedule=True) and item.get('registration'):
+        proof(c,'event',ident,(url,str(anchor),'a[href]'),'registration.url',target,str(anchor))
+
+
+def ciberseg(c,src,doc):
+    """Jornadas y talleres de la Escuela Politécnica. Verificar el municipio en la propia escuela."""
+    from student import plain,save_event,key,proof,document
+    from bs4 import BeautifulSoup
+    url,text,soup=doc
+    if url!=src['url']:raise ValueError('Cambio de sede electrónica')
+    audience=require(r'Delegaciones de Estudiantes de la Escuela Politécnica Superior',text)[0]
+    venue=require(r'Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá',text)[0]
+    title=next(plain(h) for h in soup.select('h3') if 'JORNADAS DE SEGURIDAD Y CIBERDEFENSA' in plain(h))
+    when=require(r'\b(\d{1,2}) y ('+DATE+')',text)
+    first,last=day(when[1]+when[2][len(when[3]):]),day(when[2])
+    if STOP.search(text):
+        from student import hold
+        return hold(c,'event',url,'status_review',dict(name=title))
+    if not first or not last or last<descubrir.today() or not 0<=(last-first).days<=5:return
+    address,site=estilos.fetch(src['location'],max_delay=60)
+    if site!=src['location']:raise ValueError('Cambio de escuela')
+    location=plain(BeautifulSoup(address,'html.parser'))
+    require(r'Escuela Politécnica Superior',location)
+    city=require(r'\b28805 (Alcalá de Henares) \(Madrid\)',location)[1]
+    def save(page,label,category,room,a,b,dates,eligibility,hour=None):
+        target,body,_=page
+        ident=key('ciberseg',a.year,estilos.norm(label))
+        item=dict(name=label,url=target,type=category,city=city,start=str(a),end=str(b),place=dict(venue=room,source=target))
+        fields=dict(name=(label,label),start=(str(a),dates),end=(str(b),dates),eligibility=('audience',eligibility),
+                    **{'place.venue':(room,room)})
+        if hour:
+            item['startAt']=str(a)+'T'+hour.zfill(5)+':00'
+            fields['startAt']=(item['startAt'],hour)
+        save_event(c,ident,item,None,page,fields,reschedule=True,
+                   extra_proofs=[((site,location,None),'city',city,city)])
+    save(doc,title,'Conferencias',venue,first,last,when[0],audience)
+    link=next((a for a in soup.select('a[href]') if plain(a)=='Talleres'),None)
+    if link is None:return
+    target=descubrir.public_url(link['href'],url)
+    if target!=urljoin(url,'/talleres'):return
+    def workshops(c,sub,page):
+        final,body,section=page
+        if final!=target or STOP.search(body):return
+        signal=require(r'prioridad para estudiantes de la UAH',body)[0]
+        for heading in section.select('h4'):
+            date_heading=heading.find_previous('h3')
+            span=heading.find_previous_sibling()
+            if not date_heading or not span or span.name!='span':continue
+            label=plain(heading)
+            match=re.search(DATE,plain(date_heading),re.I)
+            slot=re.fullmatch(r'([01]?\d:[0-5]\d|2[0-3]:[0-5]\d) · (.+)',plain(span))
+            stamp=day(match[0]) if match else None
+            if (not slot or not stamp or not label.startswith('Workshop ') or
+                    stamp<descubrir.today() or not 0<=(last-stamp).days<=21):continue
+            save(page,label,'Talleres',slot[2],stamp,stamp,match[0],signal,slot[1])
+    from student import each
+    each(c,[dict(url=target,adapter='workshops')],workshops,nested=True)
+
+
+SOURCES.update(cyberlehia=cyberlehia,ciberseg=ciberseg)
