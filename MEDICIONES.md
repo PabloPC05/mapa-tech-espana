@@ -1,5 +1,43 @@
 # Medición de la agenda
 
+## Catálogo estudiantil del 22 de diciembre de 2026
+
+Las 68 convocatorias se reparten entre 56 altas automáticas y 12 editoriales. Hay 66 con fechas confirmadas y dos pendientes. Captura a Bandeira todavía no indica año. [La final de Toledo](https://aptecnotoledo.wixsite.com/aptt/single-post/lanzamiento-de-la-i-olimpiada-de-la-tecnolog%C3%ADa-eiia-y-aptt-curso-2026-27) conserva el 15 de junio de 2027 como previsión, sin asignar fecha de inicio. Impacthon sigue como destacado aparte.
+
+Hay fichas en 43 municipios y 16 comunidades, 15 de ellas con fechas confirmadas. La concentración sigue siendo alta. FIRST LEGO League aporta 28 convocatorias. Quedan sin eventos locales La Rioja, Ceuta y Melilla. [La Olimpiada Española de IA](https://ioai-spain.org/es/competitions/ioai-2026-2027/) aporta tres fases diferenciadas. La fase con información contradictoria de modalidad permanece en revisión.
+
+El directorio suma 117 organizaciones y cuatro proyectos. Se incorporaron 13 delegaciones del [CEET](https://ceet.org.es/quienes-somos/socios/) y representantes de [La Rioja](https://www.unirioja.es/organos-de-gobierno/consejo-de-estudiantes/), [Illes Balears](https://consellestudiants.uib.cat/), [Ceuta](https://feetce.ugr.es/estudiantes/delegacion) y [Melilla](https://dge.ugr.es/representantes/delegaciones-centro). Hay presencia en las 17 comunidades y las dos ciudades autónomas. En las 117 fichas está pendiente acreditar la última fecha de actividad. Una entrada de directorio por sí sola solo acredita que la organización figura en él.
+
+### Cómo se midió el descubrimiento
+
+En cada prueba se creó una base SQLite vacía, se eliminaron las altas editoriales de eventos y se conservaron los directorios, índices y canales. Para reproducir la medición se puede ejecutar `python prototipo/fuentes/medir_descubrimiento.py --sin-semillas`. Las coincidencias exigen la misma URL normalizada, municipio, inicio y fin, respetando la multiplicidad. La referencia es el catálogo de esa versión. No existe un censo nacional que permita estimar qué porcentaje del total de España se ha localizado.
+
+| Prueba | Referencia | Sin altas editoriales | Automáticas recuperadas | Editoriales recuperadas | URL con error |
+|---|---:|---:|---:|---:|---:|
+| Antes de añadir Toledo | 67 | 65 | 55 de 55 | 8 de 12 | 16 de 290 |
+| Con Toledo | 68 | 66 | 56 de 56 | 8 de 12 | 15 de 292 |
+
+La segunda ejecución abarcó 26 dominios con eventos y recuperó 116 organizaciones y los mismos cuatro proyectos por nombre. Los identificadores de proyectos heredados difieren de los de una base vacía. ETSIIdIA y HackAsturIAs reaparecieron sin fecha de fin, por lo que las dos coincidencias parciales se excluyeron. Faltaron Human AI y Captura a Bandeira. Eliminar las altas de eventos mantiene la selección de directorios y programas. Esta prueba evalúa la recuperación de fichas conocidas. No mide descubrimiento fuera del catálogo.
+
+Se verificaron los hashes de cinco JSON, las 68 fichas HTML, las referencias de SQLite y las citas vinculadas. Tras restaurar el respaldo, dos publicaciones conservaron la misma revisión. Se simularon fallos de lectura de todos los índices vigilados y se mantuvieron las 68 fichas. Una pérdida inesperada superior al 30 % bloqueó la publicación y conservó el manifiesto. WebKit y Chromium abrieron y cerraron la ficha destacada sin errores de JavaScript.
+
+### Revisión estática del motor
+
+Las sesiones recibieron la misma consigna neutral en carpetas temporales distintas con 43 archivos del motor, sin pruebas, Git, conversaciones ni informes. Se cotejaron los hashes de los archivos con cada commit. Las sesiones interrumpidas por cuota se excluyeron del recuento.
+
+| Modelo efectivo | Sesión | Versión revisada | Dictamen | Corrección |
+|---|---|---|---|---|
+| `claude-opus-5-6` | `eff67940-7ce7-485f-a117-c851c89e1964` | `4c32773` | CAMBIOS | `70a0b59` |
+| `claude-opus-5-6` | `19e723f8-dcf9-4f79-b15e-ae06112c2760` | `70a0b59` | CAMBIOS | `7e656b6` |
+
+Clasificación tras la reproducción local de los 19 hallazgos de Opus sobre copias de las versiones revisadas.
+
+- Tres críticos podían detener la publicación de todo el catálogo. Se reprodujeron con una URL con fragmento, dos fichas que acababan coincidiendo tras cambiar de sede y bajas justificadas que activaban el umbral de caída.
+- Diez graves afectaban a la identidad de sesiones, las ediciones posteriores, las inscripciones, las bajas, las exclusiones de fechas de iCal, la elegibilidad, la recuperación desde cuarentena y los aplazamientos.
+- Seis de alcance menor afectaban al reconocimiento de calendarios, la medición de fallos, la espera entre reintentos, la revisión de desapariciones, la prueba de elegibilidad de HackAsturIAs y la lectura de fechas. Una cita insuficiente acredita un fallo de trazabilidad. No demuestra que la entidad fuera falsa.
+
+En las dos versiones revisadas fallaron 11 pruebas dirigidas por versión. Tras las correcciones pasaron las 22. Las pruebas incluyen casos de `test_continuidad.py`, `test_revision.py` y `test_cache_http.py`. La secuencia de revisiones sin críticos se reinició tras el último bloqueo reproducido.
+
 ## Rastreo y revisión independiente del 22 de diciembre de 2026
 
 La agenda estudiantil con historial tiene 64 eventos en 42 municipios y 15 comunidades autónomas, 100 organizaciones y 4 proyectos. La portada mantiene Impacthon en `agenda.featured` como destacado de OSIX. Se cuenta aparte porque la convocatoria pública no acredita el criterio de inclusión estudiantil. Los dos [talleres de Ciberseg](https://ciberseg.uah.es/talleres) quedaron en revisión. La prioridad para obtener plaza se distingue del público al que va dirigido el taller.
