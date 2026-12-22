@@ -1,6 +1,61 @@
 # Medición de la agenda
 
-## Catálogo estudiantil del 22 de diciembre de 2026
+## Charlas, canales y novedades · 22 de diciembre de 2026
+
+**El catálogo con historial contiene 90 eventos, 579 organizaciones y 7 proyectos.** De los eventos, 88 tienen fecha confirmada y dos esperan fecha. Once proceden de altas editoriales. La cifra de 79 restantes incluye fichas cuya URL ya estaba en la configuración. Solo 30 organizaciones tienen actividad reciente acreditada. Otras 549 figuran en directorios vigentes y esperan una prueba de actividad. Hay 247 sin municipio confirmado.
+
+Las tres sesiones clasificadas como charlas corresponden a **dos títulos en una sola comunidad autónoma**. La UCM publica una sesión sobre bienestar digital en Madrid y la UC3M repite una sesión de ajedrez e inteligencia artificial en Getafe y Leganés. Se identificó también un taller de IA generativa para estudiantes de doctorado. El taller cuenta en su propia categoría. La cobertura de charlas fuera de Madrid sigue pendiente.
+
+### Ensayo con dos ejecuciones consecutivas
+
+Se utilizó `actualizar.py --full` en la versión `3756471`, con SQLite inicialmente vacía y los arrays de eventos y startups vacíos en la copia de prueba. Se conservó la misma SQLite en la segunda ejecución. Los directorios, índices y enlaces de configuración eran los de `2ae7c4e`. Las búsquedas del auditor quedaron fuera de la ingesta.
+
+| Medida | Primera pasada | Segunda pasada |
+|---|---:|---:|
+| Eventos en el catálogo de control | 89 | 89 |
+| Títulos de eventos nuevos respecto a lo ya observado | 2 | 0 |
+| Fichas recuperadas sin cambios | 84 | 89 |
+| Títulos actualizados en fichas conocidas | 3 | 0 |
+| Reclasificaciones | 0 | 0 |
+| Sesiones de charlas / títulos distintos | 3 / 2 | 3 / 2 |
+| Títulos nuevos de charlas / de charlas de IA | 1 / 0 | 0 / 0 |
+| Propuestas bajo reserva, acumuladas | 12 | 23 |
+| Propuestas bajo reserva nuevas / de IA | 12 / 4 | 11 / 3 |
+| Organizaciones / proyectos | 576 / 6 | 576 / 6 |
+| Intentos con error según el historial del ciclo | 71 de 1.064 | 72 de 1.041 |
+
+La primera pasada se contrasta con toda la agenda de `2ae7c4e`. La segunda se contrasta también con lo observado en la primera. Se cotejan identificador o URL de origen, municipio y fechas, y se compara el título normalizado con todas las categorías anteriores. Dentro del primer arranque, sin catálogo de referencia, hay siete repeticiones de título en sesiones distintas. Son un desglose interno, no siete novedades adicionales.
+
+La segunda pasada encontró más propuestas al rotar las páginas consultadas. **Descubrir una ficha en otra lectura no acredita que se publicara entre ambas.** Las propuestas de la URJC dependen de que un centro acuerde la visita. La portada las señala como «Fecha a acordar». Se excluyen del calendario, mapa y cómputo de charlas confirmadas.
+
+Para evitar descargar repetidamente las mismas páginas se reutilizaron respuestas HTTP de menos de una hora, obtenidas por el propio rastreador. La primera pasada reutilizó 1.590 de 1.662 lecturas y la segunda 1.442 de 1.494. Se consultó la red en las demás. El historial de intentos contabiliza fuentes, mientras que las lecturas incluyen redirecciones, recursos auxiliares y robots. Esta prueba corta mide la repetibilidad y la rotación. La estabilidad durante días todavía requiere observación.
+
+### Rendimiento de los canales
+
+- Los 16 índices universitarios configurados de Symposium respondieron. Las charlas proceden de dos de ellos, UCM y UC3M. De las 88 fichas de control con fecha, 78 se alcanzaron por índices preconfigurados y 10 por destinos concretos ya declarados. La ficha restante espera fecha.
+- El programa encontró 10 agendas a partir de directorios, 42 RSS y dos calendarios iCal. Las 10 agendas respondieron. De los dos calendarios, uno falló. De las 176 webs de colectivos monitorizadas, 54 presentaban fallos. De 576 grupos, 182 tenían un canal web o calendario habilitado. Los canales recién encontrados aportaron cero charlas confirmadas en esta muestra.
+- Se atribuyeron 102 perfiles de X a colectivos en la copia de control. Se separaron 24 sin atribución suficiente, dos compartidos, dos institucionales y uno global. El catálogo con historial acredita 101 perfiles. Una referencia de contacto no implica que se hayan leído publicaciones. La API de pago estuvo desactivada. No se verificaron nuevas charlas desde X.
+- La revisión de una segunda pasada anterior detectó un curso abierto al público con una mención incidental a estudiantes y una fiesta clasificada como conferencia. Ambas exclusiones se verificaron con nuevas lecturas. Una competición con varias sedes ambiguas pasó a revisión.
+
+### Reproducción y revisión externa
+
+En Python 3.12 con las dependencias de CI instaladas, desde la raíz del repositorio se puede ejecutar lo siguiente.
+
+```sh
+python prototipo/fuentes/medir_descubrimiento.py --sin-semillas --ciclos 2 > datos/contraste.json
+python -m unittest discover -s prototipo/fuentes
+python prototipo/fuentes/auditar.py
+```
+
+El primer comando crea un entorno temporal, limpia las altas de eventos y proyectos, excluye credenciales y consulta las fuentes que estén disponibles ese día. Para comparar con el punto de partida histórico hace falta usar también la agenda de referencia de `2ae7c4e`. El comando usa la agenda local como referencia por defecto.
+
+En la reproducción de las mismas respuestas conservadas, la versión anterior recuperó 88 y 89 eventos, con dos sesiones de un único título de charla. La versión `3779571` recuperó 89 y 89, con tres sesiones de dos títulos. Faltaban tres respuestas solicitadas por el motor anterior y ninguna de las solicitadas por el nuevo. La repetición de la publicación conservó el manifiesto. Pasaron 413 pruebas y la auditoría de las 90 fichas públicas.
+
+Las revisiones completas de producto con Opus 5.6 sobre `cfa9bd0`, `e2eea80`, `2ae7c4e` y `9050bad` pidieron cambios. La última se centró en comunidades y charlas. La revisión de `6dad28d` quedó interrumpida por cuota y carece de dictamen. Siguen abiertas la validación externa de las correcciones y la cobertura nacional. Las capturas y los informes internos se guardan fuera de Git.
+
+---
+
+## Medición anterior del catálogo estudiantil del 22 de diciembre de 2026
 
 Las 68 convocatorias se reparten entre 56 altas automáticas y 12 editoriales. Hay 66 con fechas confirmadas y dos pendientes. Captura a Bandeira todavía no indica año. [La final de Toledo](https://aptecnotoledo.wixsite.com/aptt/single-post/lanzamiento-de-la-i-olimpiada-de-la-tecnolog%C3%ADa-eiia-y-aptt-curso-2026-27) conserva el 15 de junio de 2027 como previsión, sin asignar fecha de inicio. Impacthon sigue como destacado aparte.
 
