@@ -1,6 +1,6 @@
 """Ingesta estudiantil. El material original se queda en SQLite."""
 from contextvars import ContextVar
-import charlas,agendas
+import charlas,agendas,red_estudiantil,indices_web
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -44,6 +44,8 @@ def setup(c):
     listados.setup(c)
     charlas.setup(c)
     agendas.setup(c)
+    red_estudiantil.setup(c)
+    indices_web.setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS approved_sources(
         kind TEXT NOT NULL,entity_id TEXT NOT NULL,source_url TEXT NOT NULL,
         page_hash TEXT NOT NULL,revision INTEGER NOT NULL REFERENCES revisions,
@@ -372,6 +374,7 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
 def directories(c,src,doc):
     listados.directory(c,src,doc,parse_directory)
     agendas.discover(c,src,doc)
+    red_estudiantil.observe(c,src,doc)
 
 
 def parse_directory(c,src,doc):
@@ -488,7 +491,7 @@ def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
     try:
-        if src['adapter'] in ('rss','school_calendar','symposium','fp_sitemap'):
+        if src['adapter'] in ('rss','school_calendar','symposium','fp_sitemap','club_sitemap'):
             raw,url=estilos.fetch(src['url'],binary=True)
             return url,raw,None
         return document(src['url'])
@@ -1032,9 +1035,7 @@ def structured(c,src,doc):
     if not found and charlas.club_card(c,src,doc):return
     if not found and campus.plain_session(c,src,doc):return
     if not found and src.get('adapter')=='detail':charlas.future_review(c,src,doc)
-    if not found and (charlas.TALK.search(text) or re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I)):
-        result=evidencia.analyze(c,text,'event',evidencia.registration_links(soup,url))
-        if result:hold(c,'event',url,'model_review',result)
+
 
 def change(c,org,target,row,state,doc,*,event_id=None):
     day=local_date(row)
@@ -1169,6 +1170,7 @@ def channels(c,config,scheduled=False,*,due=None):
             if src.get('kind')=='website' and same_landing(src['url'],doc[0]):
                 charlas.observe(c,src,doc)
                 agendas.feed_links(c,src,doc)
+                indices_web.observe(c,src,doc)
                 if doc[2].select_one('blockquote.twitter-tweet'):embeds.append((src,doc))
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
@@ -1202,6 +1204,7 @@ def channels(c,config,scheduled=False,*,due=None):
         each(c,sources,parse)
         for src,doc in embeds:charlas.embedded(c,src,doc,queue)
         charlas.signals(c,[*sources,*chapters],queue)
+        indices_web.scan(c,sources,queue)
     else:
         each(c,[s for s in sources if s['adapter']=='ical'],parse)
     agendas.feeds(c,sources,queue,due=due)
@@ -1235,6 +1238,7 @@ def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
     import programas,convocatorias
+    red_estudiantil.observe(c,src,doc)
     if src['adapter'] in convocatorias.SOURCES:return convocatorias.index(c,src,doc)
     import academicas
     if src['adapter'] in academicas.SOURCES:return academicas.SOURCES[src['adapter']](c,src,doc)
@@ -1290,6 +1294,7 @@ def refresh(c,scheduled=False):
         each(c,config[name],handler)
         c.commit()
     each(c,missing_profiles(c),campus.profile)
+    red_estudiantil.scan(c,config)
     listados.consolidate(c)
     channels(c,config,scheduled=scheduled)
     agendas.scan(c,config)

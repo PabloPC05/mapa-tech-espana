@@ -53,8 +53,9 @@ def enrich(c,events):
 
 
 def cycle(c,mode,root,warnings=None):
-    import evidencia
+    import evidencia,diario
     student.setup(c)
+    diario.baseline(c,root)
     evidencia.begin_cycle(c)
     c.commit()
     stamp=datetime.now(timezone.utc)
@@ -105,6 +106,9 @@ def cycle(c,mode,root,warnings=None):
             c.rollback()
             if warnings is not None:warnings.append('Enriquecimiento incompleto · '+type(exc).__name__)
     counts=release.publish(c,root,assets_override=assets)
+    if (full or resumed or partial) and (root/'agenda.json').exists():
+        diario.published(c,json.loads((root/'agenda.json').read_bytes())['events'],datetime.now(timezone.utc))
+        c.commit()
     if (full or resumed) and root.resolve()==marcas.ROOT.resolve():
         try:marcas.prune()
         except (OSError,ValueError,KeyError) as error:

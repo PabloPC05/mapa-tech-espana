@@ -16,6 +16,8 @@ PLATFORMS={'luma.com','lu.ma','eventbrite.es','eventbrite.com','meetup.com'}
 
 
 def setup(c):
+    import diario
+    diario.setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS talk_profiles(
         channel TEXT REFERENCES organization_channels(id) ON DELETE CASCADE,
         handle TEXT,relation TEXT,url TEXT,seen TEXT,PRIMARY KEY(channel,handle))""")
@@ -261,6 +263,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
     discovered=dict(c.execute("SELECT url,directory FROM discovered_agendas WHERE datetime(seen)>=datetime('now','-15 days')"))
     channel_totals=defaultdict(Counter)
     new=[]
+    sightings=[]
     for eid,name,kind,city,src,org in c.execute("""SELECT e.id,e.name,e.category,m.name,e.source_url,e.organization_id
             FROM events e LEFT JOIN municipalities m ON m.id=e.municipality_id WHERE e.status='active'
             AND e.state='confirmed' AND coalesce(e.end,e.start)>=? ORDER BY e.start,e.id""",(str(descubrir.today()),)):
@@ -280,6 +283,8 @@ def observe_results(c,previous,when,config,*,periodic=False):
         configured_roots=[u for u in chain if u in configured]
         channel=next(iter(channels or agendas or configured_roots),None)
         directory=by_url[channel,org] if channel in channels else discovered.get(channel)
+        if not channel and any(domain(u)=='x.com' for u in chain):
+            channel=next(u for u in chain if domain(u)=='x.com')
         if eid in manual:origin='manual'
         elif src in configured or channel in direct:origin='ficha_configurada'
         elif channel in configured:origin='indice_configurado'
@@ -287,12 +292,21 @@ def observe_results(c,previous,when,config,*,periodic=False):
         elif channels or agendas:origin='descubierto'
         else:origin='sin clasificar'
         ordered=list(dict.fromkeys(u for u in (directory,channel,*chain,src) if u and u!=src))
+        if channels:
+            import indices_web
+            ordered=indices_web.trace(c,org,channel,ordered)
         ordered.append(src)
+        if directory:
+            import red_estudiantil
+            ordered=red_estudiantil.trace(c,directory)+ordered
         if status!='conservada':channel_totals[origin][status]+=1
-        if status in ('nueva','repeticion','reclasificada','titulo_modificado'):
-            new.append(dict(id=eid,titulo=name,tipo=kind,ciudad=city,estado=status,
-                ia=bool(AI.search(name)),ficha=src,directorio=directory,canal=channel,
-                origen=origin,recorrido=ordered))
+        entry=dict(id=eid,titulo=name,tipo=kind,ciudad=city,estado=status,
+            ia=bool(AI.search(name)),ficha=src,directorio=directory,canal=channel,
+            origen=origin,recorrido=ordered)
+        if eid in origins or status in ('manual','nueva','repeticion'):sightings.append(entry)
+        if status in ('nueva','repeticion','reclasificada','titulo_modificado'):new.append(entry)
+    import diario
+    diario.stage(c,when,sightings)
     found_offers={estilos.norm(r['title']):r for r in offers(c)}
     fresh=[r for k,r in found_offers.items() if k not in previous.get('offers',set())]
     report=dict(modo='sondeo' if periodic else 'completo',eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
@@ -312,7 +326,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
 
 
 def metrics(c):
-    import descubrir
+    import descubrir,red_estudiantil,diario,indices_web
     groups=defaultdict(set)
     titles=set()
     cities=set()
@@ -333,7 +347,7 @@ def metrics(c):
     last=c.execute('SELECT started,report FROM discovery_runs ORDER BY id DESC LIMIT 1').fetchone()
     full=c.execute("""SELECT started,report FROM discovery_runs
         WHERE coalesce(json_extract(report,'$.modo'),'completo')='completo' ORDER BY id DESC LIMIT 1""").fetchone()
-    return dict(sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
+    return dict(novedades_diarias=diario.metrics(c),indices_web=indices_web.metrics(c),red=red_estudiantil.metrics(c),sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
         ultimo_ciclo=dict(inicio=last[0],**json.loads(last[1])) if last else None,
         ultimo_barrido=dict(inicio=full[0],**json.loads(full[1])) if full and full!=last else None,
         oportunidades_para_centros=len(offers(c)),perfiles_x=dict(Counter(k for h,k,_ in ownership(c))),
@@ -445,6 +459,7 @@ def future_review(c,src,doc):
     import descubrir,evidencia
     url,text,soup=doc
     if not soup:return
+    candidates=[]
     for card in soup.select('article,.event-card,[itemtype$="/Event"]')[:35] or [soup.find('main') or soup]:
         excerpt=plain(card)
         if not (TALK.search(excerpt) or AI.search(excerpt) or re.search(r'\b(?:meetup|taller|datathon|workshop|hackathon|CTF)\b',excerpt,re.I)):continue
@@ -470,8 +485,21 @@ def future_review(c,src,doc):
                     if day>=descubrir.today():point=match.start();stamp=match[0]
                 except ValueError:pass
         if stamp:
+            candidates.append((card,excerpt,stamp))
             hold(c,'event',url,'future_unstructured',dict(organization=src.get('organization_id'),
                  quote=excerpt[max(point-120,0):point+230],stamp=stamp,channel=src.get('_channel') or src.get('url',url)))
+
+    # Una sola noticia futura, con fecha visible. Nada de menús, archivos o portadas.
+    if len(candidates)!=1:return
+    card,excerpt,stamp=candidates[0]
+    if (stamp not in excerpt or len(excerpt)>18000 or len(card.select('h1'))>1 or
+            re.search(r'\b(?:cancelad[ao]|aplazad[ao]|suspendid[ao]|cancelled|postponed)\b',excerpt,re.I)):return
+    position=excerpt.find(stamp)
+    if evidencia.non_event_date(excerpt,position,position+len(stamp)):return
+    result=evidencia.analyze(c,excerpt,'event',evidencia.registration_links(card,url))
+    if result:
+        hold(c,'event',url,'model_review',dict(fields=result,channel=src.get('_channel'),
+             organization=src.get('organization_id'),source=url))
 
 
 def social_links(c):

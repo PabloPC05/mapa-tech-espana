@@ -18,7 +18,7 @@ def discover(c,src,doc):
     """Solo portadas enlazadas desde un directorio identificado y en su mismo sitio."""
     import campus_sources,listados
     from student import plain,now
-    if src['adapter'] not in {*campus_sources.FACULTIES,*listados.REGISTERS,'council','uc3m','uma','upm'}:return
+    if src['adapter'] not in {*campus_sources.FACULTIES,*listados.REGISTERS,'council','uc3m','uma','upm','campus_index'}:return
     url,_,page=doc
     if not page or charlas.domain(url)!=charlas.domain(src.get('url',url)):return
     found=set()
@@ -38,7 +38,7 @@ def discover(c,src,doc):
 def scan(c,config):
     from student import each,plain
     import symposium
-    roots={s['url'] for s in config['directories']}
+    roots={s['url'] for group in ('directories','watch') for s in config.get(group,[])}
     configured={s['url'] for s in config['watch']}
     sources={}
     for root,url in c.execute("""SELECT directory,url FROM discovered_agendas
@@ -51,6 +51,7 @@ def scan(c,config):
         if not page or charlas.domain(src.get('url',url))!=charlas.domain(url):raise ValueError('Agenda fuera de ámbito')
         pending={}
         for a in page.select('a[href]'):
+            if a.find_parent(['nav','aside','footer','header']):continue
             link=descubrir.public_url(a['href'],url)
             if not link:continue
             link=urldefrag(link)[0]
@@ -147,7 +148,13 @@ def feeds(c,sources,queue,*,due=None):
             target=descubrir.public_url(node.findtext('link'),doc[0])
             if not target or charlas.domain(target)!=charlas.domain(doc[0]):continue
             if not urlsplit(target).path.startswith(prefix):continue
-            if charlas.navigation(target,title):
+            summary=node.findtext('description') or ''
+            hint=charlas.navigation(target,title)
+            if not hint and summary:
+                from bs4 import BeautifulSoup
+                summary=' '.join(BeautifulSoup(summary[:3000],'html.parser').stripped_strings)
+                hint=charlas.TALK.search(summary) and charlas.AI.search(summary)
+            if hint:
                 queue(dict(home,_listing=doc[0]),target)
     each(c,list(selected.values()),parse)
 

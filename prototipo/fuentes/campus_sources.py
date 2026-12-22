@@ -498,12 +498,34 @@ def ceet(c,src,doc):
                 if ref['channel'] and card.find('a',href=page[0]):links.append(page[0])
             except Exception as exc:
                 hold(c,'organization',ref['source'],'ceet_campus',dict(school=school,error=type(exc).__name__))
+        import charlas
+        # La pertenencia al consejo y la sede son datos independientes. Exigir
+        # una ficha con contacto propio si no hay una localidad acreditada.
+        contacts=[]
+        for a in card.select('.tmm_sociallink[href]'):
+            href=a['href'].strip()
+            target=descubrir.public_url(href,url)
+            if not target:continue
+            host=charlas.domain(target)
+            path=urlsplit(target).path
+            if (host in ('x.com','twitter.com','instagram.com') and re.fullmatch(r'/[\w.]{2,30}/?',path)
+                and re.match(r'^(?:deleg|dele_|de[aeit]|da[._a-z]|ce[aeiu]|rep[._]|estudi|consej|junta)',path.strip('/'),re.I)
+                and path.strip('/').casefold() not in charlas.GLOBAL|charlas.RESERVED):
+                contacts.append(a)
+            elif (host.endswith(('.es','.edu','.cat','.gal','.eus')) and not urlsplit(target).query
+                  and re.search(r'(?:estudiant|alumn|asociacionismo|^dat\.)',host+path,re.I)
+                  and re.search(r'(?:delegaci|consejo[-_]?(?:alum|estud)|/asociacionismo/da|^dat\.)',host+path,re.I)):
+                contacts.append(a)
         if not city:
             hold(c,'organization',url,'ceet_location',dict(school=school,university=uni))
-            continue
-        if school.endswith(' de Barcelona') and card.find('a',href='https://dat.upc.edu/'):
-            links.append('https://dat.upc.edu/')
+            if not contacts:continue
         organization(c,doc,label,'Representación estudiantil',quote,uni,city,links,ident)
         supplement(c,'organization',ident,doc,'university',uni,quote)
-        supplement(c,'organization',ident,location,'city',city,address)
+        if city:supplement(c,'organization',ident,location,'city',city,address)
+        charlas.links_in_card(c,ident,url,contacts)
+        for link in contacts:
+            href=link['href']
+            if charlas.domain(href) in ('instagram.com','twitter.com','x.com'):continue
+            if c.execute("SELECT 1 FROM organization_channels WHERE organization_id=? AND url=?",(ident,href)).fetchone():
+                c.execute("UPDATE organizations SET website=coalesce(website,?) WHERE id=?",(href,ident))
     if not seen:raise ValueError('Directorio CEET sin delegaciones')
