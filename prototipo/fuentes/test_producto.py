@@ -173,3 +173,7 @@ class Producto(TestCase):
         for host,n in [('otro.escuela.upm.es',0),('feria.escuela.upm.es',1)]:
             academicas.faculty_fairs(self.c,dict(url=url),page(url,text%host))
             self.assertEqual(self.c.execute('SELECT count(*) FROM events').fetchone()[0],n)
+
+    def test_partial_channel_is_not_a_website(self):
+        self.assertFalse(student.usable_channel('https://asociacion/'))
+        self.assertTrue(student.usable_channel('https://asociacion.example.org/'))

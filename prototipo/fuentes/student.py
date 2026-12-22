@@ -310,7 +310,7 @@ def usable_channel(url):
     from urllib.parse import urlsplit
     try:domain=estilos.host(url)
     except ValueError:return False
-    return bool(domain) and not any(domain==s or domain.endswith('.'+s) for s in (
+    return '.' in domain and not any(domain==s or domain.endswith('.'+s) for s in (
         'facebook.com','linkedin.com','x.com','twitter.com','youtube.com','youtu.be','threads.net',
         'tiktok.com','twitch.tv','discord.gg','discord.com','wa.me','t.me','linktr.ee'))
 
