@@ -325,6 +325,16 @@ def calendar(source, fallback=None):
         street = re.sub(r'\s*https?://(?:maps\.google\.[a-z.]+|maps\.app\.goo\.gl|www\.google\.[a-z.]+/maps)/\S*','',street,flags=re.I).strip(' ,·')
         description = clean(event.get('DESCRIPTION'))
         title = clean(event.get('SUMMARY'))
+        if source.get('_club_calendar'):
+            categories=event.get('CATEGORIES',[])
+            if not isinstance(categories,list):categories=[categories]
+            labels=[norm(str(label)) for group in categories for label in getattr(group,'cats',[])]
+            if set(labels)&{'fiesta','festa','party','festas','festivalmusical','jaiak','nightlife'}:
+                count(source,'ocio')
+                continue
+            # X-WR-CALNAME identifica el calendario, no al organizador de cada sesión.
+            author=getattr(event.get('ORGANIZER'),'params',{}).get('CN')
+            organizer=clean(author) if author else None
         if REMOTE.search(street) or REMOTE.search(title) or re.search(r'https?://',street,re.I):
             count(source, 'virtuales')
             continue
@@ -371,7 +381,7 @@ def calendar(source, fallback=None):
             target=source['url']
         result=normalize(source, title, description, target,
                         start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
-        if result and source.get('_capture') and isinstance(start,dt.datetime) and not ('DTEND' in event or 'DURATION' in event):
+        if result and source.get('_capture') and isinstance(start,dt.datetime) and (end==start or not ('DTEND' in event or 'DURATION' in event)):
             result.update(end=None,endUnknown=True)
             result.pop('endAt',None)
         if result and source.get('_capture') and event.get('UID'):

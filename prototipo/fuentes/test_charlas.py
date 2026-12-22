@@ -152,6 +152,25 @@ class Talks(TestCase):
         self.assertEqual(result['eventos'],dict(redescubierta=1,reclasificada=1,repeticion=1,nueva=1))
         self.assertEqual((result['titulos_charlas'],result['titulos_ia']),(3,1))
 
+    def test_club_calendar_checks_each_session(self):
+        import conectores
+        feed=self.site+'feed.ics'
+        data='BEGIN:VCALENDAR\nVERSION:2.0\nX-WR-CALNAME:Club\n'
+        for i,kind in enumerate(('Festa','Talks','Seminari')):
+            lines=['BEGIN:VEVENT',f'UID:{i}',f'SUMMARY:Charla sobre IA {i}',f'CATEGORIES:{kind}',
+                   'DTSTART:20270201T130000Z','DTEND:20270201T130000Z',
+                   'LOCATION:Barcelona, España','URL:'+self.url+str(i)]
+            if i==1:lines.append('ORGANIZER;CN=Otra entidad:mailto:example@example.org')
+            data+='\n'.join(lines+['END:VEVENT',''])
+        data+='END:VCALENDAR\n'
+        src=dict(self.src,url=feed,country='ES',_club_calendar=True,_capture=True)
+        with patch.object(conectores,'fetch',return_value=(data,feed)):
+            rows=list(conectores.calendar(src))
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all('endAt' not in row for row in rows))
+        self.assertEqual(rows[0]['organizer'],'Otra entidad')
+        self.assertFalse(rows[1].get('organizer'))
+
     def test_calendar_export_and_feed_scope(self):
         src=dict(self.src,_channel=self.site,url=self.site+'agenda/')
         doc=page(src['url'],'<a href="?ical=1">Calendario</a><a href="https://otro.example.org/all.ics">Calendario</a>'

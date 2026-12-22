@@ -52,6 +52,29 @@ class Agendas(TestCase):
         for text in ['Dirigida a estudiantes de Madrid y profesionales', 'For students and professionals']:
             self.assertFalse(symposium.audience_match(text))
 
+    def test_interest_is_not_targeting(self):
+        for phrase in ('El curso resulta atractivo para estudiantes de física.',
+                       'Puede ser de interés para estudiantes de lenguas.'):
+            self.assertIsNone(symposium.audience_match(phrase))
+
+    def test_reconsider_only_futures_still_in_index(self):
+        other='https://agenda.example.org/1000/detail/removed.html'
+        for link in (self.url,other):
+            student.hold(self.c,'event',link,'eligibility_changed',dict(start='2027-02-01'))
+        items=[self.url]+[f'https://agenda.example.org/{i}/detail/hackathon-nacional.html' for i in range(500,530)]
+        xml='<urlset>'+''.join('<url><loc>'+a+'</loc></url>' for a in items)+'</urlset>'
+        feed='https://agenda.example.org/sitemap.xml'
+        with patch.object(student,'each') as each:
+            symposium.index(self.c,dict(url=feed),(feed,xml,None))
+            targets=[x['url']for x in each.call_args.args[1]]
+            self.assertIn(self.url,targets)
+            self.assertNotIn(other,targets)
+            self.detail(description='Actividad general')
+            symposium.index(self.c,dict(url=feed),(feed,xml,None))
+            self.assertNotIn(self.url,[x['url']for x in each.call_args.args[1]])
+            self.detail()
+            self.assertFalse(self.c.execute("SELECT 1 FROM review_queue WHERE source=?",(self.url,)).fetchone())
+
     def test_requires_offline_local_student_target(self):
         for changes in [dict(description='Dirigido a estudiantes y profesionales'),dict(description='Hay descuentos para estudiantes'),dict(description='Abierto a todos'),
                         dict(eventAttendanceMode='https://schema.org/OnlineEventAttendanceMode'),

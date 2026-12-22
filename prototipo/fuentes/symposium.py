@@ -8,6 +8,7 @@ import descubrir,estilos,geografia,panorama,charlas
 TOPIC=re.compile(r'\b(?:ctf|hacka(?:th|t)[oó]n|hackon|datath[oó]n|cybersecurity|ciberseguridad|game[ -]?jam|robotica|robótica|inteligencia[ -]artificial|ia[ -]generativa|machine[ -]learning|videojuegos?|software|python|arduino|impresi[oó]n[ -]3d|dise[nñ]o[ -]3d|realidad[ -]virtual|programaci[oó]n[ -](?:en|con|competitiva)|inform[aá]tica|emprendimiento[ -](?:universitario|estudiantil|tecnol[oó]gico))\b',re.I)
 EXCLUDE=re.compile(r'\b(?:docencia|docentes?|profesorado|tesis|webinar|MOOC|virtuales|online|en[ -]l[ií]nea|a distancia)\b',re.I)
 AUDIENCE=re.compile(r'\bentre los estudiantes de la universidad\b|\b(?:para (?:el |la )?alumnado de|diseñad[ao] para que los (?:jóvenes )?estudiantes de|adreça(?:t|da) (?:a |als )?estudiants|dirixi[dt][ao] (?:a |ao )?alumnado|dirigido a:\s*estudiantes|dirigida a:\s*estudiantes)\b|\b(?:dirigid[oa]s?|destinad[oa]s?|orientad[oa]s?|invitaci[oó]n|abiert[oa]s?)\s+a\s+(?:los\s+|las\s+|todos\s+los\s+|todas\s+las\s+|el\s+)?(?:estudiantes|alumn[oa]s|universitarios)|\b(?:destinatarios|público\s+objetivo|requisitos\s+de\s+participación)\s*[:·]?\s*(?:estudiantes|alumnado|alumnos)|\b(?:para\s+(?:estudiantes|alumnado|alumnos)\s+de|for\s+(?:university\s+|undergraduate\s+)?students)\b',re.I)
+AUDIENCE_REVISION=2
 PATH=re.compile(r'/([0-9]+)/detail/[^/]+\.html')
 
 
@@ -29,6 +30,7 @@ def audience_match(value):
     if not match:return
     left=' '.join(re.split(r'[.;!?]',value[:match.start()])[-1].split())
     if re.search(r'\b(?:premios?|entradas?|becas?|descuentos?|bonos?|tarifas?|ofertas?|precios?|discounts?|tickets?|prioridad|preferencia)\b.{0,48}$',left,re.I):return
+    if re.search(r'\b(?:atractiv[oa]s?|interesante[s]?|[uú]til(?:es)?|beneficios[oa]s?|recomendables?|ideales?|inter[eé]s|oportunidad)\s*$',left,re.I):return
     # Los mentores y las aplicaciones profesionales no son destinatarios.
     clause=' '.join(re.split(r'[.;!?]',value[match.start():match.end()+160],1)[0].split())
     if re.search(r'\b(?:cualquier persona|todos los públicos|público general|anyone|everybody|everyone)\b',' '.join(value.split()),re.I):return
@@ -78,7 +80,16 @@ def index(c,src,doc):
                             *[u for u in pool if TOPIC.search(u)][:quota],*pool]))[:budget]
     # Reservar lectura adicional de ponencias. Las fichas ya vistas rotan al final.
     due=list(dict.fromkeys([*due,*learning[:4],*talks[:4]]))
-    targets=[*active,*due]
+    # Reconsiderar solo fichas futuras aún enlazadas por el índice cuando cambie la regla.
+    # Nunca usar la cola como una lista adicional de destinos.
+    today=str(descubrir.today())
+    stale=[u for u, in c.execute("""SELECT DISTINCT q.source FROM review_queue q
+          WHERE q.kind='event' AND q.reason='eligibility_changed' AND q.source LIKE ?
+            AND substr(json_extract(q.draft,'$.start'),1,10)>=?
+            AND NOT EXISTS (SELECT 1 FROM review_queue newer WHERE newer.source=q.source
+                AND newer.reason=q.reason AND json_extract(newer.draft,'$.revision')=?)
+          ORDER BY q.source""",(prefix+'%',today,AUDIENCE_REVISION)) if u in links and u not in active]
+    targets=list(dict.fromkeys([*active,*due,*sorted(stale,key=priority)[:6]]))
     each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
 
 
@@ -129,7 +140,7 @@ def detail(c,src,doc):
             from rastreo import review_status
             review_status(c,url,raw,ident=ident,reason=reason)
         elif not descubrir.iso_day(row.get('endDate')) or descubrir.iso_day(row['endDate'])>=str(descubrir.today()):
-            hold(c,'event',url,reason,dict(id=ident,name=row.get('name'),start=row.get('startDate')))
+            hold(c,'event',url,reason,dict(id=ident,name=row.get('name'),start=row.get('startDate'),revision=AUDIENCE_REVISION))
     if not isinstance(row.get('name'),str) or not isinstance(row.get('description') or '',str):
         return reject('missing_fields')
     title=' '.join(row['name'].split())
@@ -180,6 +191,9 @@ def detail(c,src,doc):
         save_event(c,ident,item,club[0],source,fields,reschedule=True,remote_correction=bool(mode),
                    extra_proofs=[((url,raw,None),'organizer',club[0],json_quote(raw,club[1]))])
     else:save_event(c,ident,item,None,source,fields,eligibility_doc=(url,raw,json_quote(raw,audience[0])),reschedule=True,remote_correction=bool(mode))
+
+    if c.execute("SELECT 1 FROM events WHERE id=? AND status='active'",(ident,)).fetchone():
+        c.execute("DELETE FROM review_queue WHERE kind='event' AND source=? AND reason='eligibility_changed'",(url,))
 
 
 def legacy(c,src,doc):
