@@ -109,8 +109,18 @@
     $('#rows').replaceChildren(...events.slice(0,limit).map(eventRow))
     if(!events.length)$('#rows').append(make('p','No hay eventos con esa búsqueda. Prueba otra ciudad o categoría.'))
     $('#moreEvents').hidden=events.length<=limit
+    const day=today()
+    const community=(data.agenda.community||[]).filter(n=>!n.end||n.end>=day)
+    const requests=community.filter(n=>n.kind==='Visita bajo reserva')
+    const updates=[...community.filter(n=>n.kind!=='Visita bajo reserva'),...data.agenda.headlines]
+    // Reservar sitio para las noticias aunque haya decenas de visitas disponibles.
+    const news=[]
+    for(let i=0;i<requests.length||i*2<updates.length;i++){
+      news.push(...updates.slice(i*2,i*2+2))
+      if(requests[i])news.push(requests[i])
+    }
     const sections=[
-      ['press',[...(data.agenda.community||[]),...data.agenda.headlines].filter(n=>matches(n.source,n.title,n.city)),newsLimit],
+      ['press',news.filter(n=>matches(n.source,n.title,n.city,n.kind||'')),newsLimit],
       ['clubs',data.orgs.organizations.filter(o=>matches(o.name,o.kind,o.city,o.university?.name,o.region)),4],
       ['ventures',data.startups.startups.filter(o=>matches(o.name,o.programOrHackathon,o.university?.name)),4]
     ]
@@ -125,7 +135,12 @@
           link.target='_blank'
           link.rel='noopener noreferrer'
         }else link.href=(id==='clubs'?'organizaciones/':'startups/')+encodeURIComponent(o.id)+'/'
-        const note=press?[o.source,o.start&&o.city,fmt(o.start||o.published,{day:'numeric',month:'short'})]:[o.city||o.university?.name,o.kind||o.programOrHackathon]
+        let note=[o.city||o.university?.name,o.kind||o.programOrHackathon]
+        if(press){
+          note=o.kind==='Visita bajo reserva'
+            ? [o.source,o.city,'Fecha a acordar']
+            : [o.source,o.start&&o.city,fmt(o.start||o.published,{day:'numeric',month:'short'})]
+        }
         link.append(make('small',note.filter(Boolean).join(' · ')),make('strong',(o.title||o.name)+' ↗'))
         return link
       }))
