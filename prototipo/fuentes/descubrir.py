@@ -246,12 +246,12 @@ def relevant(name,description):
     if not AI_SHORT.search(text):return True
     return bool(TOPIC.search(AI_SHORT.sub('',text)) or TECH_CONTEXT.search(text))
 
-def parse(item,url,*,allow_external=False):
+def parse(item,url,*,allow_external=False,student_calendar=False):
     name = item['name'].strip()
     if host(url) in COMPUTING_HOSTS and not COMPUTING_TITLE.search(name):return
     if host(url).removeprefix('www.') == 'barcelonahackathon.com' and norm(name) == 'barcelonahackathon':
         name = 'Barcelona Hackathon'
-    if not name or len(name)>160 or not relevant(name,item.get('description')):return
+    if not name or len(name)>160 or (not student_calendar and not relevant(name,item.get('description'))):return
     if 'OnlineEventAttendanceMode' in str(item.get('eventAttendanceMode', '')) or str(
             item.get('eventStatus') or 'EventScheduled').rsplit('/', 1)[-1] not in ('EventScheduled', 'EventRescheduled'):
         return

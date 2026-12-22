@@ -68,6 +68,9 @@ def faculty(c,src,doc):
             name=name.rstrip('→ ').strip()
             if not re.fullmatch(pattern,name,re.I):
                 if not TECH_GROUP.search(name) or OUTSIDE.search(name):continue
+                if re.search(r'\b(?:m[aàá]ster|grau|grado|doctorat|doctorado|diploma|posgrado|postgrau|assignatura|asignatura|curso|departamento?|facultat|facultad|titulaci[oó]n?)\b',name,re.I):continue
+                # Algunos selectores genéricos también recorren la navegación de la escuela.
+                if src['adapter']=='uab' and not re.search(r'\b(?:associaci[oó]|grup|club|equip|estudiants?|delegaci[oó])\b',plain(card),re.I):continue
             city=src['city']
             if src['adapter']=='urjc':
                 from bs4 import BeautifulSoup
@@ -416,3 +419,68 @@ def plain_session(c,src,doc):
     rastreo.session(c,org,item,doc,dict(name=(title,title),eligibility=('organizer',owner),
                start=(str(a),stamp),end=(str(b),stamp),city=(city,locality)),single=True)
     return True
+
+
+def council(c,src,doc):
+    """Una página institucional acredita la delegación, sin convertir el campus en su canal."""
+    from student import organization,supplement,town,reviewed
+    url,text,soup=doc
+    if (url!=src['url'] or not town(c,src['city']) or src['location'] not in text
+            or src['city'].casefold() not in src['location'].casefold()):
+        raise ValueError('Delegación sin centro acreditado')
+    if reviewed(c,'organization',src['id']):return
+    links=[x for x in src['links'] if x==url or soup.find('a',href=x)]
+    ident=organization(c,doc,src['name'],'Representación estudiantil',src['quote'],
+                       src['university'],src['city'],links,src['id'])
+    supplement(c,'organization',ident,doc,'city',src['city'],src['location'])
+
+
+def ceet(c,src,doc):
+    """Cada tarjeta del consejo estatal identifica una delegación de telecomunicación."""
+    from student import document,hold,organization,plain,supplement,town,key,reviewed
+    url,text,soup=doc
+    cards=soup.select('.tmm_socios .tmm_member')
+    if url!=src['url'] or not cards:raise ValueError('Directorio CEET desconocido')
+    campuses={(row['school'],row['university']):row for row in src.get('campuses',())}
+    seen=set()
+    for card in cards:
+        parts=[card.select_one(css) for css in ('.tmm_names','.tmm_job','.tmm_desc')]
+        if not all(parts):continue
+        name,school,uni=map(plain,parts)
+        if not (re.match(r'^(?:Consejo|Consell|Delegaci[oó]n?|Junta) ',name)
+                and school and uni.startswith(('Universidad ','Universitat '))):continue
+        ident=key('ceet',estilos.norm(uni),estilos.norm(school))
+        if ident in seen or reviewed(c,'organization',ident):continue
+        seen.add(ident)
+        quote=plain(card)
+        label=name+' · '+school
+        if not quote or quote not in text or len(label)>170:
+            hold(c,'organization',url,'ceet_card',dict(school=school,university=uni))
+            continue
+        links=[]
+        # La universidad puede tener varios campus. Nunca inferir la sede por su nombre.
+        city=None
+        location=doc
+        address=school
+        match=re.search(r' de ([A-ZÁÉÍÓÚ][\wÀ-ÿ-]+)$',school)
+        if match and town(c,match[1]):city=match[1]
+        ref=campuses.get((school,uni))
+        if ref:
+            try:
+                page=document(ref['source'])
+                if (page[0]!=ref['source'] or ref['campus'] not in page[1] or ref['address'] not in page[1]
+                        or ref['city'].casefold() not in ref['address'].casefold() or not town(c,ref['city'])):
+                    raise ValueError('Sede no acreditada')
+                city,address,location=ref['city'],ref['address'],page
+                if ref['channel'] and card.find('a',href=page[0]):links.append(page[0])
+            except Exception as exc:
+                hold(c,'organization',ref['source'],'ceet_campus',dict(school=school,error=type(exc).__name__))
+        if not city:
+            hold(c,'organization',url,'ceet_location',dict(school=school,university=uni))
+            continue
+        if school.endswith(' de Barcelona') and card.find('a',href='https://dat.upc.edu/'):
+            links.append('https://dat.upc.edu/')
+        organization(c,doc,label,'Representación estudiantil',quote,uni,city,links,ident)
+        supplement(c,'organization',ident,doc,'university',uni,quote)
+        supplement(c,'organization',ident,location,'city',city,address)
+    if not seen:raise ValueError('Directorio CEET sin delegaciones')

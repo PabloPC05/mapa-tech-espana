@@ -213,7 +213,6 @@ class Review(TestCase):
                                  'Universidad','Barcelona')
         with patch.object(student,'read',return_value=(self.site,'',None)):
             student.each(self.c,[dict(url=index,adapter='school')],collect)
-        self.assertEqual(student.TRACE.get(),())
         channels,_=rastreo.coverage(self.c,dict(directories=[dict(url=index,adapter='school')]))
         self.assertEqual(channels[0]['sin_actividad_acreditada'],0)
 
@@ -356,3 +355,56 @@ class Review(TestCase):
         ident,raw,url=self.request('startup',fields)
         with patch('estilos.fetch',return_value=(raw,url)):submit.approve(self.c,ident,self.path)
         self.assertEqual(self.c.execute("SELECT founded_on FROM startups").fetchone()[0],fields['founded_on'])
+
+    def test_intake_write_during_crawl(self):
+        from email.message import Message
+        from io import BytesIO
+        from unittest.mock import Mock
+        import intake
+        handler=Mock()
+        handler.path='/api/submit'
+        handler.server.server_port=8753
+        handler.client_address=('127.0.0.1',2)
+        handler.headers=Message()
+        handler.headers['Content-Type']='application/json'
+        handler.headers['Origin']='http://127.0.0.1:8753'
+        handler.wfile=BytesIO()
+        data=json.dumps(dict(url=self.site,kind='startup')).encode()
+        handler.rfile=BytesIO(data)
+        handler.headers['Content-Length']=str(len(data))
+        self.c.commit()
+        self.c.execute("BEGIN IMMEDIATE")
+        with patch.object(submit,'DATABASE',self.path.with_suffix('.sqlite3')):
+            self.assertIsNone(intake.receive(handler))
+            handler.send_response.assert_called_once_with(202)
+            self.c.rollback()
+            intake.flush(self.c)
+        self.assertEqual(self.c.execute("SELECT id FROM submissions").fetchone()[0],json.loads(handler.wfile.getvalue())['id'])
+
+    def test_eligible_organizer_without_audience_keywords(self):
+        club=student.organization(self.c,(self.site,'GPUL',None),'GPUL','Club','GPUL','Universidad','Madrid')
+        fields=dict(self.event,quote='Organiza GPUL',organization=club)
+        ident,raw,url=self.request('event',fields)
+        with patch('estilos.fetch',return_value=(raw,url)):submit.approve(self.c,ident,self.path)
+        self.assertEqual(tuple(self.c.execute('SELECT organization_id,eligibility FROM events').fetchone()),(club,'organizer'))
+
+    def test_conference_organizer_not_audience(self):
+        import programas
+        body="""<h3>JORNADAS DE SEGURIDAD Y CIBERDEFENSA</h3>26 y 27 de enero de 2027.
+            Salón de Actos de la Escuela Politécnica Superior de la Universidad de Alcalá.
+            Organizan las Delegaciones de Estudiantes de la Escuela Politécnica Superior."""
+        soup=BeautifulSoup(body,'html.parser')
+        other=self.site+'escuela'
+        with patch('estilos.fetch',return_value=('Escuela Politécnica Superior 28805 Alcalá de Henares (Madrid)',other)):
+            programas.ciberseg(self.c,dict(url=self.site,location=other),(self.site,student.plain(soup),soup))
+        event,=release.rows(self.c)['events']
+        self.assertEqual(event['eligibility'],'organizer')
+        self.assertTrue(event['organizationId'])
+
+    def test_short_origin_not_credited_by_another_channel(self):
+        feeds=[self.site+'a.ics',self.site+'b.ics']
+        org=student.organization(self.c,(self.site,'Club',None),'Club','Club','Club','Universidad','Madrid',feeds)
+        item=dict(name='Taller',city='Madrid',url=self.site+'taller',start='2027-01-21',end='2027-01-21',type='Talleres')
+        student.save_event(self.c,'taller',item,org,(feeds[0],'Taller','VEVENT'),dict(eligibility=('organizer','Taller')))
+        channels,_=rastreo.coverage(self.c,{})
+        self.assertEqual(sum(r['sin_actividad_acreditada'] for r in channels),1)

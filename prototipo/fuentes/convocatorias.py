@@ -181,15 +181,18 @@ def detail(c,src,doc):
     kind=src['index']
     if kind=='hack_directory':
         events=list(panorama.with_source(str(soup)))
-        if len(events)==1 and str(events[0][0].get('eventStatus')).split('/')[-1] in ('EventCancelled','EventPostponed'):
-            return structured_event(c,src,url,*events[0])
-    if STOP.search(text):return rastreo.review_status(c,url,text)
+        if len(events)>1:return review(c,url,'shared_event_page')
+        if events:return structured_event(c,src,url,*events[0])
     headings=[plain(h) for h in soup.select('h1,h2') if re.search(r'hack|tech challenge',plain(h),re.I)]
     title=headings[0] if len(headings)==1 else None
+    if STOP.search(text):
+        # Un pie de condiciones no equivale a un aviso de retirada.
+        if title and (STOP.search(title) or re.search(r'(?:estado|evento|convocatoria)\s*[:–-]?\s*(?:cancelad[ao]|aplazad[ao]|anulad[ao]|pospuest[ao])\b',text,re.I)):
+            return rastreo.review_status(c,url,text,name=title)
+        if not re.search(r'\b(?:si|en caso de que) (?:el evento|la convocatoria) (?:es|fuera|fuese|sea) cancelad[oa]',text,re.I):
+            return review(c,url,'status_review')
     if kind=='hack_directory':
-        if len(events)==1:return structured_event(c,src,url,*events[0])
-        if len(events)>1:return review(c,url,'shared_event_page')
-        if events or not title or not re.search(r'\bhackathon\b',text,re.I):return
+        if not title or not re.search(r'\bhackathon\b',text,re.I):return
         session=re.search('('+RANGE+r') (?:[A-Z]{2,6} · )?Campus de ([\wáéíóúñ-]+)\b',text,re.I)
         audience=re.search(r'Estudiantes que pasan (?:\w+ )?días? en el campus de (\w+)',text,re.I)
         if not audience:audience=symposium.audience_match(text)

@@ -56,6 +56,8 @@ def setup(c):
         'CREATE TABLE IF NOT EXISTS community_links(url TEXT PRIMARY KEY,title TEXT,publisher TEXT,city TEXT,start TEXT,end TEXT,feed TEXT)',
         'CREATE TABLE IF NOT EXISTS press(url TEXT PRIMARY KEY,title TEXT,publisher TEXT,published TEXT,feed TEXT)',
         'CREATE TABLE IF NOT EXISTS documents(digest TEXT PRIMARY KEY,body TEXT NOT NULL)',
+        'CREATE TABLE IF NOT EXISTS calendar_stats(channel TEXT PRIMARY KEY REFERENCES organization_channels(id) ON DELETE CASCADE,updated_at TEXT,counts TEXT)',
+        'CREATE TABLE IF NOT EXISTS monitor_failures(url TEXT,kind TEXT,last_attempt TEXT,error TEXT,failures INTEGER,PRIMARY KEY(url,kind))',
         'CREATE TABLE IF NOT EXISTS monitored(url TEXT PRIMARY KEY,kind TEXT,last_attempt TEXT,last_ok TEXT,error TEXT,failures INTEGER DEFAULT 0)',
         'CREATE TABLE IF NOT EXISTS activity(organization_id TEXT REFERENCES organizations, event_id TEXT REFERENCES events, day TEXT, PRIMARY KEY(organization_id,event_id))',
         'CREATE TABLE IF NOT EXISTS review_queue(id TEXT PRIMARY KEY, kind TEXT, source TEXT, reason TEXT, draft TEXT, created TEXT)',
@@ -64,6 +66,9 @@ def setup(c):
         'CREATE INDEX IF NOT EXISTS proof_lookup ON evidence(document_sha256,field_path)',
         'CREATE TABLE IF NOT EXISTS student_runs(revision TEXT PRIMARY KEY, published_at TEXT,counts TEXT)']:
         c.execute(sql)
+    c.execute('''INSERT OR IGNORE INTO monitor_failures
+                 SELECT url,kind,last_attempt,error,failures FROM monitored WHERE failures>0''')
+    c.execute("DELETE FROM monitor_failures WHERE datetime(last_attempt)<datetime('now','-90 days')")
     for table,column in (('organizations','organization_id'),('startups','startup_id')):
         c.execute(f"""CREATE TRIGGER IF NOT EXISTS lifecycle_{table} AFTER UPDATE OF status ON {table}
             WHEN OLD.status IS NOT NEW.status AND OLD.status!='pending'
@@ -159,7 +164,7 @@ def supplement(c,kind,ident,*args):
     return proof_id
 
 
-def verify(c,kind,ident,doc,fields,extra=()):
+def verify(c,kind,ident,doc,fields,extra=(),*,unchanged=False):
     if c.execute(f"SELECT 1 FROM {TABLE[kind]} WHERE id=? AND status='quarantine'",(ident,)).fetchone():
         hold(c,kind,doc[0],'quarantine_review',dict(id=ident))
         return
@@ -175,7 +180,7 @@ def verify(c,kind,ident,doc,fields,extra=()):
         c.execute('''INSERT OR IGNORE INTO activity_reviews VALUES(?,'pending',NULL)''',(ident,))
     col=kind+'_id'
     latest=c.execute(f"SELECT id,payload FROM revisions WHERE {col}=? AND actor='student' ORDER BY id DESC LIMIT 1",(ident,)).fetchone()
-    if latest and latest['payload']==payload:
+    if latest and (unchanged or latest['payload']==payload):
         revision=latest['id']
     else:
         revision=c.execute(f"""INSERT INTO revisions({col},status,reason,actor,payload)
@@ -353,6 +358,8 @@ def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
     if kind in campus.FACULTIES:return campus.faculty(c,src,doc)
+    if kind=='ceet':return campus.ceet(c,src,doc)
+    if kind=='council':return campus.council(c,src,doc)
     if kind in ('formula','uc3m'):return actualidad.directory(c,src,doc)
     extracted=0
     if kind=='ieee':
@@ -429,12 +436,23 @@ def monitored(c,src,doc):
             if frames:
                 site=frames[-1]
                 err+=' · '+Path(site.filename).name+' '+site.name+' '+str(site.lineno)
-        c.execute('''INSERT INTO monitored VALUES(?,?,?,NULL,?,1) ON CONFLICT(url) DO UPDATE SET
-            failures=failures+1,last_attempt=excluded.last_attempt,error=excluded.error''',(src['url'],src['adapter'],now(),err))
-        return
-    c.execute('INSERT OR REPLACE INTO monitored VALUES(?,?,?,?,NULL,0)',(src['url'],src['adapter'],now(),now()))
-    c.execute("DELETE FROM review_queue WHERE kind='source' AND source=? AND json_extract(draft,'$.adapter')=?",
-              (src['url'],src['adapter']))
+        c.execute("""INSERT INTO monitor_failures VALUES(?,?,?,?,1) ON CONFLICT(url,kind) DO UPDATE SET
+            failures=failures+1,last_attempt=excluded.last_attempt,error=excluded.error""",
+            (src['url'],src['adapter'],now(),err))
+    else:
+        c.execute('DELETE FROM monitor_failures WHERE url=? AND kind=?',(src['url'],src['adapter']))
+        c.execute("DELETE FROM review_queue WHERE kind='source' AND source=? AND json_extract(draft,'$.adapter')=?",
+                  (src['url'],src['adapter']))
+    # El agregado por URL solo se recupera cuando se han recuperado sus lectores.
+    problem=c.execute("""SELECT kind,error,failures FROM monitor_failures WHERE url=?
+                         ORDER BY failures DESC,last_attempt DESC,kind LIMIT 1""",(src['url'],)).fetchone()
+    if problem:
+        c.execute("""INSERT INTO monitored VALUES(?,?,?,NULL,?,?) ON CONFLICT(url) DO UPDATE SET
+            kind=excluded.kind,failures=excluded.failures,last_attempt=excluded.last_attempt,error=excluded.error""",
+            (src['url'],problem[0],now(),problem[1],problem[2]))
+    else:
+        c.execute('INSERT OR REPLACE INTO monitored VALUES(?,?,?,?,NULL,0)',(src['url'],src['adapter'],now(),now()))
+
 
 def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
@@ -480,6 +498,16 @@ def startup(c,src,doc):
     if c.execute("SELECT 1 FROM startups WHERE id=? AND status IN ('archived','quarantine')",(ident,)).fetchone():return
     basis=src.get('founder_basis','student')
     dates={}
+    if basis=='student' and src.get('adapter') in ('program','project'):
+        origin=src['quote']
+        if src.get('founderPrefix'):
+            span=re.search(re.escape(src['founderPrefix'])+r' [^.!?;]{2,160} '+re.escape(origin),text)
+            if not span:return hold(c,'startup',url,'founder_review',dict(name=name))
+            origin=span[0]
+            src=dict(src,quote=origin)
+        if (name not in origin or not re.search(r'\b(?:estudiantes?|estudiants?|alumn[oa]s?|alumnado|students?)\b',origin,re.I)
+                or not re.search(r'\b(?:fundad|cread|idead|desarrollad|impulsad|cofundad|founde|create)\w*',origin,re.I)):
+            return hold(c,'startup',url,'founder_review',dict(name=name))
     founded=src.get('founded_on')
     if basis=='recent_graduate' or src.get('graduated_on'):
         # Las dos fechas deben pertenecer a la misma prueba del vínculo fundador.
@@ -609,6 +637,20 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if old and old['status'] in ('active','pending'):
         before=json.loads(old['payload'])
+        # El calendario aporta sesiones, el detalle sus inscripciones. Mantener el
+        # origen del listado y los datos del detalle solo para la misma convocatoria.
+        if (old['status']=='active' and old['start']==item.get('start') and old['end']==item.get('end')
+                and old['organization_id']==org and before.get('city')==item.get('city')
+                and rastreo.same_url(old['source_url'],item['url'])):
+            if 'session' in fields and isinstance(doc[2],str) and doc[2].startswith(('ical ','tribe ')):
+                if before.get('detailSource')==before.get('url'):
+                    item['detailSource']=before['detailSource']
+                if not item.get('registration') and before.get('registration'):
+                    item['registration']=before['registration']
+                if before.get('place') and not item.get('place'):
+                    item['place']=before['place']
+            elif before.get('listingUrl') and not rastreo.same_url(before['listingUrl'],item['url']):
+                item['listingUrl']=before['listingUrl']
         if 'sponsors' not in fields and not any(p[1]=='sponsors' for p in extra_proofs) and c.execute("""SELECT 1 FROM evidence WHERE event_id=?
                 AND field_path='sponsors' AND json(value_json)=json(?)""",
                 (ident,json.dumps(before.get('sponsors'),ensure_ascii=False))).fetchone():
@@ -631,7 +673,8 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
     if eligibility_doc:
         parent,body,quote=eligibility_doc
         extra.append(proof(c,'event',ident,(parent,body,None),'eligibility','audience',quote))
-    verify(c,'event',ident,doc,fields,extra)
+    unchanged=bool(old and old['status']=='active' and old['payload']==saved[1] and old['organization_id']==org)
+    verify(c,'event',ident,doc,fields,extra,unchanged=unchanged)
     record_source(c,ident,doc[0],item['url'])
     if org:
         c.execute("INSERT OR IGNORE INTO event_organizations VALUES(?,?,'organizer')",(ident,org))
@@ -881,6 +924,7 @@ def structured(c,src,doc):
         if signup and not item.get('registration'):
             item['registration']=dict(url=signup[0],source=url)
         fields={k:(v,raw) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()}
+        if item.get('registration') and row.get('offers'):fields['registration']=(item['registration'],raw)
         if item.get('sponsors') and row.get('sponsor'):fields['sponsors']=(item['sponsors'],raw)
         if span:
             fields.pop('start',None)
@@ -976,6 +1020,8 @@ def channels(c,config,scheduled=False):
         url=src['url']
         origin=src
         if src['adapter'] in ('ical','tribe') or src['kind']=='meetup':
+            from collections import Counter
+            src['_stats']=Counter()
             src['_capture']=True
             src['_club_calendar']=True
             # País del directorio. La localidad debe constar en la convocatoria.
@@ -999,6 +1045,10 @@ def channels(c,config,scheduled=False):
                     (src.get('_source',src['url']),raw,src['adapter']+' '+item['name']),{'eligibility':('organizer',raw),'session':(item,raw)},uid=uid,feed_key=src['url'],series=series)
                 if ident and detail:
                     supplement(c,'event',ident,detail,'location',item.get('place') or item.get('city'),detail[1])
+            c.execute('INSERT OR REPLACE INTO calendar_stats VALUES(?,?,?)',
+                      (src['id'],now(),json.dumps(src['_stats'],sort_keys=True)))
+            for series,uid in src.get('_excluded',()):
+                rastreo.exclude_instance(c,src['organization_id'],src['url'],series,uid,src['_raw'],src.get('_source'))
             for uid in src.get('_cancelled',()):
                 rastreo.cancel_uid(c,src['organization_id'],src['url'],uid,src['_raw'],source=src.get('_source'))
         else:

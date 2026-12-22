@@ -153,6 +153,19 @@ def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None,feed_key
     name=estilos.norm(item['name'])
     mapping=(org,feed,str(uid))
     old=c.execute('SELECT event_id FROM session_keys WHERE organization=? AND feed=? AND uid=?',mapping).fetchone() if uid else None
+    retired=None
+    if old:
+        prior=c.execute("SELECT id,status,state,start,end FROM events WHERE id=?",old).fetchone()
+        if prior['status']=='archived':
+            # Una landing anual reutiliza @id. No reabrir una edición cancelada ni
+            # interpretar una corrección tardía de cualquier UID como una nueva alta.
+            if (prior['state']=='past' and single and not series and prior['start']
+                    and start and start[:4]>prior['start'][:4] and start>(prior['end'] or prior['start'])):
+                retired=old[0]
+                old=None
+            else:
+                hold(c,'event',target,'archived_uid',dict(id=old[0],candidate=item))
+                return
     rows=[r for r in c.execute("""SELECT id,name,start,payload,organization_id,state,status,source_url FROM events
                       WHERE status IN ('active','quarantine')""") if same_url(r['source_url'],target)]
     if not old and single_listing(target) and any(r['start']==start and estilos.norm(r['name'])!=name for r in rows):
@@ -175,6 +188,13 @@ def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None,feed_key
     exact=[r for r in same if r['start']==start]
     ident=old[0] if old else None
     when=item.get('startAt')
+    if (single and not uid and not same and len(rows)==1 and rows[0]['organization_id']==org
+            and rows[0]['start']==start and same_url(feed,target)):
+        candidate=rows[0]
+        if (candidate['status']!='active' or
+                not equivalent(dict(item,name=candidate['name']),json.loads(candidate['payload']))):
+            return hold(c,'event',target,'ambiguous_session',item)
+        ident=candidate['id']
     if when and not single and not previous:
         exact=[r for r in exact if json.loads(r['payload']).get('startAt') in (None,when)]
     if not ident and previous and same and not exact:
@@ -197,6 +217,9 @@ def session(c,org,item,doc,fields,*,uid=None,single=False,previous=None,feed_key
             ident=key(org,target,start,uid or (name,when))
     changed=bool(old or previous or single)
     if not save_event(c,ident,item,org,doc,fields,reschedule=changed):return
+    if retired:
+        c.execute('UPDATE session_keys SET event_id=? WHERE organization=? AND feed=? AND uid=? AND event_id=?',
+                  (ident,*mapping,retired))
     if uid:
         c.execute('INSERT OR IGNORE INTO session_keys VALUES(?,?,?,?)',(*mapping,ident))
         if series and series!=uid:
@@ -239,6 +262,16 @@ def signup(c,ident,url,item,anchor):
     from student import proof,supplement
     if anchor and (item.get('registration') or {}).get('url')==anchor[0]:
         supplement(c,'event',ident,(url,anchor[1],'a[href]'),'registration.url',anchor[0],anchor[1])
+
+
+def exclude_instance(c,org,feed,series,uid,raw,source):
+    from student import change
+    row=c.execute("""SELECT e.* FROM calendar_instances r JOIN session_keys k USING(organization,feed,uid)
+        JOIN events e ON e.id=k.event_id WHERE r.organization=? AND r.feed=? AND r.series=? AND r.uid=?
+        AND e.status='active' AND e.organization_id=?""",(org,feed,series,uid,org)).fetchone()
+    if row:
+        change(c,org,row['source_url'],dict(name=row['name']),'EventCancelled',
+               (source or feed,raw,'VEVENT '+series+' EXDATE '+uid),event_id=row['id'])
 
 
 def cancel_uid(c,org,feed,uid,raw,*,source=None):
@@ -399,7 +432,11 @@ def metrics(c,config):
     ages={t:dict(c.execute(f"""SELECT count(*) AS activos, min(verified_at) AS verificacion_mas_antigua,
           max(verified_at) AS verificacion_mas_reciente FROM {t} WHERE status='active'""").fetchone())
           for t in ('events','organizations','startups')}
-    return dict(canales_por_territorio=territories,entidades_por_territorio=entities,verificaciones=ages,errores_por_motivo=dict(errors.most_common()),
+    calendars=Counter()
+    for row in c.execute('''SELECT s.counts FROM calendar_stats s JOIN organization_channels ch ON s.channel=ch.id
+                             JOIN organizations o ON ch.organization_id=o.id WHERE ch.enabled AND o.status='active' '''):
+        calendars.update(json.loads(row[0]))
+    return dict(ultima_lectura_calendarios=dict(calendars),canales_por_territorio=territories,entidades_por_territorio=entities,verificaciones=ages,errores_por_motivo=dict(errors.most_common()),
                 canales_en_espera=c.execute("""SELECT count(*) FROM organization_channels
                     WHERE enabled AND failures>0 AND kind NOT IN ('instagram','github') AND datetime(next_check_at)>datetime('now')""").fetchone()[0],
                 automaticos_por_dominio=dict(origins.most_common()),

@@ -205,6 +205,105 @@
       "url": "https://web.ub.edu/ca/web/associacions-estudiants/grups",
       "university": "Universitat de Barcelona",
       "city": "Barcelona"
+    },
+    {
+      "adapter": "ceet",
+      "url": "https://ceet.org.es/quienes-somos/socios/",
+      "campuses": [
+        {
+          "school": "Escuela Técnica Superior de Ingenieros Industriales y de Telecomunicación",
+          "university": "Universidad de Cantabria",
+          "city": "Santander",
+          "source": "https://web.unican.es/centros/etsiit/informacion-general",
+          "campus": "ETS de Ingenieros Industriales y de Telecomunicación",
+          "address": "39005 Santander",
+          "channel": false
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingeniería Industrial, Informática y Telecomunicación",
+          "university": "Universidad Pública de Navarra",
+          "city": "Pamplona",
+          "source": "https://www.pamplona.es/entidades/escuela-superior-de-ingenieria-industrial-informatica-y-telecomunicacion-de-la",
+          "campus": "Escuela Superior de Ingeniería Industrial, Informática y Telecomunicación de la Universidad Pública de Navarra",
+          "address": "31006 - PAMPLONA",
+          "channel": false
+        },
+        {
+          "school": "Escuela de Ingeniería y Arquitectura",
+          "university": "Universidad de Zaragoza",
+          "city": "Zaragoza",
+          "source": "https://ceeina.unizar.es/",
+          "campus": "Consejo de Estudiantes de la EINA",
+          "address": "50018 Zaragoza",
+          "channel": true
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingenieros de Telecomunicación",
+          "university": "Universidad Politécnica de Madrid",
+          "city": "Madrid",
+          "source": "https://dat.etsit.upm.es/",
+          "campus": "Delegación de Alumnos de la ETSIT-UPM",
+          "address": "28040, Madrid",
+          "channel": true
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingeniería de Telecomunicación",
+          "university": "Universidad Politécnica de Cartagena",
+          "city": "Cartagena",
+          "source": "https://teleco.upct.es/delegacion-de-estudiantes",
+          "campus": "Delegación de Estudiantes -Escuela Técnica Superior de Ingeniería de Telecomunicación",
+          "address": "30202 - Cartagena",
+          "channel": true
+        }
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://consellestudiants.uib.cat/",
+      "id": "consell-uib",
+      "university": "Universitat de les Illes Balears",
+      "name": "Consell d'Estudiants · UIB",
+      "quote": "El Consell d'Estudiants (Cd'E) és l'òrgan de representació dels alumnes",
+      "city": "Palma",
+      "location": "07122 Palma",
+      "links": [
+        "https://consellestudiants.uib.cat/"
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://www.unirioja.es/organos-de-gobierno/consejo-de-estudiantes/",
+      "id": "ceur",
+      "university": "Universidad de La Rioja",
+      "name": "Consejo de Estudiantes de la Universidad de La Rioja",
+      "quote": "Consejo de Estudiantes de la Universidad de La Rioja (CEUR) es uno de los pilares fundamentales de la representación estudiantil",
+      "city": "Logroño",
+      "location": "26006 Logroño",
+      "links": []
+    },
+    {
+      "adapter": "council",
+      "url": "https://feetce.ugr.es/estudiantes/delegacion",
+      "id": "defeetce",
+      "university": "Universidad de Granada",
+      "name": "Delegación de Estudiantes de la Facultad de Educación, Economía y Tecnología de Ceuta",
+      "quote": "La Delegación de Estudiantes de la Facultad de Educación, Economía y Tecnología es el organismo encargado de representar oficialmente al estudiantado",
+      "city": "Ceuta",
+      "location": "Facultad de Educación, Economía y Tecnología de Ceuta",
+      "links": [
+        "https://www.instagram.com/defeetce/"
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://dge.ugr.es/representantes/delegaciones-centro",
+      "id": "facisoj-melilla",
+      "university": "Universidad de Granada",
+      "name": "Delegación de Estudiantes de la Facultad de Ciencias Sociales y Jurídicas de Melilla",
+      "quote": "FACULTAD DE CIENCIAS SOCIALES Y JURÍDICAS DE MELILLA DELEGADO:",
+      "city": "Melilla",
+      "location": "FACULTAD DE CIENCIAS SOCIALES Y JURÍDICAS DE MELILLA",
+      "links": []
     }
   ],
   "events": [
@@ -381,6 +480,7 @@
       "program": "imaginPlanet Challenge",
       "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html",
       "quote": "estudiantes del Máster Universitario",
+      "founderPrefix": "Myko, el proyecto de construcción sostenible ideado y realizado por",
       "stage": "proyecto",
       "stageQuote": "Myko, el proyecto de construcción sostenible",
       "published": "26/06/2025"
@@ -398,6 +498,7 @@
     }
   ],
   "watch": [
+    {"adapter": "ioai", "url": "https://ioai-spain.org/es/"},
     {"adapter": "rss", "section": "student_security", "publisher": "Tecnología Educativa · Canarias", "url": "https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/category/ciberseguridad/feed/"},
     {"adapter": "hack_directory", "url": "https://saraoia.com/hackathons"},
     {"adapter": "school_visits", "url": "https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes"},

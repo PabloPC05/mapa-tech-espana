@@ -475,3 +475,75 @@ def ciberseg(c,src,doc):
 
 
 SOURCES.update(cyberlehia=cyberlehia,ciberseg=ciberseg)
+
+
+def ioai(c,src,doc):
+    """El enlace «El ciclo» distingue la convocatoria española del archivo y la final mundial."""
+    from student import document,plain
+    url,_,soup=doc
+    links={urljoin(url,a['href']) for a in soup.select('a[href]') if plain(a).startswith('El ciclo ')}
+    if len(links)!=1 or url!=src['url']:raise ValueError('Ciclo IOAI ambiguo')
+    target=links.pop()
+    stamp=re.fullmatch(r'https://ioai-spain\.org/es/competitions/ioai-(20\d\d)-(20\d\d)/',target)
+    if not stamp or int(stamp[2])!=int(stamp[1])+1:raise ValueError('Edición IOAI desconocida')
+    page=document(target)
+    if page[0]!=target:raise ValueError('Cambio de edición IOAI')
+    ioai_sessions(c,page,*stamp.groups())
+
+
+def ioai_sessions(c,doc,first_year,last_year):
+    from student import save_event,key,hold,plain,supplement
+    url,text,soup=doc
+    edition='IOAI España '+first_year+'–'+last_year
+    hero=soup.select_one('#hero')
+    if not hero or edition not in plain(hero):raise ValueError('Edición IOAI sin confirmar')
+    audience=require(r'estudiantes de secundaria entrenan y prueban modelos reales de IA',text)[0]
+    if STOP.search(text):return rastreo.review_status(c,url,text)
+    months='ene feb mar abr may jun jul ago sept oct nov dic'.split()
+    seats=re.search(r'La final nacional y el campamento de selección son presenciales, en ([^.,?;]+)\.',text)
+    calendar=' '.join(plain(node) for node in soup.select('summary.cycle-phases_row'))
+    if not calendar:raise ValueError('Calendario IOAI ausente')
+    for title in ('Fase 1','Fase 2','Final nacional','Campamento de selección'):
+        match=list(re.finditer(r'\b'+re.escape(title)+r' (\d{1,2}) [–-] (\d{1,2}) ([a-z]+) (20\d\d)\b',text))
+        if not match:continue
+        if len(match)!=1 or match[0][3] not in months:
+            hold(c,'event',url,'ambiguous_dates',dict(phase=title))
+            continue
+        slot=match[0]
+        if title!='Campamento de selección' and slot[0] not in calendar:continue
+        if slot[4] not in (first_year,last_year):continue
+        start,end=[date(int(slot[4]),months.index(slot[3])+1,int(n)) for n in slot.group(1,2)]
+        if end<descubrir.today() or end<start:continue
+        name=edition+' · '+title
+        ident=key('ioai',edition,title)
+        item=dict(name=name,type='Competiciones',url=url,start=str(start),end=str(end))
+        fields=dict(name=(name,slot[0]),edition=(edition,edition),eligibility=('audience',audience),
+                    start=(str(start),slot[0]),end=(str(end),slot[0]))
+        if title.startswith('Fase'):
+            online=re.match(r' La fase '+title[-1]+r' (?:también )?se celebra en línea\b',text[slot.end():])
+            conflict=re.search(r'la fase regional puede realizarse en un centro autonómico u online',text,re.I)
+            if not online or (title=='Fase 2' and conflict):
+                hold(c,'event',url,'modality_review',dict(phase=slot[0],quote=conflict[0] if conflict else None))
+                continue
+            item.update(city=None,region='España',modality='online')
+            fields.update(modality=('online',online[0]),region=('España',edition))
+        else:
+            city=geografia.canonical_city(seats[1]) if seats else None
+            if not city:
+                hold(c,'event',url,'venue_review',dict(phase=slot[0]))
+                continue
+            item['city']=city
+            fields['city']=(city,seats[0])
+            if title=='Campamento de selección':
+                if not text.startswith(' Los estudiantes invitados',slot.end()):continue
+                fields['eligibility']=('audience',slot[0]+' Los estudiantes invitados')
+        # La inscripción inicial no es una convocatoria abierta para las fases por invitación.
+        if title=='Fase 1':
+            anchor=next((a for a in hero.select('a[href]') if plain(a)=='Inscribirse'),None)
+            if anchor and urljoin(url,anchor['href'])=='https://ioai-spain.org/es/sign-up/':
+                item['registration']=dict(url=urljoin(url,anchor['href']),source=url)
+        if save_event(c,ident,item,None,doc,fields,reschedule=True) and item.get('registration'):
+            supplement(c,'event',ident,(url,str(anchor),'a[href]'),'registration.url',item['registration']['url'],str(anchor))
+
+
+SOURCES['ioai']=ioai

@@ -62,7 +62,8 @@ def normalize(source, title, description, url, start, end, location, organizer=N
         return
     item = dict(name=title, description=description, url=target, location=location,
                 startDate=start, endDate=end, organizer=organizer)
-    record = descubrir.parse(item, source['url'], allow_external=external)
+    record = descubrir.parse(item, source['url'], allow_external=external,
+                             student_calendar=bool(source.get('_club_calendar')))
     if not record:
         count(source, 'fecha_descartada' if event_place(item)[0] else 'sin_municipio')
     return record
@@ -273,7 +274,7 @@ def meetup_detail(source, event, organizer, description):
                 count(source,'fuera_de_zona')
                 return
             item['description'] = description or item.get('description')
-            record = descubrir.parse(item, url)
+            record = descubrir.parse(item, url, student_calendar=bool(source.get('_club_calendar')))
             if not record:
                 count(source, 'descartados')
                 return
@@ -302,6 +303,7 @@ def calendar(source, fallback=None):
     if source.get('_capture'):
         source['_cancelled']=[calendar_uid(e,cancelled=True) for e in data.walk('VEVENT')
                               if str(e.get('STATUS')).upper()=='CANCELLED' or str(data.get('METHOD')).upper()=='CANCEL']
+        source['_excluded']=excluded_instances(data)
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return
@@ -357,7 +359,11 @@ def calendar(source, fallback=None):
             point=coords(city,{})
             zone=ZoneInfo('Atlantic/Canary' if point and point[1]<30 else source.get('timezone','Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
-        result=normalize(source, title, description, event.get('URL') or fallback,
+        target=event.get('URL') or fallback
+        if not target and source.get('_club_calendar') and event.get('UID'):
+            # No inventar un enlace de detalle. La agenda y el UID identifican la fuente.
+            target=source['url']
+        result=normalize(source, title, description, target,
                         start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
         if result and source.get('_capture') and isinstance(start,dt.datetime) and not ('DTEND' in event or 'DURATION' in event):
             result.update(end=None,endUnknown=True)
@@ -368,13 +374,34 @@ def calendar(source, fallback=None):
         yield result
 
 
+def instance_key(uid,stamp):
+    if isinstance(stamp,dt.datetime) and stamp.tzinfo:stamp=stamp.astimezone(dt.timezone.utc)
+    return uid+'#'+stamp.isoformat()
+
+
+def excluded_instances(data):
+    """Una EXDATE explícita excluye esa instancia salvo que exista una excepción movida."""
+    excluded=set()
+    replacements=set()
+    for event in data.walk('VEVENT'):
+        uid=str(event.get('UID') or '')
+        if not uid:continue
+        if 'RECURRENCE-ID' in event:
+            replacements.add((uid,calendar_uid(event)))
+            continue
+        dates=event.get('EXDATE',[])
+        for prop in dates if isinstance(dates,list) else [dates]:
+            for value in prop.dts:
+                excluded.add((uid,instance_key(uid,value.dt)))
+    return sorted(excluded-replacements)
+
+
 def calendar_uid(event,*,cancelled=False):
     uid=str(event.get('UID') or '')
     if not uid:return None
     if 'RECURRENCE-ID' in event or not cancelled and ('RRULE' in event or 'RDATE' in event):
         stamp=event.decoded('RECURRENCE-ID' if 'RECURRENCE-ID' in event else 'DTSTART')
-        if isinstance(stamp,dt.datetime) and stamp.tzinfo:stamp=stamp.astimezone(dt.timezone.utc)
-        return uid+'#'+stamp.isoformat()
+        return instance_key(uid,stamp)
     return uid
 
 
