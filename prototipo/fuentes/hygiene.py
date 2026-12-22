@@ -52,6 +52,12 @@ def maintain(c,stamp,mail=None):
     since=midnight.astimezone(timezone.utc).isoformat()
     c.execute("""UPDATE events SET status='archived',status_reason='past',state='past'
         WHERE (state='past' AND status='active') OR (state='confirmed' AND end<CASE WHEN timezone='Atlantic/Canary' THEN ? ELSE ? END)""",(canary,today))
+    for ident,url,estimate in c.execute("""SELECT id,source_url,json_extract(payload,'$.expectedStart')
+            FROM events WHERE status='active' AND state='pending' AND start IS NULL
+            AND date(json_extract(payload,'$.expectedStart'))<CASE WHEN timezone='Atlantic/Canary'
+            THEN ? ELSE ? END""",(canary,today)).fetchall():
+        hold(c,'event',url,'expired_estimate',dict(id=ident,expectedStart=estimate))
+        c.execute("UPDATE events SET status='pending',status_reason='expired_estimate' WHERE id=?",(ident,))
     for ident,url,start in c.execute("""SELECT id,source_url,start FROM events WHERE status='active'
             AND state='confirmed' AND end IS NULL AND start<CASE WHEN timezone='Atlantic/Canary'
             THEN ? ELSE ? END""",(canary,today)).fetchall():

@@ -98,9 +98,27 @@ def limited_output(command,timeout=12):
             if proc.poll() is None:proc.kill()
 
 
+def pause_domain(domain,retry):
+    from email.utils import parsedate_to_datetime
+    now=time.time()
+    try:
+        until=now+int(retry) if retry.isdigit() else parsedate_to_datetime(retry).timestamp()
+    except (ValueError,TypeError,OverflowError,OSError):
+        until=now+900
+    try:atomic(rate_path(domain),str(max(now+1,until)).encode())
+    except OSError:pass
+
+
+def rate_path(domain):
+    return HTTP_CACHE/hashlib.sha256(('retry-after:'+domain).encode()).hexdigest()
+
+
 def request(url,binary=False,*,clean=False,html=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
+    try:until=float(rate_path(domain).read_text())
+    except (ValueError,OSError):until=0
+    if until>time.time():raise ValueError('HTTP 429')
     try:ip=socket.gethostbyname(domain)
     except socket.gaierror:
         ip=socket.getaddrinfo(domain,443,socket.AF_INET6,socket.SOCK_STREAM)[0][4][0]
@@ -114,9 +132,13 @@ def request(url,binary=False,*,clean=False,html=False):
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
     raw = limited_output(['curl','-q','-gs','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
-        *headers,'-w',('\n%{content_type}' if html else '')+'\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
+        *headers,'-w',('\n%{content_type}' if html else '')+'\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}\nretry-after:%header{retry-after}',
         '--',url],timeout=12)
+    body_headers,separator,retry=raw.rpartition(b'\nretry-after:')
+    if separator and b'\n' not in retry:raw=body_headers
+    else:retry=b''
     text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+    if status==b'429':pause_domain(domain,retry.decode('ascii','replace').strip())
     if html:
         text,mime=text.rsplit(b'\n',1)
         if status==b'304' or (status==b'200' and mime.partition(b';')[0].strip().lower() not in (b'text/html',b'application/xhtml+xml')):

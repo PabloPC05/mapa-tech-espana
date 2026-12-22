@@ -419,6 +419,10 @@ def directories(c,src,doc):
     if kind in {'gdg','upm','ieee'} and not extracted:raise ValueError('Directorio sin organizaciones reconocibles')
 
 def monitored(c,src,doc):
+    if isinstance(doc,ValueError) and str(doc) in ('HTTP 404','HTTP 410'):
+        for row in c.execute("SELECT id,source_url FROM events WHERE status='active'"):
+            if rastreo.same_url(row['source_url'],src['url']):
+                hold(c,'event',src['url'],'missing_detail',dict(id=row['id']))
     if src['adapter']=='recheck':
         # El sondeo directo no debe alterar la rotación ni la salud del índice.
         src=dict(src,url=src['url']+'#osix-recheck')
@@ -588,8 +592,18 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
     if old and rastreo.same_url(old['source_url'],item['url']):
         item['url']=old['source_url']
     if old and old['status'] in ('archived','quarantine'):return
-    if (not old or old['start']!=item.get('start') or old['name']!=item.get('name')
-            or json.loads(old['payload']).get('city')!=item.get('city')) and rastreo.duplicate(c,item,ident):
+    if old and old['state']=='postponed' and item.get('start') and old['status']=='active':
+        before=json.loads(old['payload'])
+        if before.get('previousStart')==item['start'] or 'session' in fields:
+            hold(c,'event',doc[0],'postponement_conflict',dict(id=ident,proposed=item['start']))
+            return
+    # Incluir sede y hora en la comprobación previa. Si dos fichas convergen,
+    # conservar la última versión íntegra hasta poder resolver su identidad.
+    before=json.loads(old['payload']) if old else {}
+    if (not old or any(before.get(k)!=item.get(k) for k in ('name','start','city','region','place','startAt'))
+            or old['status']=='pending') and rastreo.duplicate(c,item,ident):
+        if old and old['status']=='active' and (old['name'],old['start'],before.get('city'))==(item.get('name'),item.get('start'),item.get('city')):
+            return
         if old and old['status']=='active':
             rastreo.review_status(c,old['source_url'],doc[1],ident=ident,reason='possible_duplicate',source=doc[0])
         return
@@ -817,7 +831,20 @@ def event(c,src,doc):
         item.update(organizer=src['organizer'])
         fields['organizer']=(src['organizer'],src['organizerQuote'])
         return showcase(c,src,item,doc,fields)
-    if not save_event(c,ident,item,org,doc,fields):return
+    extra=[]
+    if org and src['quote']==label:
+        # El título por sí solo no prueba quién organiza. Vincular al canal y
+        # conservar también la acreditación del colectivo en la revisión.
+        proof_row=c.execute("""SELECT e.source_url,d.body,e.quote FROM evidence e JOIN documents d
+            ON d.digest=e.document_sha256 JOIN organizations o ON o.id=e.organization_id
+            WHERE o.id=? AND o.status='active' AND e.field_path='eligibility' AND e.quote IS NOT NULL
+            ORDER BY e.id DESC LIMIT 1""",(org,)).fetchone()
+        if not proof_row or not any(rastreo.same_url(r[0],url) for r in c.execute(
+                "SELECT url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL",(org,))):
+            return hold(c,'event',url,'organizer_review',dict(id=ident))
+        del fields['eligibility']
+        extra.append(((proof_row[0],proof_row[1],None),'eligibility','organizer',proof_row[2]))
+    if not save_event(c,ident,item,org,doc,fields,extra_proofs=extra):return
     rastreo.signup(c,ident,url,item,signup)
     if interval:
         if item.get('place') and 'place.venue' not in fields:
@@ -1051,6 +1078,8 @@ def channels(c,config,scheduled=False):
                 rastreo.exclude_instance(c,src['organization_id'],src['url'],series,uid,src['_raw'],src.get('_source'))
             for uid in src.get('_cancelled',()):
                 rastreo.cancel_uid(c,src['organization_id'],src['url'],uid,src['_raw'],source=src.get('_source'))
+            if src.get('_complete_calendar') and not src.get('_issues'):
+                rastreo.check_calendar_index(c,src)
         else:
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
@@ -1126,6 +1155,15 @@ def refresh(c,scheduled=False):
     import submit
     config=configuration(c)
     started=now()
+    if scheduled:
+        for group in ('directories','events','startups','watch'):
+            def ready(src):
+                row=c.execute("""SELECT last_attempt,failures FROM monitor_failures
+                              WHERE url=? AND kind=?""",(src['url'],src['adapter'])).fetchone()
+                if not row:return True
+                delay=min(86400,1800*2**min(6,row[1]-1))
+                return (datetime.fromisoformat(started)-datetime.fromisoformat(row[0])).total_seconds()>=delay
+            config[group]=[s for s in config[group] if ready(s)]
     submit.revalidate(c)
     for name,handler in [('directories',directories),('events',event),('startups',startup)]:
         each(c,config[name],handler)

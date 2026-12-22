@@ -304,6 +304,8 @@ def calendar(source, fallback=None):
         source['_cancelled']=[calendar_uid(e,cancelled=True) for e in data.walk('VEVENT')
                               if str(e.get('STATUS')).upper()=='CANCELLED' or str(data.get('METHOD')).upper()=='CANCEL']
         source['_excluded']=excluded_instances(data)
+        source['_calendar_uids']={str(e['UID']) for e in data.walk('VEVENT') if e.get('UID')}
+        source['_complete_calendar']=str(data.get('METHOD','PUBLISH')).upper()=='PUBLISH'
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return

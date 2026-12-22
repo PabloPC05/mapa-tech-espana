@@ -226,7 +226,8 @@ def detail(c,src,doc):
 def finish(c,src,doc):
     url,text,soup=doc
     if domain(url)!=domain(src['url']):raise ValueError('Cambio del sitio oficial')
-    if STOP.search(text):return rastreo.review_status(c,url,text)
+    if programas.status_notice(c,doc):return
+    if STOP.search(text):return review(c,url,'status_review')
     if src['stamp']+' GRAN FINAL en '+src['city'] not in text:return
     scope=re.search(r'dirigido a alumnos de .{1,45}Bachillerato, FP',text,re.I)
     if not scope or src['title'] not in text:return

@@ -94,7 +94,7 @@ def differences(c,data):
     table=student.TABLE.get(data['type'])
     if not table:return []
     result=[]
-    for row in c.execute(f"SELECT * FROM {table} WHERE status='active'"):
+    for row in c.execute(f"SELECT * FROM {table} WHERE status IN ('active','quarantine')"):
         if not rastreo.same_url(row['source_url'],data['source']):continue
         changes={}
         previous=dict(row)
@@ -111,7 +111,7 @@ def differences(c,data):
                 val={'EventCancelled':'cancelled','EventPostponed':'postponed','EventScheduled':'confirmed'}.get(status,status)
             if val!=previous[col]:changes[key]=dict(previous=previous[col],suggested=val)
         revision=c.execute(f"SELECT max(id) FROM revisions WHERE {data['type']}_id=?",(row['id'],)).fetchone()[0]
-        result.append(dict(id=row['id'],kind=data['type'],revision=revision,changes=changes))
+        result.append(dict(id=row['id'],kind=data['type'],revision=revision,status=row['status'],changes=changes))
     return result
 
 
@@ -195,8 +195,12 @@ def approve(c,ident,path):
             matching=[r for r in before if target and r['id']==target]
             if len(matching)!=1 or not matching[0]['revision'] or matching[0]['revision']!=decision.get('revision'):
                 raise ValueError('Revisar la versión actual de la ficha')
-        old=c.execute(f"SELECT * FROM {table} WHERE id=? AND status='active'",(target,)).fetchone() if target else None
+        old=c.execute(f"SELECT * FROM {table} WHERE id=? AND status IN ('active','quarantine')",(target,)).fetchone() if target else None
         if old:
+            # La aprobación ya contrastó fuente, huella y revisión. Una excepción
+            # posterior revierte el cambio provisional junto con la solicitud.
+            if old['status']=='quarantine':
+                c.execute(f"UPDATE {table} SET status='pending' WHERE id=?",(target,))
             c.execute('DELETE FROM approved_sources WHERE kind=? AND entity_id=?',(kind,target))
         city=fields.get('city')
         if kind!='startup' and (not city or city not in text or not student.town(c,city)):raise ValueError('Municipio sin cita')
@@ -206,7 +210,7 @@ def approve(c,ident,path):
             if club:
                 org=c.execute("SELECT name FROM organizations WHERE id=? AND status='active'",(club,)).fetchone()
                 if not org:raise ValueError('Organización sin acreditar')
-                if not old and (org['name'] not in quote or not re.search(r'organiza|organized by|organitza',quote,re.I)):
+                if (not old or old['status']=='quarantine') and (org['name'] not in quote or not re.search(r'organiza|organized by|organitza',quote,re.I)):
                     raise ValueError('No consta el organizador')
         if not club and not re.search(r'estudiant|alumnado|alumnos|student|estudant|graduad|titulad|egresad',quote,re.I):
             raise ValueError('Sin prueba explícita de ámbito')

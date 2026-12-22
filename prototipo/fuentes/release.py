@@ -234,6 +234,9 @@ def publish(c,root,*,migrate=False,assets_override=None):
                      'organizations':{'no_activity'},'events':{'cancelled','osix_featured'}}
             retired={r[0] for r in c.execute(f"SELECT id,status_reason FROM {kind} WHERE status='archived'")
                      if r[1] in reasons[kind]}
+            if kind=='events':
+                retired.update(r[0] for r in c.execute("""SELECT id FROM events WHERE status='pending'
+                    AND status_reason IN ('unknown_duration','expired_estimate')"""))
             check_decline([x for x in previous if x.get('id') not in retired],counts[kind],kind,datetime.now(timezone.utc))
     cancelled=cancellations(c)
     news=actualidad.latest(c)

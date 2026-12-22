@@ -408,3 +408,27 @@ class Review(TestCase):
         student.save_event(self.c,'taller',item,org,(feeds[0],'Taller','VEVENT'),dict(eligibility=('organizer','Taller')))
         channels,_=rastreo.coverage(self.c,{})
         self.assertEqual(sum(r['sin_actividad_acreditada'] for r in channels),1)
+
+    def test_recover_quarantine(self):
+        for kind,fields in [
+            ('event',self.event),
+            ('organization',dict(name='Club',quote='Club de estudiantes',city='Madrid',category='Club',university='Universidad de Ejemplo')),
+            ('startup',dict(name='Idea',quote='Idea fundada por estudiantes',university='Universidad de Ejemplo',
+                            program='Programa',published='21/12/2026',stage='proyecto',stageQuote='proyecto'))]:
+            with self.subTest(kind=kind):
+                ident,raw,url=self.request(kind,fields)
+                with patch('estilos.fetch',return_value=(raw,url)):submit.approve(self.c,ident,self.path)
+                table=student.TABLE[kind]
+                target=self.c.execute(f'SELECT id FROM {table}').fetchone()[0]
+                self.c.execute(f"UPDATE {table} SET status='quarantine',status_reason='review' WHERE id=?",(target,))
+                ident,raw,url=self.request(kind,fields)
+                snapshot=json.loads(self.c.execute('SELECT draft_json FROM submissions WHERE id=?',(ident,)).fetchone()[0])
+                self.assertEqual([row['id']for row in snapshot['differences']],[target])
+                revision=snapshot['differences'][0]['revision']
+                decision=dict(json.loads(self.path.read_text()),target=target)
+                with patch('estilos.fetch',return_value=(raw,url)):
+                    self.path.write_text(json.dumps(dict(decision,revision=revision-1)))
+                    with self.assertRaises(ValueError):submit.approve(self.c,ident,self.path)
+                    self.path.write_text(json.dumps(dict(decision,revision=revision)))
+                    submit.approve(self.c,ident,self.path)
+                self.assertEqual(self.c.execute(f"SELECT status FROM {table} WHERE id=?",(target,)).fetchone()[0],'active')

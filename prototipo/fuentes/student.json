@@ -498,6 +498,7 @@
     }
   ],
   "watch": [
+    {"adapter": "aptt", "url": "https://aptecnotoledo.wixsite.com/aptt", "coverageRegion": "Castilla-La Mancha"},
     {"adapter": "ioai", "url": "https://ioai-spain.org/es/"},
     {"adapter": "rss", "section": "student_security", "publisher": "Tecnología Educativa · Canarias", "url": "https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/category/ciberseguridad/feed/"},
     {"adapter": "hack_directory", "url": "https://saraoia.com/hackathons"},

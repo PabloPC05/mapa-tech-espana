@@ -190,3 +190,109 @@ class Continuidad(TestCase):
         self.assertNotIn('registration',training)
         self.assertEqual(self.c.execute("SELECT count(*) FROM review_queue WHERE reason='modality_review'").fetchone()[0],1)
         rastreo.verify_documents(self.c)
+
+    def test_planned_date_is_not_confirmation(self):
+        import hygiene
+        from datetime import datetime,timezone
+        root='https://aptecnotoledo.wixsite.com/aptt'
+        target=root+'/single-post/olimpiada'
+        heading='Lanzamiento de la II Olimpiada de la Tecnología Curso: 2026/27'
+        listing=page(root,f'<a href="{target}">{heading}</a>')
+        article=heading+'. II Olimpiada de Tecnología de Toledo, una iniciativa dirigida al alumnado de ESO y Bachillerato. Una final presencial en las instalaciones de la EIIA de Toledo, prevista para el 15 de junio de 2027.'
+        src=dict(adapter='aptt',url=root)
+        def run(body):
+            with patch.object(student,'document',return_value=page(target,body)):
+                student.watch(self.c,src,listing)
+        run(article)
+        first,=self.events()
+        self.assertIsNone(first['start'])
+        self.assertIn('prevista',first['expected'])
+        hygiene.maintain(self.c,datetime(2027,6,16,tzinfo=timezone.utc))
+        self.assertFalse(self.events())
+        run(article.replace('prevista para el 15','que se celebrará el 19'))
+        second,=self.events()
+        self.assertEqual((second['id'],second['start']),(first['id'],'2027-06-19'))
+
+    def test_incomplete_registration_does_not_cancel_competition(self):
+        import programas
+        body="""CyberLehia 2027 Fases de la competición
+        Puede participar cualquier alumna o alumno de Centros Integrados de Formación Profesional de Euskadi.
+        Primera fase (Online CTF): Del 14 al 18 de enero.
+        Final: El 17 de marzo. Sede de la final: Bilbao ."""
+        for extra in ('','. Si faltan datos, la inscripción quedará anulada.'):
+            programas.cyberlehia(self.c,dict(url=self.url),page(self.url,body+extra))
+            self.assertEqual(len(self.events()),2)
+
+    def test_revisit_supplies_end(self):
+        self.detail(endDate=None)
+        self.assertIsNone(self.events()[0]['end'])
+        html='<script type="application/ld+json">'+json.dumps(self.row)+'</script>'
+        rastreo.check_status(self.c,{'url':self.url},page(self.url,html))
+        self.assertEqual([r['end'] for r in self.events()],['2027-01-11'])
+
+    def test_stale_feed_after_postponement(self):
+        self.calendar()
+        self.detail(eventStatus='https://schema.org/EventPostponed')
+        self.assertIsNone(self.events()[0]['start'])
+        self.calendar()
+        self.assertIsNone(self.events()[0]['start'])
+
+    def test_duplicate_after_venue_change(self):
+        def event(oid,venue):
+            link=f'https://{oid}.example.org/'
+            data=dict(name='Taller de Linux',type='Talleres',url=link,city='Madrid',start='2027-01-11',end='2027-01-11',
+                      place=dict(venue=venue))
+            student.save_event(self.c,oid,data,self.org,(link,'Club de estudiantes',None),
+                               dict(eligibility=('organizer','Club de estudiantes')))
+        event('a','Centro Norte')
+        event('b','Centro Sur')
+        self.assertEqual(len(self.events()),2)
+        event('b','Centro Norte')
+        rastreo.audit_records(release.rows(self.c))
+        self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='possible_duplicate'").fetchone())
+
+    def test_decline_after_known_transition(self):
+        import hygiene
+        from datetime import datetime,timezone
+        student.startup(self.c,dict(name='Demo',university='Universidad',program='Aula',quote='Demo creado por estudiantes',
+            stage='proyecto',stageQuote='proyecto'),(self.url,'Demo creado por estudiantes, proyecto Aula',None))
+        self.detail(endDate=None)
+        for day in ('2027-02-01','2027-03-01'):
+            self.detail(url=self.url+'/'+day,startDate=day,endDate=day,name='Taller de Linux '+day)
+        self.assertEqual(len(self.events()),3)
+        with TemporaryDirectory() as temp:
+            path=Path(temp)
+            (path/'index.html').write_text('<a href="agenda/">Agenda</a>')
+            release.publish(self.c,path,migrate=True)
+            hygiene.maintain(self.c,datetime(2027,1,16,tzinfo=timezone.utc))
+            self.assertEqual(len(self.events()),2)
+            release.publish(self.c,path)
+
+    def test_calendar_removal_needs_review(self):
+        self.calendar()
+        raw='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n'
+        with patch('conectores.fetch',return_value=(raw,self.feed)):
+            student.channels(self.c,{'events':[]})
+        self.assertEqual(len(self.events()),1)
+        self.assertIsNotNone(self.c.execute("SELECT id FROM review_queue WHERE reason='missing_uid'").fetchone())
+
+    def test_not_found_review(self):
+        self.detail()
+        student.monitored(self.c,dict(url=self.url,adapter='recheck'),ValueError('HTTP 404'))
+        self.assertTrue(self.c.execute("SELECT id FROM review_queue WHERE source=? AND reason='missing_detail'",(self.url,)).fetchone())
+        self.assertEqual(len(self.events()),1)
+
+    def test_morning_label(self):
+        import programas
+        body='''2026/27 FIRST <div class="elementor-accordion-item">
+        <h3 class="elementor-tab-title">FLL Madrid</h3>
+        <table><tr><td>FIRST LEGO League</td><td>15 de enero de 2027 (MAÑANA)</td></tr></table></div>'''
+        programas.first_calendar(self.c,page(self.url,body),(self.url,'Para estudiantes','estudiantes'))
+        self.assertEqual([r['start']for r in self.events()],['2027-01-15'])
+
+    def test_organizer_proof_is_not_just_name(self):
+        student.channel(self.c,self.org,self.url,self.url)
+        source=dict(id='club-hack',name='Club',city='Madrid',organization=self.org,quote='Club',type='Hackathons',dates='11 de enero de 2027')
+        student.event(self.c,source,page(self.url,'Club Madrid 11 de enero de 2027'))
+        self.assertTrue(self.c.execute("""SELECT 1 FROM evidence WHERE field_path='eligibility'
+                   AND event_id='club-hack' AND quote='Club de estudiantes'""").fetchone())

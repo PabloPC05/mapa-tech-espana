@@ -9,6 +9,23 @@ DATE=r'(\d{1,2}) (?:de )?([a-záéíóú]+) (?:de )?(20\d\d)'
 STOP=re.compile(r'\b(?:cancelad[ao]s?|aplazad[ao]s?|suspendid[ao]s?|anulad[ao]s?|pospuest[ao]s?|cancel·lad[ae]s?|ajornad[ae]s?|adiad[ao]s?|cancelled|canceled|postponed)\b',re.I)
 
 
+def status_notice(c,doc):
+    """En páginas compartidas solo un aviso vinculado a la sesión permite retirarla."""
+    from student import plain,hold
+    url,text,soup=doc
+    # Una condición sobre el registro no equivale a una cancelación.
+    if not STOP.search(text):return False
+    if soup:
+        for heading in soup.select('h1,h2,h3,[role="alert"]'):
+            label=plain(heading)
+            match=re.fullmatch(r'(.+?)\s*[-:·–—]\s*('+STOP.pattern+r')[.!]?',label,re.I)
+            if match:
+                rastreo.review_status(c,url,text,name=match[1])
+                return True
+    hold(c,'event',url,'status_review',dict(reason='unscoped_notice'))
+    return True
+
+
 def day(stamp):
     match=re.fullmatch(DATE,stamp,re.I)
     if not match:return
@@ -144,7 +161,7 @@ def first_calendar(c,doc,audience):
             continue
         city,locality=loc
         dates={plain(row.select('td')[-1]) for row in block.select('tr') if len(row.select('td'))==2 and 'FIRST LEGO League' in plain(row)}
-        days={day(re.sub(r' \((?:Mañana|Tarde)\)$','',d,re.I)) for d in dates}
+        days={day(re.sub(r' \((?:Mañana|Tarde)\)$','',d,flags=re.I)) for d in dates}
         if STOP.search(raw):
             from student import key
             rastreo.review_status(c,url,raw,ident=key('program','first',(season,label)))
@@ -172,7 +189,7 @@ def first_calendar(c,doc,audience):
 
 def cansat(c,src,doc):
     url,text,_=doc
-    if STOP.search(text):return rastreo.review_status(c,url,text)
+    if status_notice(c,doc):return
     audience=require(r'desafía a estudiantes.{0,90}satélite',text)[0]
     match=require(r'(Final Nacional CanSat (20\d{2})) tendrá lugar en (.+?) los días (\d{1,2}) y '+DATE,text)
     city=geografia.canonical_city(match[3])
@@ -352,9 +369,7 @@ def cyberlehia(c,src,doc):
     final=require(r'Final: El (\d{1,2} de [a-z]+)\. Sede de la final: ([A-Za-záéíóúñ /-]+?)\s*\.',text)
     city=geografia.canonical_city(final[2])
     stamp=day(final[1]+' de '+year[1])
-    if STOP.search(text):
-        from student import hold
-        return rastreo.review_status(c,url,text)
+    if status_notice(c,doc):return
     if not city or not stamp or stamp<descubrir.today():return
     ident=key('cyberlehia','final',year[1])
     item=dict(name='CyberLehia '+year[1]+' · Final',url=url,type='Competiciones',city=city,start=str(stamp),end=str(stamp))
@@ -498,7 +513,7 @@ def ioai_sessions(c,doc,first_year,last_year):
     hero=soup.select_one('#hero')
     if not hero or edition not in plain(hero):raise ValueError('Edición IOAI sin confirmar')
     audience=require(r'estudiantes de secundaria entrenan y prueban modelos reales de IA',text)[0]
-    if STOP.search(text):return rastreo.review_status(c,url,text)
+    if status_notice(c,doc):return
     months='ene feb mar abr may jun jul ago sept oct nov dic'.split()
     seats=re.search(r'La final nacional y el campamento de selección son presenciales, en ([^.,?;]+)\.',text)
     calendar=' '.join(plain(node) for node in soup.select('summary.cycle-phases_row'))
@@ -547,3 +562,54 @@ def ioai_sessions(c,doc,first_year,last_year):
 
 
 SOURCES['ioai']=ioai
+
+
+def aptt(c,src,doc):
+    """El índice de la asociación mezcla convocatorias y resultados de distintos cursos."""
+    from student import plain,each
+    from urllib.parse import quote
+    url,_,soup=doc
+    if url.rstrip('/')!=src['url'].rstrip('/'):raise ValueError('Cambio del portal APTT')
+    candidates={}
+    for link in soup.select('a[href]'):
+        launch=re.fullmatch(r'Lanzamiento de la ([IVXL]+) Olimpiada de (?:la )?Tecnología.*?Curso:\s*(20\d\d)/(\d\d)',plain(link),re.I)
+        if not launch:continue
+        year=int(launch[2])+1
+        if year%100!=int(launch[3]) or year not in (descubrir.today().year,descubrir.today().year+1):continue
+        target=urlsplit(urljoin(url,link['href']))
+        if (target.scheme,target.netloc)!=('https','aptecnotoledo.wixsite.com') or not target.path.startswith('/aptt/single-post/'):continue
+        path=quote(target.path,safe='/%-')
+        href=target._replace(path=path,query='',fragment='').geturl()
+        candidates[href]=dict(adapter='aptt_detail',url=href,course=launch[0],number=launch[1],year=year)
+    if not candidates:raise ValueError('Sin convocatoria APTT vigente')
+    each(c,list(candidates.values()),aptt_final,nested=True)
+
+
+def aptt_final(c,src,doc):
+    from student import save_event,key,hold
+    url,text,_=doc
+    if url!=src['url'] or src['course'] not in text:raise ValueError('Curso distinto en la ficha de Toledo')
+    title=src['number']+' Olimpiada de Tecnología de Toledo'
+    audience=require(re.escape(title)+r', una iniciativa dirigida al alumnado de [^,]{1,62}Bachillerato',text)[0]
+    ident=key('aptt',src['year'],src['number'])
+    if STOP.search(text):return rastreo.review_status(c,url,text,ident=ident)
+    markers=list(re.finditer(r'final presencial en las instalaciones de la (EIIA de Toledo), (prevista para el|que se celebrará el) ('+DATE+r')',text))
+    when=day(markers[0][3]) if len(markers)==1 else None
+    if not when or when.year!=src['year']:
+        return hold(c,'event',url,'date_review',dict(name=title))
+    if when<descubrir.today():return
+    stamp=markers[0]
+    item=dict(name=title+' · Final',url=url,city='Toledo',type='Competiciones',place=dict(venue=stamp[1],source=url))
+    fields={'eligibility':('audience',audience),'city':('Toledo',stamp[0]),'name':(item['name'],title),
+            'place.venue':(stamp[1],stamp[0])}
+    if stamp[2].startswith('prevista'):
+        item.update(expected='Fecha prevista · '+stamp[3],expectedStart=str(when))
+        fields['expected']=(item['expected'],stamp[0])
+        fields['expectedStart']=(str(when),stamp[0])
+    else:
+        item.update(start=str(when),end=str(when))
+        fields['start']=fields['end']=(str(when),stamp[0])
+    save_event(c,ident,item,None,doc,fields,reschedule=True)
+
+
+SOURCES['aptt']=aptt

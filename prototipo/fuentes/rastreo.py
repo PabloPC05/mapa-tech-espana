@@ -264,6 +264,21 @@ def signup(c,ident,url,item,anchor):
         supplement(c,'event',ident,(url,anchor[1],'a[href]'),'registration.url',anchor[0],anchor[1])
 
 
+def check_calendar_index(c,src):
+    """El catálogo del club puede rotar. Una ausencia solo pide revisión."""
+    from student import hold
+    rows=c.execute("""SELECT e.id,coalesce(r.series,k.uid) FROM session_keys k
+        LEFT JOIN calendar_instances r USING(organization,feed,uid)
+        JOIN events e ON e.id=k.event_id WHERE k.organization=? AND k.feed=? AND e.status='active'""",
+        (src['organization_id'],src['url']))
+    for ident,uid in rows:
+        if uid not in src['_calendar_uids']:
+            hold(c,'event',src['url'],'missing_uid',dict(id=ident))
+        else:
+            c.execute("""DELETE FROM review_queue WHERE kind='event' AND source=? AND reason='missing_uid'
+                AND json_extract(draft,'$.id')=?""",(src['url'],ident))
+
+
 def exclude_instance(c,org,feed,series,uid,raw,source):
     from student import change
     row=c.execute("""SELECT e.* FROM calendar_instances r JOIN session_keys k USING(organization,feed,uid)
@@ -607,7 +622,7 @@ def check_status(c,src,doc):
             named=[r for r in c.execute("""SELECT id,name,payload,start,end,source_url FROM events
                 WHERE status='active' AND state IN ('confirmed','postponed')""")
                 if same_url(r['source_url'],url) and estilos.norm(r['name'])==estilos.norm(row['name'])]
-            matches=[r for r in named if r['start']==day and (not last or r['end']==last)
+            matches=[r for r in named if r['start']==day and (not last or not r['end'] or r['end']==last)
                      and (not city or json.loads(r['payload']).get('city')==city)]
             # Una ficha que reaparece tras aplazarse exige confirmar también su ámbito y lugar.
             if not matches and named and (multiple or len(named)>1):
@@ -628,6 +643,16 @@ def check_status(c,src,doc):
                     if 'OnlineEventAttendanceMode' not in str(row.get('eventAttendanceMode')):continue
                 elif not city:continue
                 if matches[0]['end'] and not last:continue
+                if not matches[0]['end'] and last:
+                    if last<day or (datetime.fromisoformat(last)-datetime.fromisoformat(day)).days>30:
+                        hold(c,'event',url,'date_review',row)
+                        continue
+                    # Solo se completa el fin comprobado, sin renovar el resto de datos.
+                    item.pop('endUnknown',None)
+                    item['end']=last
+                    supplement(c,'event',ident,(url,raw,'Event.endDate'),'end',last,raw)
+                    c.execute("""UPDATE events SET end=?,payload=?,updated_at=? WHERE id=? AND status='active' AND end IS NULL""",
+                              (last,json.dumps(item,ensure_ascii=False,sort_keys=True),now(),ident))
                 # Revalidación limitada a lo que la ficha confirma. No renovar la elegibilidad global.
                 supplement(c,'event',ident,(url,raw,'Event.startDate'),'start',day,raw)
                 c.execute('UPDATE events SET checked=? WHERE id=?',(now(),ident))
