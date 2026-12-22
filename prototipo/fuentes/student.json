@@ -130,6 +130,10 @@
       "url": "https://fsecosystem.es/equipos"
     },
     {
+      "adapter": "uma",
+      "url": "https://www.uma.es/asociaciones-de-estudiantes/cms/menu/listado-asociaciones/"
+    },
+    {
       "adapter": "uc3m",
       "url": "https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/"
     },
@@ -498,6 +502,30 @@
     }
   ],
   "watch": [
+    {
+      "adapter": "congreso_estudiantes",
+      "url": "https://www.unav.edu/web/FORUN"
+    },
+    {
+      "adapter": "congreso_estudiantes",
+      "url": "https://www.upv.es/noticias-upv/noticia-16185-congreso-agora-es.html"
+    },
+    {
+      "adapter": "filosofia",
+      "url": "https://lletres.ua.es/es/cultura/olimpiadas/olimpiadas-de-filosofia.html"
+    },
+    {
+      "adapter": "olimpiadas_us",
+      "url": "https://cat.us.es/orientacion/olimpiadas-del-conocimiento"
+    },
+    {
+      "adapter": "premios_unav",
+      "url": "https://www.unav.edu/noticias/-/contents/17/04/2026/la-universidad-premia-el-talento-emprendedor-de-sus-estudiantes-en-el-10-aniversario-de-innovation-factory/content/lovPblW1fC70/197048278"
+    },
+    {
+      "adapter": "formula_results",
+      "url": "https://fsecosystem.es/ediciones"
+    },
     {"adapter": "aptt", "url": "https://aptecnotoledo.wixsite.com/aptt", "coverageRegion": "Castilla-La Mancha"},
     {"adapter": "ioai", "url": "https://ioai-spain.org/es/"},
     {"adapter": "rss", "section": "student_security", "publisher": "Tecnología Educativa · Canarias", "url": "https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/category/ciberseguridad/feed/"},

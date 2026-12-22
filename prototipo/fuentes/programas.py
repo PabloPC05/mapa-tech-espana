@@ -40,12 +40,12 @@ def require(pattern,text):
 
 
 def audience_event(c,doc,program,edition,title,city,locality,start,end,when,eligibility,
-                   *,category='Competiciones',place=None,owner=None,registration=None,slot=None,site=None):
+                   *,category='Competiciones',place=None,owner=None,registration=None,slot=None,site=None,ident=None):
     from student import save_event,key,proof,town,supplement
     url,body,_=doc
     if not start or not end or end<start or end<descubrir.local_day(city) or not town(c,city):return
     if not (0<=(end-start).days<=30 and (start-descubrir.today()).days<=550):return
-    ident=key('program',program,edition)
+    ident=ident or key('program',program,edition)
     item=dict(name=title,url=url,city=city,type=category,start=str(start),end=str(end))
     fields=dict(name=(title,slot or title),city=(city,locality),start=(str(start),when),end=(str(end),when))
     if place:
@@ -143,7 +143,10 @@ def first_calendar(c,doc,audience):
     from student import plain,hold
     url,text,soup=doc
     season=require(r'20\d\d[/-]\d\d(?=\s*#?[A-Z])',text)[0]
+    from student import key
+    from listados import reconcile
     seen=set()
+    members=set()
     cards=0
     for block in soup.select('.elementor-accordion-item'):
         heading=block.select_one('.elementor-tab-title')
@@ -151,7 +154,16 @@ def first_calendar(c,doc,audience):
         cards+=1
         raw=plain(block)
         title=plain(heading)
-        label=re.split(r'\s*[–—-]\s*(?=\d|PENDIENTE)',title[4:],flags=re.I)[0].strip()
+        label=re.split(r'\s*[–—-]\s*(?=\d|PENDIENTE|'+STOP.pattern+r')',title[4:],flags=re.I)[0].strip()
+        # El prefijo territorial no identifica otra sede si el municipio es inequívoco.
+        short=re.sub(r'^(?:Región|Provincia|Ciudad) de ','',label,flags=re.I)
+        if short!=label and geografia.canonical_city(short):label=short
+        ident=key('program','first',(season,label))
+        if STOP.search(title):
+            members.add(ident)
+            if not c.execute("SELECT 1 FROM events WHERE id=? AND status='quarantine'",(ident,)).fetchone():
+                rastreo.review_status(c,url,raw,ident=ident)
+            continue
         match=re.search(r'DIRECCI[OÓ]N DE CELEBRACI[OÓ]N\s*:\s*(.*?)(?:\s*CONTACTO|$)',raw,re.I)
         address=match[1].strip() if match else ''
         loc=location(label,address)
@@ -163,8 +175,10 @@ def first_calendar(c,doc,audience):
         dates={plain(row.select('td')[-1]) for row in block.select('tr') if len(row.select('td'))==2 and 'FIRST LEGO League' in plain(row)}
         days={day(re.sub(r' \((?:Mañana|Tarde)\)$','',d,flags=re.I)) for d in dates}
         if STOP.search(raw):
-            from student import key
-            rastreo.review_status(c,url,raw,ident=key('program','first',(season,label)))
+            members.add(ident)
+            if re.search(r'(?:evento|torneo|jornada) (?:ha sido )?'+STOP.pattern,raw,re.I):
+                rastreo.review_status(c,url,raw,ident=ident)
+            else:hold(c,'event',url,'status_review',dict(ids=[ident],name=title))
             continue
         if len(days)!=1 or None in days:
             hold(c,'event',url,'program_date',dict(title=title,dates=sorted(dates)))
@@ -177,6 +191,7 @@ def first_calendar(c,doc,audience):
         fingerprint=(city,estilos.norm(address) or label,stamp)
         if fingerprint in seen:continue
         seen.add(fingerprint)
+        members.add(ident)
         name='FIRST LEGO League · '+re.sub(r' I{1,3}$','',label)
         try:site=venue_reference(address,city)
         except Exception as exc:
@@ -185,6 +200,7 @@ def first_calendar(c,doc,audience):
         audience_event(c,doc,'first',(season,label),name,city,locality,stamp,stamp,sorted(dates)[0],audience,
                        place=venue(address),slot=raw,site=site)
     if not cards:raise ValueError('Faltan las sedes de FIRST LEGO League')
+    reconcile(c,url,season,'event',members)
 
 
 def cansat(c,src,doc):

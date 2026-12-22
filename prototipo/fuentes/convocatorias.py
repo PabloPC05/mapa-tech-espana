@@ -182,7 +182,11 @@ def detail(c,src,doc):
     if kind=='hack_directory':
         events=list(panorama.with_source(str(soup)))
         if len(events)>1:return review(c,url,'shared_event_page')
-        if events:return structured_event(c,src,url,*events[0])
+        if events:
+            group=re.search(r'organizad[oa] por (?:alumnos|estudiantes) [^.]{3,170}',text,re.I)
+            if group:
+                review(c,url,'student_organizer',dict(quote=group[0],source=url))
+            return structured_event(c,src,url,*events[0])
     headings=[plain(h) for h in soup.select('h1,h2') if re.search(r'hack|tech challenge',plain(h),re.I)]
     title=headings[0] if len(headings)==1 else None
     if STOP.search(text):
@@ -192,6 +196,8 @@ def detail(c,src,doc):
         if not re.search(r'\b(?:si|en caso de que) (?:el evento|la convocatoria) (?:es|fuera|fuese|sea) cancelad[oa]',text,re.I):
             return review(c,url,'status_review')
     if kind=='hack_directory':
+        group=re.search(r'organizad[oa] por (?:alumnos|estudiantes) [^.]{3,170}',text,re.I)
+        if group:review(c,url,'student_organizer',dict(quote=group[0],source=url))
         if not title or not re.search(r'\bhackathon\b',text,re.I):return
         session=re.search('('+RANGE+r') (?:[A-Z]{2,6} · )?Campus de ([\wáéíóúñ-]+)\b',text,re.I)
         audience=re.search(r'Estudiantes que pasan (?:\w+ )?días? en el campus de (\w+)',text,re.I)

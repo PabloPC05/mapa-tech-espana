@@ -73,13 +73,14 @@ def directory(c,src,doc):
             name=plain(block.h2)
             line=plain(block)
             match=TECH.search(line)
-            if not match or name.upper()=='MAD FORMULA TEAM':continue
+            if name.upper()=='MAD FORMULA TEAM':continue
+            if not match and (not block.select_one('p,a[href]') or re.search(r'alumni|antiguos alumnos',name,re.I)):continue
             from campus_sources import websites
             links=list(websites(block.select('a[href]')))
             marker=block.find_previous('a',class_='noEnlace')
             city=plain(marker) if marker else None
             if city not in ('Leganés','Getafe','Colmenarejo'):city=None
-            ident=organization(c,doc,name,'Asociación estudiantil',line[:match.end()],'Universidad Carlos III de Madrid',city,links)
+            ident=organization(c,doc,name,'Asociación estudiantil',line[:match.end()] if match else name,'Universidad Carlos III de Madrid',city,links)
             if city:supplement(c,'organization',ident,doc,'city',city,city)
             count+=1
     if not count:raise ValueError('Directorio sin resultados')

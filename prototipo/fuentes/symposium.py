@@ -59,7 +59,7 @@ def index(c,src,doc):
         match=PATH.fullmatch(target[len(prefix)-1:])
         if not match:continue
         valid+=1
-        if not TOPIC.search(target) or EXCLUDE.search(target):continue
+        if EXCLUDE.search(target):continue
         years=[int(n) for n in re.findall(r'(?<!\d)20\d{2}(?!\d)',target.split('/detail/',1)[1])]
         if years and max(years)<descubrir.today().year:continue
         links[target]=int(match[1])
@@ -67,7 +67,11 @@ def index(c,src,doc):
     # Revisar las activas y rotar el presupuesto de exploración, empezando por las altas recientes.
     def priority(link):
         return checked.get(link,''),-links[link]
-    due=sorted((u for u in links if u not in active),key=priority)[:5]
+    # Reservar cupo para todas las disciplinas y rotar incluso los títulos sin tema.
+    pool=sorted((u for u in links if u not in active),key=priority)
+    strong=re.compile(r'estudiant|alumn|universitari|olimpiad|bachiller|concurso|congres|certamen|debate',re.I)
+    due=list(dict.fromkeys([*[u for u in pool if strong.search(u)][:2],
+                            *[u for u in pool if TOPIC.search(u)][:2],*pool]))[:5]
     targets=[*active,*due]
     each(c,[dict(adapter='symposium_detail',url=u) for u in targets],detail,nested=True)
 
@@ -120,7 +124,7 @@ def detail(c,src,doc):
     club=delegation(c,url,description)
     audience=club or audience_match(description)
     record=located(row)
-    if (not TOPIC.search(title) or EXCLUDE.search(title) or not record or not audience
+    if (EXCLUDE.search(title) or not record or not audience
         or not str(row.get('eventAttendanceMode','')).endswith('/OfflineEventAttendanceMode')):
         if existing and existing['status']=='active':
             from rastreo import review_status
@@ -170,7 +174,7 @@ def legacy(c,src,doc):
     if programas.STOP.search(body) or programas.STOP.search(title):
         from rastreo import review_status
         return review_status(c,url,text,ident=ident)
-    if not (eligibility and TOPIC.search(title) and 5<len(title)<190 and venue):
+    if not (eligibility and 5<len(title)<190 and venue):
         return review('eligibility_changed')
     if EXCLUDE.search(title) or re.search(r'modalidad\s*:\s*(?:virtual|online|en línea)',body,re.I):
         return review('modality_changed')

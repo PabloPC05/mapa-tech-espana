@@ -80,7 +80,7 @@ def maintain(c,stamp,mail=None):
             AND last_activity_at IS NULL AND NOT EXISTS (SELECT 1 FROM activity WHERE organization_id=organizations.id)"""):
         hold(c,'organization',url,'activity_unknown',dict(id=ident))
     c.execute("""DELETE FROM review_queue WHERE reason='activity_unknown' AND EXISTS(
-          SELECT 1 FROM activity WHERE organization_id=json_extract(review_queue.draft,'$.id'))""")
+          SELECT 1 FROM organizations WHERE id=json_extract(review_queue.draft,'$.id') AND last_activity_at IS NOT NULL)""")
     # Una noticia del programa es válida para el alta, no como confirmación perpetua.
     for ident,url in c.execute("""SELECT s.id,s.source_url FROM startups s JOIN evidence e
          ON e.startup_id=s.id AND e.field_path='datePublished'

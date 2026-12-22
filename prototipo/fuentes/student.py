@@ -7,7 +7,7 @@ from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
-import actualidad,campus_sources as campus,rastreo
+import actualidad,campus_sources as campus,rastreo,listados
 import estilos, geografia, db, descubrir
 
 # Cadena efectiva de índices y canales. Cada descarga conserva su propia fuente literal.
@@ -40,6 +40,7 @@ def document(url):
 
 def setup(c):
     rastreo.setup(c)
+    listados.setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS approved_sources(
         kind TEXT NOT NULL,entity_id TEXT NOT NULL,source_url TEXT NOT NULL,
         page_hash TEXT NOT NULL,revision INTEGER NOT NULL REFERENCES revisions,
@@ -337,7 +338,12 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
             if estilos.norm(name)==estilos.norm(label)]
         if len(matches)==1:ident=matches[0]
     ident=ident or key(kind,uni,estilos.norm(name))
+    if listados.seen_groups.get() is not None:listados.seen_groups.get().add(ident)
     if reviewed(c,'organization',ident):return ident
+    # Reconsiderar solo exclusiones temáticas antiguas, con evidencia nueva
+    # de la misma entidad en su directorio original. Respetar conflictos manuales.
+    c.execute("""UPDATE organizations SET status='pending',status_reason=NULL
+                 WHERE id=? AND source_url=? AND status='quarantine' AND status_reason='outside_tech'""",(ident,url))
     if c.execute("SELECT 1 FROM organizations WHERE id=? AND status='quarantine'",(ident,)).fetchone():
         hold(c,'organization',url,'quarantine_review',dict(id=ident))
         return ident
@@ -355,8 +361,13 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
     return ident
 
 def directories(c,src,doc):
+    return listados.directory(c,src,doc,parse_directory)
+
+
+def parse_directory(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
+    if kind=='uma':return listados.uma(c,src,doc)
     if kind in campus.FACULTIES:return campus.faculty(c,src,doc)
     if kind=='ceet':return campus.ceet(c,src,doc)
     if kind=='council':return campus.council(c,src,doc)
@@ -388,11 +399,11 @@ def directories(c,src,doc):
         for node in soup.select('.jet-listing-grid__item'):
             title=node.select_one('h3.jet-listing-dynamic-field__content')
             if not title:continue
-            if not re.search(r'rob[oó]tica|tecnolog|software|electr[oó]nica|emprend|programaci[oó]n|engineering|technology|videojuegos|formula student|\bRESET\b|\bIAESTE\b',plain(title),re.I):
-                ident=key('Asociación estudiantil','Universidad Politécnica de Madrid',estilos.norm(plain(title)))
-                c.execute('''UPDATE organizations SET status='quarantine',status_reason='outside_tech'
-                    WHERE id=? AND source_url=? AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=? AND status='active')''',(ident,url,ident))
-                continue
+            # El directorio oficial abarca todos los ámbitos estudiantiles.
+            # Un encabezado aislado fuera de una ficha no prueba pertenencia.
+            if not (node.select_one('a[href],p') or len(plain(node))>len(plain(title))
+                    or re.search(r'\b(?:asociaci[oó]n|equipo|estudiantes|alumnado)\b',plain(title),re.I)):continue
+            if re.search(r'\b(?:alumni|antiguos alumnos)\b',plain(title),re.I):continue
             links=[a['href'] for a in node.select('a[href^="https://"]') if not re.search('twitter.com|facebook.com|linkedin.com|x.com/|youtube.com|discord.gg',a['href'])]
             extracted+=1
             organization(c,doc,plain(title),'Asociación estudiantil',plain(title),'Universidad Politécnica de Madrid','Madrid',links)
@@ -408,7 +419,11 @@ def directories(c,src,doc):
                 name=plain(chapter[2].title)
                 name=re.sub(r'^Google Developer Groups\s*(?:[|–—:-]\s*)?','',name)
                 if 'GDG on Campus' not in name or chapter[0].rstrip('/')!=link.rstrip('/'):raise ValueError('Capítulo sin confirmar')
-                organization(c,chapter,name,'GDG on Campus',name,name.split(' - ')[0].removeprefix('GDG on Campus '),city,[link],key('gdg',link))
+                suffix=re.search(r' - ([^,]+), (?:Spain|España)$',name)
+                if not city and suffix:city=geografia.canonical_city(suffix[1])
+                chapter_id=organization(c,chapter,name,'GDG on Campus',name,name.split(' - ')[0].removeprefix('GDG on Campus '),city,[link],key('gdg',link))
+                if suffix and city==geografia.canonical_city(suffix[1]):
+                    supplement(c,'organization',chapter_id,chapter,'city',city,suffix[1])
                 extracted+=1
             except Exception as exc:hold(c,'organization',link,type(exc).__name__,{'city':city})
     else:
@@ -548,7 +563,7 @@ def startup(c,src,doc):
     if published:
         if published not in text:raise ValueError('Fecha de publicación sin verificar')
         import evidencia
-        try:day=datetime.strptime(published.replace('.','/'),'%d/%m/%Y').date().isoformat()
+        try:day=datetime.strptime(published.replace('.','/').replace(' | ','/'),'%d/%m/%Y').date().isoformat()
         except ValueError:
             if re.fullmatch(r'\d{4}-\d\d-\d\d',published):
                 date_from=date_to=datetime.strptime(published,'%Y-%m-%d').date()
@@ -634,6 +649,7 @@ def save_event(c,ident,item,org,doc,fields,eligibility_doc=None,*,reschedule=Fal
         if (changed_date and not same_session or old['source_url']!=item['url']
                 or before.get('city')!=item['city'] or old['organization_id']!=org and not promotion):
             db.quarantine(c,ident,item,'changed_session')
+            hold(c,'event',doc[0],'changed_session',dict(id=ident,previous=old['start'],proposed=item.get('start')))
             c.execute("UPDATE events SET status='quarantine',status_reason='changed_session',updated_at=? WHERE id=?",
                       (now(),ident))
             c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
@@ -844,7 +860,15 @@ def event(c,src,doc):
             return hold(c,'event',url,'organizer_review',dict(id=ident))
         del fields['eligibility']
         extra.append(((proof_row[0],proof_row[1],None),'eligibility','organizer',proof_row[2]))
-    if not save_event(c,ident,item,org,doc,fields,extra_proofs=extra):return
+    prior=c.execute("SELECT start,name,source_url,status FROM events WHERE id=?",(ident,)).fetchone()
+    # La ficha editorial individual con una única fecha inequívoca es autoridad
+    # para su propia edición. Un cambio de año no acredita continuidad.
+    revise=bool(prior and prior[3]=='active' and prior[0] and item.get('start')
+                and prior[0][:4]==item['start'][:4] and prior[1]==label
+                and rastreo.same_url(url,prior[2]) and (interval or (src.get('dateMode') and org and soup)))
+    if not save_event(c,ident,item,org,doc,fields,reschedule=revise,extra_proofs=extra):return
+    if revise and prior[0]!=item['start']:
+        hold(c,'event',url,'date_changed',dict(id=ident,previous=prior[0],current=item['start']))
     rastreo.signup(c,ident,url,item,signup)
     if interval:
         if item.get('place') and 'place.venue' not in fields:
@@ -1119,6 +1143,9 @@ def watch(c,src,doc):
     url,text,soup=doc
     import programas,convocatorias
     if src['adapter'] in convocatorias.SOURCES:return convocatorias.index(c,src,doc)
+    import academicas
+    if src['adapter'] in academicas.SOURCES:return academicas.SOURCES[src['adapter']](c,src,doc)
+    if src['adapter']=='formula_results':return listados.formula_results(c,src,doc)
     if src['adapter']=='symposium':
         import symposium
         return symposium.index(c,src,doc)

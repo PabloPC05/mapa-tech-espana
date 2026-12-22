@@ -67,8 +67,10 @@ def faculty(c,src,doc):
             name=plain(card).split(":")[0] if src["adapter"]=="uam" else plain(title)
             name=name.rstrip('→ ').strip()
             if not re.fullmatch(pattern,name,re.I):
-                if not TECH_GROUP.search(name) or OUTSIDE.search(name):continue
-                if re.search(r'\b(?:m[aàá]ster|grau|grado|doctorat|doctorado|diploma|posgrado|postgrau|assignatura|asignatura|curso|departamento?|facultat|facultad|titulaci[oó]n?)\b',name,re.I):continue
+                if re.search(r'\b(?:alumni|antiguos alumnos)\b',name,re.I):continue
+                if not re.search(r'\b(?:associaci[oó]|asociaci[oó]n|grup|club|equip[o]?|estudiants?|estudiantes|delegaci[oó]n?|colectivo)\b',name,re.I) and not (
+                        TECH_GROUP.search(name) and not OUTSIDE.search(name)):continue
+                if not re.match(r'(?:asociaci[oó]n|associaci[oó]|delegaci[oó]n?)\b',name,re.I) and re.search(r'\b(?:m[aàá]ster|grau|grado|doctorat|doctorado|diploma|posgrado|postgrau|assignatura|asignatura|curso|departamento?|facultat|facultad|titulaci[oó]n?)\b',name,re.I):continue
                 # Algunos selectores genéricos también recorren la navegación de la escuela.
                 if src['adapter']=='uab' and not re.search(r'\b(?:associaci[oó]|grup|club|equip|estudiants?|delegaci[oó])\b',plain(card),re.I):continue
             city=src['city']
@@ -340,6 +342,9 @@ def regional(c,src,doc):
     if estilos.host(url).removeprefix('www.')!=domain:return
     import programas,rastreo
     if programas.STOP.search(text):return rastreo.review_status(c,url,text,name=src['name'])
+    if domain=='olimpiada-informatica.cat':
+        import academicas
+        if academicas.regional_rounds(c,src,doc):return
     sites=src.get('venues',[])
     sessions=list(regional_sessions(c,text,sites))
     for a in soup.select('a[href]'):
