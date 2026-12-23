@@ -221,7 +221,9 @@ class Canales(TestCase):
         urls = self.crawl(pages)
         self.assertIn('https://www.meetup.com/grupo/events/ical/',urls)
         self.assertNotIn('https://intruso.test/eventos/',urls)
-        self.assertEqual({r['url'] for r in self.events()},{ticket,BASE+'uno',BASE+'dos',BASE+'eventos/tres'})
+        # Eventbrite no permite la lectura automatizada. Ni el perfil ni la ficha.
+        self.assertFalse([u for u in urls if 'eventbrite' in u])
+        self.assertEqual({r['url'] for r in self.events()},{BASE+'uno',BASE+'dos',BASE+'eventos/tres'})
         self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='organizer_mismatch'").fetchone())
 
     def test_calendario_academico_no_es_convocatoria(self):

@@ -19,6 +19,8 @@ GDG = 'gdg.community.dev'
 PLATFORMS = {'luma.com':'luma', 'lu.ma':'luma', 'meetup.com':'meetup',
              'eventbrite.es':'eventbrite', 'eventbrite.com':'eventbrite'}
 EVENT = re.compile(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|ctf|meetup|convocatoria', re.I)
+# Las condiciones de estos sitios excluyen la extracción automatizada sin permiso.
+RESTRICTED = re.compile(r'(?:^|\.)(?:x\.com|twitter\.com|devpost\.com|eventbrite\.[a-z.]+)$')
 TRIBE = '/wp-json/tribe/events/v1/events'
 # Lecturas por ciclo además de las raíces. Las fichas de convocatorias pasan primero.
 LIMIT = 120
@@ -372,6 +374,7 @@ def linked(src, base, href, adapter='detail', priority=2):
     url = descubrir.public_url(href,base)
     if not url:return
     host = estilos.host(url).removeprefix('www.')
+    if RESTRICTED.search(host):return
     platform = PLATFORMS.get(host)
     if not platform and host!=estilos.host(base).removeprefix('www.') and adapter not in ('ical','feed'):return
     if urlsplit(url).path.lower().endswith('.ics'):adapter='ical'
@@ -617,7 +620,7 @@ def channels(c,config):
     owners=own_domains(c)
     rows = c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
-       WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
+       WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
        AND (ch.next_check_at IS NULL OR julianday(ch.next_check_at)<=julianday(?))
        ORDER BY julianday(ch.next_check_at),ch.id""",(student.now(),))
     sources = []

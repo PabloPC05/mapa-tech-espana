@@ -93,8 +93,7 @@ class Social(unittest.TestCase):
             p, = social.feed(BSKY)
         link, = self.posts(p)
         self.assertEqual((link['url'],link['adapter'],link['own_domain']),(GIT,'detail','gpul.org'))
-        for target in ['https://luma.com/8guec93e','https://www.meetup.com/wordpresscoruna/events/313655369/',
-                       'https://www.eventbrite.es/e/taller-1234']:
+        for target in ['https://luma.com/8guec93e','https://www.meetup.com/wordpresscoruna/events/313655369/']:
             with self.subTest(target=target):
                 row, = self.posts(social.Post(HACK.url,HACK.published,HACK.text,(target,)))
                 self.assertEqual(row['url'],target)
