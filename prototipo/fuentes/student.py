@@ -302,18 +302,20 @@ def watch(c,src,doc):
         if len(seen)>=15:break
 
 def refresh(c):
-    import operacion,revision
+    import operacion,revision,agregadores
     operacion.begin(c)
     c.commit()
     config=revision.approved(c,load())
+    if any(s['adapter']=='mlh' for s in config.get('agregadores',[])):
+        config['watch']=[s for s in config['watch'] if 'mlh.com/seasons/' not in s['url']]
     for source in config['watch']:
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
     errors={}
     for name,handler in [('directories',directories),('events',event),('startups',startup),
-                         ('watch',watch),('channels',channels),('review',revision.revisit)]:
+                         ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit)]:
         try:
-            if name in ('channels','review'):handler(c,config)
+            if name in ('channels','agregadores','review'):handler(c,config)
             else:each(c,config[name],handler)
             c.commit()
         except Exception as exc:
