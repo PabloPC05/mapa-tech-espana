@@ -40,7 +40,7 @@ def run(c,mode,root,report,stamp):
     c.commit()
     submit.process(c)
     try:
-        config=revision.approved(c,json.loads(student.CONFIG.read_text()))
+        config=revision.approved(c,student.load())
         operacion.classify(c,config)
         c.commit()
     except (OSError,ValueError,TypeError,KeyError):

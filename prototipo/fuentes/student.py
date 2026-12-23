@@ -11,6 +11,14 @@ import estilos, geografia, db, descubrir, ediciones
 ROOT=Path(__file__).parent
 CONFIG=ROOT/'student.json'
 TABLE={'organization':'organizations','startup':'startups','event':'events'}
+def load():
+    """Configuración común más un archivo por ámbito en «semillas/», con las mismas claves."""
+    config=json.loads(CONFIG.read_text())
+    for path in sorted((CONFIG.parent/'semillas').glob('*.json')):
+        for group,rows in json.loads(path.read_text()).items():
+            config.setdefault(group,[]).extend(rows)
+    return config
+
 def now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -297,7 +305,7 @@ def refresh(c):
     import operacion,revision
     operacion.begin(c)
     c.commit()
-    config=revision.approved(c,json.loads(CONFIG.read_text()))
+    config=revision.approved(c,load())
     for source in config['watch']:
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
