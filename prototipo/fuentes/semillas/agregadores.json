@@ -1,0 +1,18 @@
+{
+  "agregadores": [
+    {"adapter": "mlh", "url": "https://www.mlh.com/seasons/{season}/events"},
+    {"adapter": "hackathonspain", "url": "https://hackathonspain.com/calendario/"},
+    {"adapter": "tribe", "url": "https://www.ull.es/portal/agenda/wp-json/tribe/events/v1/events?per_page=50"},
+    {"adapter": "sitemap", "url": "https://www.ull.es/portal/agenda/tribe_events-sitemap.xml"},
+    {"adapter": "sitemap", "url": "https://www.caixabankdualiza.es/post-sitemap.xml"},
+    {"adapter": "sitemap", "url": "https://emprende.uca.es/tribe_events-sitemap.xml"},
+    {"adapter": "html", "url": "https://www.fib.upc.edu/es/noticias", "selector": "article a[href^='/es/noticias/']", "news": true},
+    {"adapter": "html", "url": "https://olimpiada-informatica.org/participa/", "selector": "main a[href^='https://']"},
+    {"adapter": "html", "url": "https://cat.us.es/orientacion/olimpiadas-del-conocimiento", "selector": "a[href*='/olimpiadas-del-conocimiento/']"},
+    {"adapter": "rss", "url": "https://www.upv.es/entidades/etsinf/feed/", "news": true},
+    {"adapter": "rss", "url": "https://www.upv.es/entidades/ideas/category/eventos/feed/", "news": true},
+    {"adapter": "ical", "url": "https://eventos.rediris.es/category/0/events.ics"},
+    {"adapter": "jsonld", "url": "https://luma.com/madrid"},
+    {"adapter": "jsonld", "url": "https://luma.com/barcelona"}
+  ]
+}
