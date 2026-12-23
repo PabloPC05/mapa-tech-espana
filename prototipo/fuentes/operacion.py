@@ -179,6 +179,12 @@ def health(c,stamp,report):
     crowded=queue>=50 or previous and queue>25
     if crowded!=previous:store(c,'colaGrande',{'active':crowded})
     if crowded:alerts.append('Cola de revisión acumulada')
+    import cobertura
+    campus=cobertura.report(c,student.load(),stamp)
+    report['cobertura']=cobertura.summary(campus)
+    # Solo avisa de lo que se leía y ha dejado de leerse. Lo que falta está en el informe.
+    stopped=[r['universidad'] for r in campus if 'parada' in [r[v] for v in cobertura.GROUPS]]
+    if stopped:alerts.append('Universidades con una vía parada: '+', '.join(stopped))
     if run.get('incompletos',0)>=3:alerts.append('Tres o más rastreos incompletos')
     once=[]
     if run.get('sinEventosDesde') and stamp-datetime.fromisoformat(run['sinEventosDesde'])>=timedelta(days=30):
