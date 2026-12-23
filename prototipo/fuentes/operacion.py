@@ -23,6 +23,8 @@ def setup(c):
         c.execute('CREATE TABLE IF NOT EXISTS operation(key TEXT PRIMARY KEY,data TEXT NOT NULL)')
         c.execute('''CREATE TABLE IF NOT EXISTS origins(collection TEXT,id TEXT,origin TEXT,
                      PRIMARY KEY(collection,id))''')
+        c.execute('''CREATE TABLE IF NOT EXISTS directory_presence(
+            organization_id TEXT PRIMARY KEY REFERENCES organizations,url TEXT NOT NULL,seen TEXT NOT NULL)''')
         c.execute('CREATE TEMP TABLE IF NOT EXISTS unresolved(url TEXT PRIMARY KEY,body TEXT)')
         c.execute('CREATE TEMP TABLE IF NOT EXISTS attempts(url,adapter,error)')
         c.execute('CREATE TEMP TABLE IF NOT EXISTS observations(collection,id,url,adapter)')
@@ -88,13 +90,20 @@ def result(c,errors):
         FROM reads LEFT JOIN observations USING(url,adapter) GROUP BY url,adapter ORDER BY url,adapter""")]
     # Probar si una web tiene feed o sitemap y recibir un 404 no es una incidencia.
     from canales import SPECULATIVE
-    firm=[s for s in sources if s['adapter'] not in SPECULATIVE]
+    established=set(map(tuple,c.execute('''SELECT DISTINCT a.url,a.adapter FROM attempts a
+        JOIN monitored m ON a.url=m.url AND a.adapter=m.kind WHERE m.last_ok IS NOT NULL''')))
+    firm=[s for s in sources if s['adapter'] not in SPECULATIVE or (s['url'],s['adapter']) in established]
     failed=sum(bool(s['fallos']) for s in firm)
-    return dict(completo=bool(sources) and not errors and failed<=len(firm)*FAILED_SHARE,fuentesFallidas=failed,
+    return dict(completo=bool(firm) and not errors and failed<=len(firm)*FAILED_SHARE,fuentesFallidas=failed,
                 gruposFallidos=errors,rendimiento=sources)
 
 
 def record(c,stamp,run,new):
+    # Una organización observada y verificada por el adaptador del directorio.
+    # Nunca tomar el éxito HTTP de su propio canal como actividad.
+    c.execute('''INSERT OR REPLACE INTO directory_presence SELECT id,url,? FROM observations
+        WHERE collection='organizations' AND adapter IN ('directory','ieee','upm','gdg','ritsi')
+        AND url IS NOT NULL''',(stamp.isoformat(),))
     old=get(c,'rastreo')
     if run['completo']:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(stamp.isoformat(),))
@@ -103,6 +112,12 @@ def record(c,stamp,run,new):
     else:
         failures=old.get('incompletos',0)+1
         empty=old.get('sinEventosNuevos',0)
+    # Una caída global de DNS no es un fallo persistente de cada web. No
+    # dejar sus raíces sin consultar durante una semana al volver la red.
+    if not run['completo'] and c.execute("SELECT count(*)=count(error) AND max(error='gaierror') FROM attempts").fetchone()[0]:
+        deadline=(stamp+timedelta(hours=12)).isoformat()
+        c.execute('''UPDATE organization_channels SET next_check_at=?
+            WHERE next_check_at>? AND url IN (SELECT url FROM attempts WHERE error='gaierror')''',(deadline,deadline))
     minutes=min(360,30*2**min(4,failures-1)) if failures else 720
     run.update(intento=stamp.isoformat(),proximo=(stamp+timedelta(minutes=minutes)).isoformat(),
                descubrimientos=new,incompletos=failures,sinEventosNuevos=empty)
@@ -113,17 +128,19 @@ def health(c,stamp,report):
     import revision
     run=get(c,'rastreo')
     report['rastreo']=run
-    report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored ORDER BY url,kind')]
+    report['monitorizacion']=[dict(x) for x in c.execute('''SELECT kind,count(*) fuentes,
+        sum(failures>0) conFallos,sum(last_ok IS NOT NULL) comprobadas
+        FROM monitored GROUP BY kind ORDER BY kind''')]
     report['colas']=revision.sizes(c)
     report['origen']={}
     report['diasSinVerificar']=STALE_DAYS
     stale=report['sinVerificar']={}
     for table in student.TABLE.values():
-        stale[table]=[r[0] for r in c.execute(f"""SELECT id FROM {table} WHERE status='active'
+        stale[table]=[r[0] for r in c.execute(f"""SELECT id FROM {table} WHERE status='active' AND status_reason IS NOT 'date_unconfirmed'
             AND julianday(verified_at)<=julianday(?) ORDER BY id""",((stamp-timedelta(days=STALE_DAYS)).isoformat(),))]
         report['origen'][table]=dict(manual=0,discovered=0)
         report['origen'][table].update(c.execute(f"""SELECT coalesce(origin,'unknown'),count(*) FROM {table}
-            LEFT JOIN origins ON origins.id={table}.id AND collection=? WHERE status='active'
+            LEFT JOIN origins ON origins.id={table}.id AND collection=? WHERE status='active' AND status_reason IS NOT 'date_unconfirmed'
             GROUP BY 1""",(table,)))
     alerts=report.setdefault('alertas',[])
     queue=sum(report['colas'].values())
@@ -135,7 +152,12 @@ def health(c,stamp,report):
     if run.get('sinEventosNuevos',0)>=6:alerts.append('Seis rastreos correctos sin descubrir eventos')
     for table,ids in stale.items():
         if ids:alerts.append(f'{table}: fichas sin verificar en {STALE_DAYS} días')
-    for r in report['monitorizacion']:
-        if r['failures']>=3 and c.execute('SELECT julianday(?)-julianday(?)<7',
-                (stamp.isoformat(),r['last_attempt'])).fetchone()[0]:
-            alerts.append(r['kind']+' '+r['url']+': fallo persistente')
+    from canales import SPECULATIVE
+    placeholders=','.join('?' for _ in SPECULATIVE)
+    for url,kind in c.execute(f'''SELECT url,kind FROM monitored WHERE failures>=3
+            AND (last_ok IS NOT NULL OR kind NOT IN ({placeholders}))
+            AND julianday(?)-julianday(last_attempt)>=0 AND julianday(?)-julianday(last_attempt)<7
+            ORDER BY url,kind''',(*SPECULATIVE,stamp.isoformat(),stamp.isoformat())):
+        alerts.append(kind+' '+url+': fallo persistente')
+    if c.execute("SELECT 1 FROM organizations WHERE status='active' AND status_reason='activity_unverified'").fetchone():
+        alerts.append('Organizaciones sin actividad ni presencia en directorio durante 18 meses')

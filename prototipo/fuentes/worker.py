@@ -1,25 +1,28 @@
 """Ciclo estudiantil. Se ejecuta dentro del bloqueo de actualizar.py."""
 from datetime import datetime,timezone,timedelta
-import json,os,subprocess
+import os,subprocess
 import db,student,submit,hygiene,release,estilos,evidencia,operacion,revision
 
 
 def backup(c,directory,when):
     directory.mkdir(exist_ok=True,parents=True,mode=0o700)
     path=directory/(when.date().isoformat()+'.sqlite3')
+    for stale in directory.glob('????-??-??.sqlite3.tmp'):
+        stale.unlink()
     if not path.exists():
         temporary=directory/(path.name+'.tmp')
-        temporary.unlink(missing_ok=True)
         db.backup(c,temporary)
         temporary.replace(path)
-        for old in sorted(directory.glob('????-??-??.sqlite3'))[:-14]:old.unlink()
+    copies=sorted(p for p in directory.glob('????-??-??.sqlite3') if p!=path)
+    for old in copies[:-13]:old.unlink()
 
 
 def due(c,stamp):
     run=operacion.get(c,'rastreo')
-    if run:return datetime.fromisoformat(run['proximo'])<=stamp
+    if run:
+        return datetime.fromisoformat(run['intento'])>stamp or datetime.fromisoformat(run['proximo'])<=stamp
     last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
-    return not last or datetime.fromisoformat(last[0])<=stamp-timedelta(hours=12)
+    return not last or not stamp-timedelta(hours=12)<datetime.fromisoformat(last[0])<=stamp
 
 
 def cycle(c,mode,root,report=None,stamp=None):
@@ -28,6 +31,9 @@ def cycle(c,mode,root,report=None,stamp=None):
     report['llamadasLLM']=0
     token=evidencia.budget.set(report)
     try:return run(c,mode,root,report,stamp)
+    except Exception:
+        c.rollback()
+        raise
     finally:evidencia.budget.reset(token)
 
 
@@ -36,6 +42,14 @@ def run(c,mode,root,report,stamp):
     backup(c,root.parent/'datos/backups',stamp)
     student.setup(c)
     c.commit()
+    previous=operacion.get(c,'rastreo').get('intento')
+    if previous and datetime.fromisoformat(previous)>stamp:
+        # El reloj ha retrocedido. Las esperas calculadas en el futuro no son válidas.
+        c.execute("UPDATE organization_channels SET next_check_at=? WHERE next_check_at>?",
+                  (stamp.isoformat(),stamp.isoformat()))
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='channel_visits'").fetchone():
+            c.execute('DELETE FROM channel_visits WHERE last_read>?',(stamp.isoformat(),))
+    hygiene.retain(c,stamp)
     revision.clean(c,stamp)
     c.commit()
     submit.process(c)

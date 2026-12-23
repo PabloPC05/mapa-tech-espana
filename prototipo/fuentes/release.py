@@ -3,7 +3,6 @@ from collections import defaultdict
 from datetime import datetime,timezone
 from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
 import hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
@@ -19,6 +18,7 @@ def rows(c):
     result={name:[] for name in FILES}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
+            if table=='events' and r['status_reason']=='date_unconfirmed':continue
             ident=r['id']
             if not re.fullmatch('[a-zA-Z0-9_-]+',ident):raise ValueError('ID no válido')
             sources=defaultdict(set)
@@ -30,7 +30,7 @@ def rows(c):
             item=dict(id=ident,name=r['name'],status='active',sourceUrl=r['source_url'],
                       checkedAt=r['checked_at'],verifiedAt=r['verified_at'],
                       sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
-            if r['status_reason']=='stale_verification':item['verification']='stale'
+            if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
                 for field in ('type','city','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
@@ -161,6 +161,10 @@ def explained(c,table,old,stamp):
     ident=old['id']
     if table=='events' and old.get('verifiedAt') and old.get('end'):
         if hygiene.finished(old['end'],old.get('timezone'),stamp):return True
+    if table=='events' and old.get('verifiedAt') and not old.get('start'):
+        hidden=c.execute("""SELECT * FROM events WHERE id=? AND status='active' AND start IS NULL
+            AND status_reason='date_unconfirmed' AND verified_at IS NOT NULL""",(ident,)).fetchone()
+        if hidden and hygiene.undated_expired(hidden,hygiene.local_day(stamp)):return True
     row=c.execute(f"""SELECT * FROM {table} WHERE id=? AND status='archived'
                       AND trim(status_reason)!='' AND verified_at IS NOT NULL""",(ident,)).fetchone()
     if not row:return False
@@ -203,6 +207,91 @@ def guard(c,kind,previous,current,stamp):
         raise ValueError(f'Caída superior al 30 % en {kind}: {len(losses)}/{base} sin justificar ({", ".join(losses[:3])})')
 
 
+# Todos los nombres públicos pasan por el mismo enlace. Cambiarlo con replace
+# es el único punto de publicación, también para HTML, sitemap y robots.
+CURRENT = '.osix-actual'
+PUBLIC = (*FILES.values(), 'marcas.json', 'paletas.json', 'manifest.json',
+          'sitemap.xml', 'robots.txt', 'agenda', *BASES.values())
+
+
+def switch(root, target, name=CURRENT):
+    path = root/name
+    link = root/'.osix-enlace'
+    if link.is_symlink():
+        link.unlink()
+    elif link.is_dir():
+        # Interrupción después del intercambio inicial. La copia sigue publicada.
+        shutil.rmtree(link)
+    link.symlink_to(target)
+    if path.is_dir() and not path.is_symlink():
+        # Solo al convertir el árbol plano. replace no puede cambiar
+        # un directorio no vacío por un enlace sin dejar un hueco.
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        # RENAME_EXCHANGE (Linux, AT_FDCWD) o RENAME_SWAP (macOS).
+        a,b = os.fsencode(link),os.fsencode(path)
+        result = libc.renameat2(-100,a,-100,b,2) if hasattr(libc,'renameat2') else libc.renamex_np(a,b,2)
+        if result:
+            raise OSError(ctypes.get_errno(), 'No se pudo intercambiar '+name)
+        shutil.rmtree(link)
+    else:
+        link.replace(path)
+
+
+def prepare_links(root):
+    current = root/CURRENT
+    if not current.is_symlink():
+        # Hasta la primera conmutación, tanto los enlaces como los nombres
+        # todavía planos sirven exactamente los mismos bytes.
+        legacy = root/'versiones'/'osix-inicial'
+        if legacy.exists():
+            shutil.rmtree(legacy)
+        legacy.mkdir()
+        for name in PUBLIC:
+            path = root/name
+            if path.is_dir():
+                shutil.copytree(path, legacy/name, copy_function=os.link, symlinks=True)
+            elif path.is_file():
+                os.link(path, legacy/name)
+        switch(root, legacy.relative_to(root))
+    for name in PUBLIC:
+        path = root/name
+        target = Path(CURRENT)/name
+        if not path.is_symlink() or path.readlink()!=target:
+            switch(root, target, name)
+
+
+def preserve(root, stage):
+    """No hacer desaparecer material ajeno al generador en las carpetas públicas."""
+    for folder in ('agenda',*BASES.values()):
+        for file in (root/folder).rglob('*'):
+            if not file.is_file() or file.is_symlink():continue
+            target=stage/file.relative_to(root)
+            if target.exists():continue
+            if file.name=='index.html' and file.read_bytes().startswith((MARK.encode(),agenda_html.MARK.encode())):
+                continue
+            target.parent.mkdir(parents=True,exist_ok=True)
+            os.link(file,target)
+
+
+def finish(c, root, revision, counts, stamp):
+    # Repetible incluso si el proceso murió tras conmutar y antes del COMMIT.
+    versions = root/'versiones'
+    previous = json.loads((versions/revision/'.osix').read_bytes())['previous']
+    trash = versions/'.osix-retirada'
+    if trash.exists():shutil.rmtree(trash)
+    for path in list(versions.iterdir()):
+        if path.name in (revision,previous) or path.is_symlink():
+            continue
+        if path.name=='osix-inicial' or (re.fullmatch('[a-f0-9]{24}',path.name) and (path/'.osix').is_file()):
+            path.rename(trash)
+            shutil.rmtree(trash)
+    c.execute('INSERT OR IGNORE INTO student_runs VALUES(?,?,?)',(revision,stamp.isoformat(),json.dumps(counts)))
+    c.execute('DELETE FROM student_runs WHERE revision NOT IN (?,?)',(revision,previous))
+    c.commit()
+    return counts
+
+
 def publish(c,root,*,migrate=False,stamp=None):
     stamp=stamp or datetime.now(timezone.utc)
     data=rows(c)
@@ -221,38 +310,38 @@ def publish(c,root,*,migrate=False,stamp=None):
             previous=json.loads((root/name).read_text())[kind]
             guard(c,kind,previous,data[kind],stamp)
     cancelled=cancellations(c,stamp)
-    revision=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
-    if baseline.get('revision')==revision and (root/'manifest.json').exists():
-        current=json.loads((root/'manifest.json').read_text())
-        if (current.get('revision')==revision and all((root/f/'index.html').is_file() for f in ('agenda',*BASES.values()))
-            and all((root/'versiones'/revision/n).is_file() for n in (*FILES.values(),*assets))):
-            return counts
+    fingerprint=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},
+                            os.getenv('OSIX_PUBLIC_URL'),os.getenv('OSIX_GPTBOT'))
+    versions=root/'versiones'
+    versions.mkdir(exist_ok=True)
+    stage=versions/'.osix-preparando'
+    if stage.exists():shutil.rmtree(stage)
+    current=root/CURRENT
+    previous=current.readlink().name if current.is_symlink() else 'osix-inicial'
+    if (current/'.osix').is_file() and json.loads((current/'.osix').read_bytes())['fingerprint']==fingerprint:
+        if all((root/name).exists() for name in PUBLIC):
+            return finish(c,root,previous,counts,stamp)
+    revision=student.key(fingerprint,previous,stamp.isoformat())
     meta=dict(schemaVersion=2,scope='student',updatedAt=stamp.isoformat(),asOf=hygiene.local_day(stamp),revision=revision)
-    with TemporaryDirectory() as tmp:
-        stage=Path(tmp)
+    stage.mkdir()
+    try:
         for name in ['index.html','historia.html']:
             if (root/name).exists():shutil.copy2(root/name,stage/name)
         generate(stage,data,meta,assets,cancelled)
+        preserve(root,stage)
         audit=auditar.audit(root=stage)
         if audit['errores']:raise ValueError(str(audit['errores'][:2]))
         manifest=json.loads((stage/'manifest.json').read_bytes())
         for name,info in manifest['files'].items():
-            value=(stage/name).read_bytes()
-            if sha256(value).hexdigest()!=info['sha256']:raise ValueError(name)
-            publicacion.atomic(root/info['path'],value)
-        for file in stage.rglob('*'):
-            if not file.is_file() or file.name=='manifest.json' or file.parent==stage and file.name.endswith('.html'):continue
-            publicacion.atomic(root/file.relative_to(stage),file.read_bytes())
-        publicacion.atomic(root/'manifest.json',(stage/'manifest.json').read_bytes())
-        for folder in ['agenda',*BASES.values()]:
-            for file in (root/folder).rglob('index.html'):
-                if not (stage/file.relative_to(root)).exists() and file.read_text().startswith((MARK,agenda_html.MARK)):
-                    file.unlink()
-                    if not any(file.parent.iterdir()):file.parent.rmdir()
-    for old in c.execute('SELECT revision FROM student_runs ORDER BY published_at DESC,rowid DESC LIMIT -1 OFFSET 1'):
-        folder=root/'versiones'/old[0]
-        if old[0]!=revision and re.fullmatch('[a-f0-9]{24}',old[0]) and folder.is_dir() and not folder.is_symlink():
-            shutil.rmtree(folder)
-    c.execute('INSERT OR REPLACE INTO student_runs VALUES(?,?,?)',(revision,student.now(),json.dumps(counts)))
-    c.commit()
-    return counts
+            if sha256((stage/name).read_bytes()).hexdigest()!=info['sha256']:raise ValueError(name)
+        for name in ['index.html','historia.html']:
+            (stage/name).unlink(missing_ok=True)
+        (stage/'.osix').write_bytes(encoded(dict(previous=previous,fingerprint=fingerprint)))
+        prepare_links(root)
+        destination=versions/revision
+        if (destination/'.osix').is_file():shutil.rmtree(destination)
+        stage.rename(destination)
+        switch(root,destination.relative_to(root))
+    finally:
+        if stage.exists():shutil.rmtree(stage)
+    return finish(c,root,revision,counts,stamp)
