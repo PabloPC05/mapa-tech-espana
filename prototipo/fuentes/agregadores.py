@@ -480,6 +480,10 @@ def ingest(c,doc,blocked=(),edition=None,*,campus=False):
         else:result = extract(doc,edition,campus=campus,organizations=organizations)
     except ediciones.Conflict:return 'discarded'
     if not result:return 'discarded'
+    return save(c,doc,result,blocked,campus=campus)
+
+
+def save(c,doc,result,blocked=(),*,campus=False):
     item,fields,missing = result
     org = fields.get('organizationId',(None,))[0]
     key = canales.canonical(item['url'])
