@@ -1,0 +1,506 @@
+"""Recorrido acotado de canales estudiantiles verificados y sus convocatorias."""
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from uuid import uuid4
+import json
+import re
+
+from defusedxml import ElementTree
+
+import conectores
+import descubrir
+import estilos
+import panorama
+import student
+
+GDG = 'gdg.community.dev'
+PLATFORMS = {'luma.com':'luma', 'lu.ma':'luma', 'meetup.com':'meetup',
+             'eventbrite.es':'eventbrite', 'eventbrite.com':'eventbrite'}
+EVENT = re.compile(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|ctf|meetup|convocatoria', re.I)
+TRIBE = '/wp-json/tribe/events/v1/events'
+LIMIT = 40
+
+
+def canonical(url):
+    u = urlsplit(url)
+    query = '&'.join(s for s in u.query.split('&') if not re.match(r'(utm_\w+|fbclid|gclid)=', s, re.I))
+    return urlunsplit((u.scheme, u.netloc.lower(), u.path.rstrip('/') or '/', query, ''))
+
+
+def party(src, item):
+    names = [item.get('organizer'), *item.get('coOrganizers', [])]
+    return any(isinstance(n,str) and estilos.norm(n) == estilos.norm(src['name']) for n in names)
+
+
+def identity(c, org, item, count):
+    """Primero el UID y la ocurrencia. Una agenda puede anunciar varias sesiones en una URL."""
+    uid = item.get('sourceId')
+    occurrence = item.get('occurrence', '')
+    target = canonical(item['url'])
+    if uid:
+        ident = student.key(org, uid, occurrence) if occurrence else student.key(org, uid)
+        old = c.execute("SELECT * FROM events WHERE id=?", (ident,)).fetchone()
+        if old:return ident, old
+    # Compatibilidad con IDs editoriales y las antiguas claves con fecha.
+    candidates = []
+    for old in c.execute("""SELECT * FROM events WHERE status IN ('active','archived')
+                            AND (organization_id=? OR organization_id IS NULL)""", (org,)):
+        if old['status']=='archived' and old['start']!=item['start']:continue
+        payload = json.loads(old['payload'])
+        if uid and payload.get('sourceId'):
+            if (uid, occurrence) == (payload['sourceId'], payload.get('occurrence','')):
+                return old['id'], old
+            # Dos UID de la misma fuente son sesiones distintas, incluso a la misma hora.
+            if uid.partition('-')[0] == str(payload['sourceId']).partition('-')[0]:continue
+        if canonical(old['source_url']) == target:
+            candidates.append(old)
+    by_name = [o for o in candidates if estilos.norm(o['name']) == estilos.norm(item['name'])]
+    exact = [o for o in by_name if o['start'] == item['start'] and
+             (not o['start_at'] or not item.get('startAt') or o['start_at'] == item['startAt'])]
+    if len(exact) == 1:return exact[0]['id'], exact[0]
+    if count==1 and len(by_name)==1:
+        return by_name[0]['id'], by_name[0]
+    if len(exact)>1 or len(by_name)>=count:
+        return None, None
+    if uid:return ident, None
+    ident = student.key(org, target)
+    if count>1 or candidates or c.execute('SELECT 1 FROM events WHERE id=?',(ident,)).fetchone():
+        ident = uuid4().hex
+    return ident, None
+
+
+def save(c, src, item, doc, count=1):
+    org = src['organization_id']
+    ident, old = identity(c, org, item, count)
+    if not ident:
+        student.hold(c,'event',item['url'],'ambiguous_session',item)
+        return
+    if old and (old['organization_id']!=org or old['status']!='active'):return
+    if old and canonical(old['source_url']) == canonical(item['url']):
+        item['url'] = old['source_url']
+    fields = {k:(v,doc[1]) for k,v in dict(eligibility='organizer', **item).items()
+              if k in ('eligibility','name','start','end','startAt','endAt','city','modality',
+                       'place','registration','sourceId','occurrence','organizer') and v is not None}
+    if old:
+        before = json.loads(old['payload'])
+        same = old['source_url']==item['url'] and before.get('city')==item.get('city')
+        changed = (old['start'],old['end']) != (item['start'],item['end'])
+        other_uid = before.get('sourceId') and before['sourceId']!=item.get('sourceId')
+        if same and not changed and (ident in src.get('manual',()) or other_uid):
+            # Otra fuente respalda la ficha sin borrar su sede, inscripción o UID.
+            student.proof(c,'event',ident,doc,'session',item,doc[1])
+            return ident
+        if other_uid:
+            student.hold(c,'event',item['url'],'ambiguous_session',item)
+            return
+    c.execute('SAVEPOINT channel_event')
+    try:
+        if old and changed and same:
+            # La sesión ya está identificada y la evidencia estructurada se valida
+            # en la misma transacción. No cambiar una sede o fuente contradictoria.
+            c.execute("UPDATE events SET status='pending' WHERE id=?", (ident,))
+        student.save_event(c, ident, item, org, doc, fields)
+    except Exception:
+        c.execute('ROLLBACK TO channel_event')
+        raise
+    finally:c.execute('RELEASE channel_event')
+    return ident
+
+
+def change(c,org,target,row,state,doc):
+    rows = c.execute("""SELECT * FROM events WHERE organization_id=? AND status='active'
+                       AND start=?""", (org,descubrir.iso_day(row.get('startDate')))).fetchall()
+    rows = [r for r in rows if canonical(r['source_url'])==canonical(target) and
+            estilos.norm(r['name'])==estilos.norm(row.get('name') or '')]
+    if len(rows)!=1:
+        student.hold(c,'event',target,'change_without_match',row)
+        return
+    ident = rows[0]['id']
+    cancelled = state=='EventCancelled'
+    student.proof(c,'event',ident,doc,'eventState',state,doc[1])
+    t = student.now()
+    c.execute("""UPDATE events SET state=?,start=CASE WHEN ? THEN start END,end=CASE WHEN ? THEN end END,
+              checked=?,verified_at=?,updated_at=? WHERE id=?""",
+              ('cancelled' if cancelled else 'postponed',cancelled,cancelled,t,t,t,ident))
+    c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
+
+
+def chapter_matches(src, event):
+    slug = src.get('slug')
+    if not slug and src.get('url'):
+        path = urlsplit(src['url']).path.strip('/')
+        if '/' not in path:slug = path
+    if slug and event.get('chapter_slug'):
+        return slug == event['chapter_slug']
+    return estilos.norm(event.get('chapter_title') or '') == estilos.norm(src['name'])
+
+
+def gdg(c, src, url, node):
+    raw = str(node.string or '')
+    props = json.loads(raw)['props']['pageProps']
+    event = props.get('eventData') or {}
+    end = descubrir.iso_day(event.get('end_date_iso'))
+    target = descubrir.public_url(event.get('url'),url)
+    if not target or canonical(descubrir.gdg_url(target))!=canonical(descubrir.gdg_url(url)):return
+    if end and end < str(descubrir.today()):
+        c.execute('CREATE TABLE IF NOT EXISTS gdg_past(url TEXT PRIMARY KEY, end TEXT NOT NULL)')
+        c.execute('INSERT OR REPLACE INTO gdg_past VALUES(?,?)',(canonical(descubrir.gdg_url(target)),end))
+        return
+    row = descubrir.gdg_event(str(node),url,allow_online=True)
+    if not row:
+        if event.get('status')=='Published' and not event.get('is_hidden'):
+            student.hold(c,'event',url,'gdg_incomplete',{'title':event.get('title'),'end':end})
+        return
+    own = chapter_matches(src,event)
+    cohost = src.get('cohost') if canonical(src.get('url',url))==canonical(row['url']) else None
+    if not own:
+        partners = event.get('cohosts') or event.get('cohost_chapters') or []
+        listed = any(chapter_matches(src,dict(chapter_slug=p.get('slug') or p.get('chapter_slug'),
+                     chapter_title=p.get('title') or p.get('chapter_title'))) for p in partners if isinstance(p,dict))
+        if not listed and not cohost:
+            student.hold(c,'event',url,'chapter_mismatch',row)
+            return
+    # Algunos capítulos aplazan en Bevy y conservan la fecha anterior en la
+    # convocatoria. Solo contrastar fechas etiquetadas, nunca las de inscripción.
+    description = conectores.clean(event.get('description')).lower()
+    for match in re.finditer(r'\bfecha(?: del evento)?\s*:\s*(?:[a-záéíóú]+,?\s+)?(\d{1,2}) de ([a-z]+) de (20\d\d)', description):
+        if match[2] not in descubrir.MONTHS:continue
+        day = date(int(match[3]),descubrir.MONTHS.index(match[2])+1,int(match[1]))
+        if not row['start']<=str(day)<=row['end']:
+            student.hold(c,'event',url,'gdg_date_conflict',dict(row,quote=match[0]))
+            return
+    doc = (url,raw,'__NEXT_DATA__.props.pageProps.eventData')
+    existing = c.execute("""SELECT id,organization_id FROM events WHERE status='active'
+                         AND json_extract(payload,'$.sourceId')=?""",(row['sourceId'],)).fetchone()
+    if existing and existing['organization_id']!=src['organization_id']:
+        ident = existing['id']
+        c.execute('INSERT OR IGNORE INTO event_organizations VALUES(?,?,?)',
+                  (ident,src['organization_id'],'organizer' if own else 'coorganizer'))
+        student.proof(c,'event',ident,doc,'organizationRoles',src['organization_id'],raw)
+    else:
+        ident = save(c,src,row,doc)
+    if ident and not own and cohost:
+        student.proof(c,'event',ident,cohost,'cohost',src['organization_id'],cohost[1])
+
+
+def batch(c,src,items):
+    sessions = defaultdict(set)
+    accepted = []
+    for item,doc in items:
+        if not party(src,item):
+            student.hold(c,'event',item['url'],'organizer_mismatch',item)
+            continue
+        key = canonical(item['url']), estilos.norm(item['name'])
+        sessions[key].add((item.get('sourceId'),item.get('startAt') or item['start']))
+        accepted.append((item,doc,key))
+    for item,doc,key in accepted:
+        interval = item.pop('_interval',None)
+        ident = save(c,src,item,doc,len(sessions[key]))
+        if ident and interval:
+            description,quote = interval
+            for field in ('start','end'):
+                student.proof(c,'event',ident,(doc[0],description,None),field,item[field],quote)
+
+
+def linked_events(data):
+    """Resolver referencias de organizador únicamente dentro del mismo grafo."""
+    graph = data.get('@graph',[]) if isinstance(data,dict) else []
+    names = {node['@id']:node['name'] for node in graph if isinstance(node,dict) and
+             isinstance(node.get('@id'),str) and isinstance(node.get('name'),str) and
+             'Organization' in str(node.get('@type'))}
+    for row in descubrir.events(data):
+        interval = None
+        party = row.get('organizer')
+        if isinstance(party,dict) and not party.get('name') and party.get('@id') in names:
+            row = dict(row,organizer=dict(party,name=names[party['@id']]))
+        if not row.get('startDate') and row.get('@type')=='EventSeries':
+            # Solo un intervalo completo en una frase propia de la convocatoria.
+            text = conectores.clean(row.get('description'))
+            ranges = re.findall(r'(?:^|[.!?]\s+)del \d{1,2} al \d{1,2} de [a-z]+ de 20\d\d(?=[.!?]|$)',text,re.I)
+            if len(ranges)!=1:continue
+            try:start,end = descubrir.dated(dict(description=ranges[0]))
+            except ValueError:continue
+            row = dict(row,startDate=str(start),endDate=str(end))
+            interval = text,ranges[0].lstrip('.!? ')
+        yield row,interval
+
+
+def structured(c,src,doc):
+    url,text,soup = doc
+    if estilos.host(url)==GDG and '/events/details/' in url:
+        node = soup.find('script',id='__NEXT_DATA__')
+        if node:return gdg(c,src,url,node)
+    link = soup.select_one('link[rel~=canonical][href]')
+    own = descubrir.public_url(link['href'],url) if link else None
+    if not own or estilos.host(own)!=estilos.host(url):own=url
+    items = []
+    for node in soup.select('script[type="application/ld+json"]'):
+        raw = str(node.string or '')
+        try:rows = list(linked_events(json.loads(raw)))
+        except ValueError:continue
+        for index,(row,interval) in enumerate(rows):
+            target = descubrir.public_url(row.get('url') or own,url)
+            if not target:continue
+            state = str(row.get('eventStatus','')).split('/')[-1]
+            proof = (url,raw,f'JSON-LD Event[{index}]')
+            if state in ('EventCancelled','EventPostponed'):
+                if party(src,descubrir.fields(row,target)):
+                    change(c,src['organization_id'],target,row,state,proof)
+                continue
+            if state=='EventRescheduled':row=dict(row,eventStatus='EventScheduled')
+            item = panorama.session(row,target,dict(src,url=url))
+            if not item:continue
+            if interval:item['_interval']=interval
+            uid = row.get('identifier') or row.get('uid') or (row.get('@id') if row.get('@type')!='EventSeries' else None)
+            if isinstance(uid,dict):uid = uid.get('value')
+            if isinstance(uid,(str,int)) and uid and str(uid)!=target:
+                item['sourceId'] = 'ld-'+urljoin(own,str(uid))
+            items.append((item,proof))
+    batch(c,src,items)
+
+
+def linked(src, base, href, adapter='detail', priority=2):
+    if not isinstance(href,str):return
+    href = re.sub('^webcal:', 'https:', href, flags=re.I)
+    url = descubrir.public_url(href,base)
+    if not url:return
+    host = estilos.host(url).removeprefix('www.')
+    platform = PLATFORMS.get(host)
+    if not platform and host!=estilos.host(base).removeprefix('www.') and adapter not in ('ical','feed'):return
+    if urlsplit(url).path.lower().endswith('.ics'):adapter='ical'
+    return dict(src,url=url.split('#')[0],kind=platform or src['kind'],adapter=adapter,
+                priority=priority,depth=src.get('depth',0)+1)
+
+
+def html_links(src,doc):
+    url,text,soup = doc
+    host = estilos.host(url).removeprefix('www.')
+    if host=='meetup.com' and not re.search('/events/[^/]+',urlsplit(url).path):
+        group = urlsplit(url)._replace(query='',fragment='').geturl().rstrip('/').removesuffix('/events')
+        yield linked(src,url,group+'/events/ical/','ical',0)
+    if src.get('depth',0)>=3:return
+    for node in soup.select('link[rel~=alternate][href], a[href]',limit=500):
+        href = node['href'].strip()
+        if href.startswith('https://calendar.google.com/'):
+            feed = parse_qs(urlsplit(href).query).get('cid',[''])[0]
+            if feed.startswith('webcal://'):href=feed
+        mime = node.get('type','').lower()
+        if 'calendar' in mime or re.search(r'^webcal:|\.ics(?:[?#]|$)',href,re.I):
+            yield linked(src,url,href,'ical',0)
+        elif node.name=='link' and re.search('rss|atom',mime):
+            yield linked(src,url,href,'feed',1)
+        elif TRIBE in href:
+            yield linked(src,url,href,'tribe',0)
+        elif node.name=='a':
+            link = linked(src,url,href)
+            if not link:continue
+            if estilos.host(link['url']).removeprefix('www.') in PLATFORMS:
+                if host not in PLATFORMS or EVENT.search(href) or link['kind']=='luma':
+                    yield link
+            elif EVENT.search(href+' '+student.plain(node)):
+                yield link
+    if not src.get('depth') and host not in PLATFORMS:
+        if soup.select_one('[href*="wp-"],[src*="wp-"],meta[content*="WordPress"],[class*="tribe-"]'):
+            yield linked(src,url,TRIBE,'tribe',1)
+        yield linked(src,url,'/sitemap.xml','sitemap',3)
+
+
+def xml_links(src,url,raw):
+    root = ElementTree.fromstring(raw)
+    tag = root.tag.split('}')[-1]
+    if tag in ('urlset','sitemapindex'):
+        for loc in root.findall('./*/{*}loc')[:500]:
+            href = (loc.text or '').strip()
+            if tag=='sitemapindex':
+                if src.get('depth',0)<3 and re.search('event|agenda|post|page',href,re.I):
+                    yield linked(src,url,href,'sitemap')
+            elif EVENT.search(href) or href.endswith('.ics'):
+                yield linked(src,url,href)
+    elif tag in ('feed','rss','RDF'):
+        entries = root.findall('.//{*}item')+root.findall('.//{*}entry')
+        for entry in entries[:12]:
+            for node in entry.findall('{*}link'):
+                if node.get('rel','alternate')=='alternate':
+                    yield linked(src,url,node.get('href') or node.text)
+                    break
+    else:raise ValueError('Índice no reconocido')
+
+
+def chapter(src,doc,past):
+    """Los bloques Live y Completed se sirven con la página. No consultar /api/."""
+    url,text,soup = doc
+    if canonical(src['url'])!=canonical(url):raise ValueError('Capítulo redirigido')
+    node = soup.find('script',id='__NEXT_DATA__')
+    if not node:return
+    raw = str(node.string or '')
+    props = json.loads(raw)['props']['pageProps']
+    if props.get('chapterSlug',src['slug'])!=src['slug']:raise ValueError('Capítulo distinto')
+    for key,block in props.get('customBlockData',{}).get('prefetchedData',{}).items():
+        if '/event_slim/for_chapter/' not in key:continue
+        chapter_id = props.get('chapterData',{}).get('id')
+        if chapter_id and f'/for_chapter/{chapter_id}/' not in key:continue
+        for index,row in enumerate(block.get('data',{}).get('results',[])):
+            target = descubrir.public_url(row.get('url'),url)
+            if not target or estilos.host(target)!=GDG or '/events/details/' not in target:continue
+            target = descubrir.gdg_url(target)
+            if 'status=Completed' in key:
+                past.add(canonical(target))
+            elif 'status=Live' in key:
+                detail = linked(src,url,target,priority=0)
+                registration = row.get('cohost_registration_url') or ''
+                if (registration.rstrip('/')==target.rstrip('/')+'/cohost-'+src['slug']
+                        and props.get('chapterSlug')==src['slug'] and chapter_id):
+                    selector = f'__NEXT_DATA__.props.pageProps.customBlockData.prefetchedData[{key}].data.results[{index}]'
+                    detail['cohost'] = (url,raw,selector)
+                yield detail
+
+
+def gdg_links(chapters,past):
+    if not chapters:return
+    source = dict(url='https://'+GDG+'/',months=4)
+    try:months = conectores.bevy_months(source,chapters)
+    except ValueError:return
+    for offset in [*range(1,len(months)),0]:
+        for url,slug in reversed(months[offset]):
+            if canonical(url) not in past:
+                yield linked(chapters[slug],source['url'],url,priority=1 if offset else 3)
+
+
+def parse(c,src,doc,past):
+    url,raw,soup = doc
+    adapter = src['adapter']
+    if adapter in ('ical','tribe'):
+        feed = dict(src, url=url, _raw=raw, _capture=True, _details=[], city=None, country='ES')
+        rows = conectores.calendar(feed,url) if adapter=='ical' else conectores.tribe(feed)
+        items = [(row,(url,raw,f'{adapter}[{n}] {row["name"]}')) for n,row in enumerate(rows) if row]
+        batch(c,src,items)
+        for href in feed['_details']:yield linked(src,url,href)
+        if adapter=='tribe' and src.get('page',1)<min(json.loads(raw).get('total_pages',1),5):
+            page = src.get('page',1)+1
+            yield dict(src,page=page,url=url.split('?')[0]+f'?page={page}',depth=src['depth']+1)
+    elif adapter in ('feed','rss','atom','sitemap'):
+        yield from xml_links(src,url,raw)
+    elif src.get('slug') and '/events/details/' not in url:
+        yield from chapter(src,doc,past)
+        # En páginas sin lista estructurada solo aceptar enlaces explícitos
+        # al detalle. El sufijo cohost por sí solo no acredita al organizador.
+        node = soup.find('script',id='__NEXT_DATA__')
+        if not node or '/event_slim/for_chapter/' not in str(node.string):
+            for a in soup.select('a[href*="/events/details/"]'):
+                yield linked(src,url,descubrir.gdg_url(a['href']))
+    else:
+        structured(c,src,doc)
+        if estilos.host(url)==GDG:return
+        if not src['depth'] and re.search(r'ganador|winner|premiad',raw,re.I):student.watch(c,src,doc)
+        yield from html_links(src,doc)
+
+
+def read(src):
+    try:
+        if src['adapter'] not in ('ical','tribe','feed','rss','atom','sitemap'):
+            return student.document(src['url'])
+        raw,url = estilos.fetch(src['url'])
+        return url,raw,None
+    except Exception as exc:return exc
+
+
+def fair(sources,limit,counts=None):
+    """Alternar organizaciones y dominios antes de repetir una misma fuente."""
+    pending = list(sources)
+    orgs,domains = counts or (Counter(),Counter())
+    for _ in range(min(limit,len(pending))):
+        def rank(s):
+            a,b = orgs[s['organization_id']],domains[estilos.host(s['url'])]
+            return (a+b, s.get('priority',0))
+        src = min(pending,key=rank)
+        pending.remove(src)
+        orgs[src['organization_id']] += 1
+        domains[estilos.host(src['url'])] += 1
+        yield src
+
+
+def schedule(c,src,ok):
+    t = datetime.fromisoformat(student.now())
+    failures = 0 if ok else src['failures']+1
+    hours = 12 if ok else min(7*24, 2**min(failures-1,8))
+    c.execute("""UPDATE organization_channels SET failures=?,next_check_at=?,
+                 last_ok=CASE WHEN ? THEN ? ELSE last_ok END WHERE id=?""",
+              (failures,(t+timedelta(hours=hours)).isoformat(),ok,t.isoformat(),src['id']))
+
+
+def crawl(c,sources,past,seen):
+    groups = defaultdict(list)
+    for src in sources:
+        key = (canonical(src['url']),src['adapter'])
+        seen.add((src['organization_id'],key[0]))
+        groups[key].append(src)
+    links = []
+    with ThreadPoolExecutor(5) as pool:
+        for group,doc in zip(groups.values(),pool.map(read,[v[0] for v in groups.values()])):
+            for src in group:
+                result = doc
+                if not isinstance(doc,Exception):
+                    c.execute('SAVEPOINT one_channel')
+                    try:
+                        children = list(parse(c,src,doc,past))
+                        links.extend(s for s in children if s)
+                    except Exception as exc:
+                        c.execute('ROLLBACK TO one_channel')
+                        result = exc
+                    finally:c.execute('RELEASE one_channel')
+                ok = not isinstance(result,Exception)
+                if not src['depth']:schedule(c,src,ok)
+                student.monitored(c,src,result)
+                c.commit()
+    return links
+
+
+def channels(c,config):
+    rows = c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
+       JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
+       WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
+       AND (ch.next_check_at IS NULL OR julianday(ch.next_check_at)<=julianday(?))
+       ORDER BY julianday(ch.next_check_at),ch.id""",(student.now(),))
+    sources = []
+    # Fichas que mantiene su propia serie. El canal las respalda sin sustituir sus datos.
+    manual = {e['id'] for e in config.get('events',[]) if 'id' in e}
+    manual |= {i for e in config.get('events',[]) for ids in e.get('published',{}).values() for i in ids}
+    known = {e['series'] for e in config.get('events',[]) if 'series' in e}
+    manual |= {r[0] for r in c.execute('SELECT id,series_id FROM events') if r[1] in known}
+    for r in rows:
+        try:domain=estilos.host(r['url'])
+        except ValueError:continue
+        src = dict(r,manual=manual,depth=0,domain=domain,adapter=r['adapter'] or r['kind'])
+        if domain==GDG and '/events/details/' not in r['url']:
+            src['slug'] = urlsplit(r['url']).path.strip('/')
+        sources.append(src)
+    roots = list(fair(sources,60))
+    chapters = {s['slug']:s for s in roots if s.get('slug')}
+    past = set()
+    # Un enlace desde otra página de la organización no debe saltarse una
+    # espera programada ni reactivar un canal deshabilitado.
+    seen = {(r[0],canonical(r[1])) for r in c.execute('SELECT organization_id,url FROM organization_channels')}
+    if chapters:
+        c.execute('CREATE TABLE IF NOT EXISTS gdg_past(url TEXT PRIMARY KEY, end TEXT NOT NULL)')
+        past.update(r[0] for r in c.execute('SELECT url FROM gdg_past'))
+        past.update(canonical(r[0]) for r in c.execute("""SELECT source_url FROM events
+                    WHERE source_url LIKE 'https://gdg.community.dev/%' AND (state='past' OR end<?)""",
+                    (str(descubrir.today()),)))
+    links = crawl(c,roots,past,seen)
+    links.extend(gdg_links(chapters,past))
+    remaining = LIMIT
+    counts = Counter(),Counter()
+    queue = {}
+    while remaining and (links or queue):
+        for src in links:
+            key = (src['organization_id'],canonical(src['url']))
+            if key in seen or key[1] in past or src['depth']>5:continue
+            if key not in queue or src['priority']<queue[key]['priority']:queue[key]=src
+        if not queue:break
+        # Los índices de esta tanda pueden devolver fichas más prioritarias.
+        selected = list(fair(queue.values(),min(10,remaining),counts))
+        for src in selected:del queue[src['organization_id'],canonical(src['url'])]
+        remaining -= len(selected)
+        links = crawl(c,selected,past,seen)

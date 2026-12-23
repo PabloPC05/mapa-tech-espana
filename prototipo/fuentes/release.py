@@ -159,8 +159,8 @@ def generate(stage,records,meta,assets,cancelled):
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
     ident=old['id']
-    if table=='events' and old.get('verifiedAt') and old.get('end') and old.get('timezone'):
-        if hygiene.finished(old['end'],old['timezone'],stamp):return True
+    if table=='events' and old.get('verifiedAt') and old.get('end'):
+        if hygiene.finished(old['end'],old.get('timezone'),stamp):return True
     row=c.execute(f"""SELECT * FROM {table} WHERE id=? AND status='archived'
                       AND trim(status_reason)!='' AND verified_at IS NOT NULL""",(ident,)).fetchone()
     if not row:return False

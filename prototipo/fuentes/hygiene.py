@@ -42,7 +42,8 @@ def local_day(stamp,zone='Europe/Madrid'):
 
 
 def finished(end,zone,stamp):
-    try:return bool(end and zone and date.fromisoformat(end)<stamp.astimezone(ZoneInfo(zone)).date())
+    # Un acto en línea carece de zona propia. El catálogo usa la peninsular.
+    try:return bool(end and date.fromisoformat(end)<stamp.astimezone(ZoneInfo(zone or 'Europe/Madrid')).date())
     except (ValueError,TypeError,ZoneInfoNotFoundError):return False
 
 

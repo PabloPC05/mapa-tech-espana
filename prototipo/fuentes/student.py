@@ -220,6 +220,10 @@ def startup(c,src,doc):
 
 def save_event(c,ident,item,org,doc,fields):
     import seguimiento
+    online=item.get('modality')=='online'
+    if online:
+        item['city']=None
+        item.pop('place',None)
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
     if old and old['status']=='archived':return
     if org and item.get('start') and item['start']>=str(descubrir.today()):
@@ -231,9 +235,8 @@ def save_event(c,ident,item,org,doc,fields):
         if not ediciones.trusted_change(c,old,item,org,doc,fields):
             db.quarantine(c,ident,item,'changed_session')
             return
-    online=item.get('modality')=='online'
     item.setdefault('city',None)
-    item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] else None,origin=estilos.host(item['url']))
+    item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] and not online else None,origin=estilos.host(item['url']))
     if not item['coords'] and not online:raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if isinstance(doc[2],str) and 'session' not in fields:
@@ -256,99 +259,19 @@ def event(c,src,doc):
     ediciones.ingest(c,src,doc)
 
 def structured(c,src,doc):
-    """Solo fichas con vinculación del canal al organizador, sin atribuir agendas de terceros."""
-    import panorama,evidencia
-    url,text,soup=doc
-    org=src['organization_id']
-    orgname=src['name']
-    found=False
-    if estilos.host(url)=='gdg.community.dev' and '/events/details/' in url:
-        node=soup.find('script',id='__NEXT_DATA__')
-        row=descubrir.gdg_event(str(soup),url)
-        if node and row and row['end']>=str(descubrir.today()):
-            raw=str(node.string)
-            if estilos.norm(row['organizer'])!=estilos.norm(orgname):
-                hold(c,'event',url,'chapter_mismatch',row)
-                return
-            save_event(c,key(org,row['sourceId']),row,org,(url,raw,'__NEXT_DATA__.props.pageProps.eventData'),
-                       {'eligibility':('organizer',raw),'session':(row,raw)})
-            return
-    for node in soup.select('script[type="application/ld+json"]'):
-        raw=node.string or ''
-        try:items=list(descubrir.events(json.loads(raw)))
-        except ValueError:continue
-        for row in items:
-            found=True
-            target=descubrir.public_url(row.get('url') or url,url)
-            if not target:continue
-            state=str(row.get('eventStatus','')).split('/')[-1]
-            if state in ('EventCancelled','EventPostponed'):
-                change(c,org,target,row,state,(url,str(raw),'JSON-LD Event.eventStatus'))
-                continue
-            item=panorama.session(row,target,dict(kind=src['kind'],url=url))
-            if not item:continue
-            if estilos.norm(item.get('organizer',''))!=estilos.norm(orgname):
-                hold(c,'event',target,'organizer_mismatch',item)
-                continue
-            previous=c.execute("SELECT id FROM events WHERE source_url=? AND start=? AND status='active'",(target,item['start'])).fetchone()
-            if previous and previous[0]!=key(org,target,item['start']):continue
-            ident=key(org,target,item['start'])
-            body=str(raw)
-            save_event(c,ident,item,org,(url,body,'JSON-LD Event '+item['name']),{k:(v,body) for k,v in dict(eligibility='organizer',name=item['name'],start=item['start'],end=item['end'],city=item['city']).items()})
-    if not found and re.search(r'hackathon|taller|meetup|convocatoria|CTF',text,re.I):
-        result=evidencia.analyze(c,text,'event')
-        if result:hold(c,'event',url,'model_review',result)
+    import canales
+    return canales.structured(c,src,doc)
+
 
 def change(c,org,target,row,state,doc):
-    rows=c.execute("""SELECT * FROM events WHERE organization_id=? AND source_url=? AND status='active'
-        AND start=?""",(org,target,str(descubrir.iso_day(row.get('startDate'))))).fetchall()
-    if len(rows)!=1 or estilos.norm(rows[0]['name'])!=estilos.norm(row.get('name') or ''):
-        hold(c,'event',target,'change_without_match',row)
-        return
-    ident=rows[0]['id']
-    cancelled=state=='EventCancelled'
-    proof(c,'event',ident,doc,'eventState',state,doc[1])
-    c.execute("""UPDATE events SET state=?,start=CASE WHEN ? THEN start END,end=CASE WHEN ? THEN end END,
-              checked=?,verified_at=?,updated_at=? WHERE id=?""",
-              ('cancelled' if cancelled else 'postponed',cancelled,cancelled,now(),now(),now(),ident))
-    c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
+    import canales
+    return canales.change(c,org,target,row,state,doc)
 
 
 def channels(c,config):
-    import conectores
-    known={e['url'] for e in config['events']}
-    sources=[dict(r) for r in c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
-       JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
-       WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
-       ORDER BY ch.next_check_at LIMIT 60""") if r['url'] not in known]
-    details={}
-    def parse(c,src,doc):
-        url=src['url']
-        if src['adapter'] in ('ical','tribe') or src['kind']=='meetup':
-            src['_capture']=True
-            if src['kind']=='meetup':src['url']=url.rstrip('/')+'/events/ical/'
-            rows=conectores.tribe(src) if src['adapter']=='tribe' else conectores.calendar(src)
-            for item in rows:
-                if not item:continue
-                if estilos.norm(item.get('organizer') or '')!=estilos.norm(src['name']):
-                    hold(c,'event',item['url'],'calendar_organizer',item)
-                    continue
-                raw=src['_raw']
-                save_event(c,key(src['organization_id'],item['url'],item['start']),item,src['organization_id'],
-                    (src.get('_source',src['url']),raw,src['adapter']+' '+item['name']),{'eligibility':('organizer',raw),'session':(item,raw)})
-        else:
-            structured(c,src,doc)
-            if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
-            for a in doc[2].select('a[href]'):
-                target=descubrir.public_url(a['href'],doc[0])
-                if not target or target in known or target==doc[0]:continue
-                host=estilos.host(target).removeprefix('www.')
-                if host!=estilos.host(doc[0]).removeprefix('www.') and host not in ('luma.com','lu.ma','eventbrite.es','eventbrite.com','meetup.com'):continue
-                if not re.search(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|CTF',target+' '+plain(a),re.I):continue
-                if len(details)<40:details.setdefault(target,dict(src,url=target,adapter='detail',kind='luma' if host in ('lu.ma','luma.com') else src['kind']))
-        c.execute("UPDATE organization_channels SET last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
-    each(c,sources,parse)
-    each(c,list(details.values()),structured)
+    import canales
+    return canales.channels(c,config)
+
 
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""

@@ -499,6 +499,9 @@ def ingest(c,src,doc):
             if 'eligibility' not in proofs:suspend(c,src,doc,'audience_unverified')
             return
         readings=[(0,Dates(None,None,''))]
+    if not any(d.start for _,d in readings):
+        # Último recurso opcional. Solo deja una sugerencia en revisión.
+        evidencia.analyze(c,doc[1],'event')
     for slot,d in readings:
         if d.end and d.end<str(descubrir.today()):continue
         item=dict(base,start=d.start,end=d.end)

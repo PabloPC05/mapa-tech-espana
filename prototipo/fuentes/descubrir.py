@@ -291,11 +291,16 @@ class Links(HTMLParser):
             self.links.append(self.anchor)
             self.anchor = None
 
-def gdg_event(html, source):
-    try:return _bevy(html,source)
+def gdg_url(url):
+    """El sufijo de registro de un coorganizador no identifica otra sesión."""
+    return re.sub(r'/cohost-[\w-]+/?$', '/', urldefrag(url)[0].split('?')[0])
+
+
+def gdg_event(html, source, *, allow_online=False):
+    try:return _bevy(html,source,allow_online)
     except (ValueError,TypeError,KeyError,AttributeError,IndexError):return None
 
-def _bevy(html, source):
+def _bevy(html, source, allow_online=False):
     """Los capítulos publican el evento y sus entradas en dos bloques JSON independientes."""
     if host(source)!='gdg.community.dev' or '/events/details/' not in source:return
     match=re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',html,re.S)
@@ -303,27 +308,33 @@ def _bevy(html, source):
     props=json.loads(match[1])['props']['pageProps']
     event=props.get('eventData') or {}
     url=public_url(event.get('url'),source)
-    if not url or url.rstrip('/')!=source.rstrip('/'):return
-    if event.get('is_hidden') or event.get('is_virtual_event') or event.get('status')!='Published':return
+    if not url or gdg_url(url).rstrip('/')!=gdg_url(source).rstrip('/'):return
+    url=gdg_url(url)
+    online=event.get('is_virtual_event') is True
+    if event.get('is_hidden') or event.get('status')!='Published' or (online and not allow_online):return
     address=dict(addressLocality=event.get('venue_city'),
                  addressCountry=event.get('venue_country_code') or event.get('venue_country') or 'ES')
     if not event.get('hide_location'):
         address.update(streetAddress=event.get('venue_address'),postalCode=event.get('venue_zip_code'))
     city,location=event_place({'location':{'address':address}})
-    if not city:return
+    if online:city=None
+    elif not city:return
     start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
     if not start or not end or end<start:return
     venue={}
-    if not event.get('hide_location'):
+    if not online and not event.get('hide_location'):
         for field,key in [('venue','venue_name'),('address','venue_address'),('postalCode','venue_zip_code')]:
             if event.get(key):venue[field]=str(event[key]).strip()
     title=event['title']
     kind='Meetups'
     for word,label in [('hackathon','Hackathons'),('devfest','Conferencias'),('workshop','Talleres'),('taller','Talleres')]:
         if word in title.lower():kind=label;break
-    record=dict(name=event['chapter_title']+' · '+title,organizer=event['chapter_title'],city=city,coords=coords(city,location),
+    chapter=event.get('chapter_title')
+    if not title or not event.get('id'):return
+    record=dict(name=chapter+' · '+title if chapter else title,organizer=chapter,city=city,coords=coords(city,location) if city else None,
                 start=start,end=end,startAt=event['start_date_iso'],endAt=event['end_date_iso'],
                 type=kind,origin=host(url),url=url,sourceId='gdg-'+str(event['id']))
+    if online:record['modality']='online'
     if venue:record['place']=dict(venue,source=url)
     tickets=re.search(r'Globals\.eventInfo\.tickets\s*=\s*',html)
     if tickets:
@@ -359,6 +370,14 @@ def scan(url):
     if event:=gdg_event(html,source):
         if event["end"]>=str(today()):found.append(event)
         return found,[]
+    if host(source)=='gdg.community.dev' and '/events/details/' in source:
+        # Un evento oculto o descartado por Bevy no se recupera mediante
+        # el organizador genérico del JSON-LD.
+        match=re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',html,re.S)
+        if match:
+            try:
+                if 'eventData' in json.loads(match[1])['props']['pageProps']:return [],[]
+            except (ValueError,TypeError,KeyError):pass
     for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
         try:
             items = list(events(json.loads(raw)))
