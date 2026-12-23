@@ -11,7 +11,7 @@ HEAD = re.compile('^h[1-6]$')
 EXCLUDE = re.compile(
     r'departament|patrocin|sponsor|colaborador|col·laborador|partner|servici|serveis|'
     r'\b(?:ayuda|mapa del sitio|estudios|transparencia|actualidad|informaci[oó]n|destacados|docencia|institucional|administraci[oó]n)\b|'
-    r'alumni|antiguos? (?:alumnos?|estudiantes?)|egresad|exalumn|personal docente|'
+    r'alumni|antiguos? (?:alumnos?|estudiantes?)|egresad|ex[ _-]?alumn|personal docente|'
     r'\b(?:men[uú]|navegaci[oó]n|inicio|contacto|noticias|agenda|biblioteca|secretar[ií]a|'
     r'profe[s]+or(?:ado)?|directorio|facultades|escuelas|centros|recursos|tr[aá]mites|'
     r'empresa[s]?|enlaces|acceso|formaci[oó]n|oficina|prensa|becas|investigaci[oó]n)\b|'
@@ -60,14 +60,21 @@ def identity(c,name,uid,city,site,default):
         if not (city and existing[0] and existing[0]!=city):return default
         default=student.key(default,city)
     matches=[]
-    for row in c.execute('SELECT id,name,website,university_id,municipality_id FROM organizations'):
+    acronym=re.search(r'\(([A-Z]{4,})\)$',name)
+    site_label=canonical(site)[0].split('.')[0] if site else ''
+    for row in c.execute('''SELECT o.id,o.name,o.website,o.university_id,o.municipality_id,m.name city
+                           FROM organizations o LEFT JOIN municipalities m ON m.id=o.municipality_id'''):
         if uid and row['university_id'] and uid!=row['university_id']:continue
         if city and row['municipality_id'] and city!=row['municipality_id']:continue
         same=estilos.norm(name)==estilos.norm(row['name'])
         shared=site and row['website'] and canonical(site)==canonical(row['website'])
         # Evitar fusiones por el portal de la universidad o una federación.
         alias=estilos.norm(name.replace('@','at'))==estilos.norm(row['name'].replace('@','at'))
-        if (same and uid and uid==row['university_id']) or (shared and (same or alias)):
+        # Sigla explícita en la misma universidad, sola o con el municipio ya acreditado.
+        expanded=re.fullmatch(r'([A-Z]{4,}) \([^)]+\)',row['name'])
+        short=acronym and acronym[1]==row['name']==site_label.upper()
+        local=expanded and row['city'] and name.casefold()==(expanded[1]+' '+row['city']).casefold()
+        if (uid and uid==row['university_id'] and (same or short or local)) or (shared and (same or alias)):
             matches.append(row['id'])
     return matches[0] if len(matches)==1 else default
 
@@ -89,21 +96,30 @@ def blocks(src,soup):
     if not header:raise ValueError('Ámbito de directorio ausente')
     groups=defaultdict(list)
     skip=None
-    for node in header.find_all_next(['h1','h2','h3','h4','h5','h6','li','dd','tr']):
+    accordion=src.get('layout')=='accordion'
+    tags=['h1','h2','h3','h4','h5','h6']+(['button','div'] if accordion else ['li','dd','tr'])
+    for node in header.find_all_next(tags):
         if root.name=='main' and node.find_parent('main') is not root:break
+        if accordion and not HEAD.fullmatch(node.name) and not (
+                node.has_attr('aria-expanded') and (node.name=='button' or node.get('role')=='button')):continue
         if excluded(node):continue
         if HEAD.fullmatch(node.name):
             if node.name<=header.name:break
             if skip and node.name<=skip:skip=None
             if EXCLUDE.search(student.plain(node)):skip=node.name
-            if skip:continue
+            if accordion:continue
+        if skip:continue
+        if accordion or HEAD.fullmatch(node.name):
             block=node.parent
             while block and block is not root and not block.find('a',href=True):
                 block=block.parent
-            if not block or block is root or len(block.find_all(HEAD,limit=2))!=1:continue
+            if not block or block is root:continue
+            # El contenido desplegable debe estar en el HTML y pertenecer a un único botón.
+            titles=block.find_all(attrs={'aria-expanded':True},limit=2) if accordion else block.find_all(HEAD,limit=2)
+            if len(titles)!=1:continue
             title=node
         else:
-            if skip or node.find(HEAD) or node.find(['li','dd','tr']):continue
+            if node.find(HEAD) or node.find(['li','dd','tr']):continue
             block=node
             title=node.find(['strong','b','th'])
             if not title and node.name=='tr':
@@ -119,13 +135,19 @@ def blocks(src,soup):
                 r'ser estudiante|asociaci[oó]n (?:internacional )?de estudiantes|delegaci[oó]n de estudiantes|'
                 r'club de (?:rob[oó]tica|programaci[oó]n)|equipo estudiantil|student branch',
                 student.plain(block),re.I):continue
-        if not any(a['href'].startswith(('http://','https://','/','./')) for a in block.select('a[href]')):continue
+        # Las filas con solo correo también acreditan la estructura de la tabla.
+        # En web_only la organización solo se da de alta si hay un enlace web.
+        prefixes=('http://','https://','/','./')
+        if src.get('web_only') and node.name=='tr':prefixes+=('mailto:',)
+        if not any(a['href'].startswith(prefixes) for a in block.select('a[href]')):continue
         # Buscar hermanos, incluso si hay envolturas entre el título y la lista.
         container=block
         while container is not root:
             parent=container.parent
             if not parent:break
-            if len(parent.find_all(container.name,recursive=False,limit=2))==2:
+            siblings=parent.find_all(container.name,recursive=False,limit=2)
+            if len(siblings)==2 and (not src.get('web_only') or not HEAD.fullmatch(node.name) or
+                    any(s is not container and s.find(node.name) for s in siblings)):
                 groups[id(parent),container.name,node.name].append((name,block))
                 break
             container=parent
@@ -203,6 +225,10 @@ def linked(block,base,name,mode):
                 visible=label.removeprefix('https://').removeprefix('http://').split('/')[0].removeprefix('www.')
                 # Una URL en mitad de un párrafo puede ser una mera mención.
                 field=student.plain(a.parent)==label
+                if mode=='detail' and visible==host and a.parent.name=='p' and a.parent.select_one('a[href^="mailto:"]'):
+                    # Línea de contacto «URL | correo», sin texto de terceros.
+                    field=bool(re.fullmatch(r'(?:[^\s|]+@[^\s|]+\s*\|?\s*)?'+re.escape(label)+
+                        r'(?:\s*\|?\s*[^\s|]+@[^\s|]+)?',student.plain(a.parent)))
                 if not (WEB.fullmatch(label) or label==name or (visible==host and field)):continue
         elif platform=='ical':
             if not (CALENDAR.fullmatch(label) or a.get('type')=='text/calendar'
@@ -305,10 +331,11 @@ def ingest(c,src,doc):
     else:
         for name,block in blocks(src,soup):
             uni=src['university']
+            site=next((u for k,u,a in linked(block,url,name,'card') if k=='website'),None)
+            if src.get('web_only') and not site:continue
             if re.search(r'\bIEEE\b',name,re.I):
                 ident=student.organization(c,doc,'IEEE · '+uni,'IEEE Student Branch',name,uni,src.get('city'))
             else:
-                site=next((u for k,u,a in linked(block,url,name,'card') if k=='website'),None)
                 ident=identity(c,name,student.university(c,uni),student.town(c,src.get('city')),site,
                                student.key(src['kind'],uni,estilos.norm(name)))
                 student.organization(c,doc,name,src['kind'],name,uni,src.get('city'),ident=ident)
