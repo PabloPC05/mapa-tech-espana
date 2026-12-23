@@ -224,7 +224,8 @@ def startup(c,src,doc):
 def save_event(c,ident,item,org,doc,fields,*,continuity=None,from_channel=False):
     import seguimiento
     online=item.get('modality')=='online'
-    unlocated=from_channel and org and item.get('start') and not item.get('city') and isinstance(doc[2],str)
+    unlocated=from_channel and org and item.get('start') and not item.get('city') and (
+        isinstance(doc[2],str) or {'name','organizer','eligibility','start','end','url'} <= fields.keys())
     if online or unlocated:
         item['city']=None
         item.pop('place',None)
