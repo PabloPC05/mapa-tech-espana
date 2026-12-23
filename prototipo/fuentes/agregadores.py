@@ -19,6 +19,7 @@ import estilos
 import evidencia
 import geografia
 import panorama
+import plataformas
 import revision
 import student
 
@@ -47,7 +48,9 @@ def links(src,doc):
     """Los títulos, fechas y lugares del listado solo sirven para seleccionar enlaces."""
     _,raw,soup = doc
     kind = src['adapter']
-    if kind=='mlh':
+    if kind=='adabyron':yield from plataformas.regionals(doc)
+    elif kind=='luma_calendar':yield from plataformas.upcoming(src,doc,relevant)
+    elif kind=='mlh':
         node = soup.select_one('script[type="application/json"][data-page]')
         props = json.loads(node.string)['props'] if node else {}
         for group in ('upcomingEvents','pastEvents'):
@@ -102,12 +105,16 @@ def links(src,doc):
 
 
 def candidates(src,doc):
+    if src['adapter']=='jsonld' and doc[0] in ('https://luma.com/madrid','https://luma.com/barcelona'):
+        yield from plataformas.suggestions(doc,relevant)
+        return
     kind = src['adapter']
     child = 'news' if src.get('news') else 'mirror' if kind=='hackathonspain' else 'official'
     for href in links(src,doc):
         url = descubrir.public_url(href,doc[0])
         if not url or len(url)>1024:continue
         host = estilos.host(url).removeprefix('www.')
+        if plataformas.RESTRICTED.search(host):continue
         if host in ('docs.google.com','forms.gle','forms.office.com') or host.endswith('.typeform.com'):continue
         if '/forms/' in urlsplit(url).path:continue
         if host in ('mlh.com','mlh.io','hackathonspain.com') and child!='mirror':continue
@@ -222,9 +229,11 @@ def place(text,body,ld):
     return city,dict(city=(city,quote))
 
 
-def extract(doc):
+def extract(doc,edition=None):
     """Construir la ficha y sus citas sin recibir ningún dato del índice."""
     url,_,soup = doc
+    if estilos.host(url) in (plataformas.ADA,plataformas.MADRID,plataformas.CANTABRIA):
+        return plataformas.extract(doc,CANCELLED,edition)
     link = ediciones.Markup(url,'URL final')
     if tag:=soup.select_one('link[rel~=canonical][href]'):
         target = descubrir.public_url(tag['href'],url)
@@ -280,8 +289,8 @@ def extract(doc):
     return item,fields,missing
 
 
-def ingest(c,doc,blocked=()):
-    try:result = extract(doc)
+def ingest(c,doc,blocked=(),edition=None):
+    try:result = extract(doc,edition)
     except ediciones.Conflict:return 'discarded'
     if not result:return 'discarded'
     item,fields,missing = result
@@ -345,9 +354,15 @@ def run(c,sources,stats,blocked,seen):
                         else:
                             # La extracción limpia el árbol. Conservar la página para la comprobación.
                             page = doc[0],doc[1],BeautifulSoup(str(doc[2]),'html.parser')
-                            result = ingest(c,doc,blocked)
+                            edition = None
+                            if url.rstrip('/')==doc[0].rstrip('/') and (link:=plataformas.edition_link(doc)):
+                                edition = student.document(link)
+                                if edition[0]!=link:raise ValueError('Edición redirigida')
+                                if CANCELLED.search(edition[1]):page = page[0],edition[1],page[2]
+                            result = ingest(c,doc,blocked,edition)
                             if result in ('discarded','review'):result = doubt(c,src,page,result)
                     else:
+                        if url==plataformas.OIE:plataformas.hosts(c,doc)
                         for href,child in candidates(src,doc):
                             key = canales.canonical(href)
                             if key in blocked or key==canales.canonical(doc[0]):continue
@@ -364,7 +379,10 @@ def run(c,sources,stats,blocked,seen):
             stats[result] += 1
             student.monitored(c,dict(url=url,adapter='aggregate_'+kind),doc)
             failures = src.get('failures',0)+1 if result=='failed' else 0
-            hours = 12 if kind not in ('official','news','mirror') else 24 if result in ('verified','doubt','withdrawn') else 168
+            hours = 12
+            if kind=='luma_calendar':hours = 24
+            elif kind in ('official','news','mirror'):
+                hours = 24 if result in ('verified','doubt','withdrawn') else 168
             if failures:hours = min(24*14,6*2**min(failures,6))
             now = datetime.fromisoformat(student.now())
             c.execute("""UPDATE aggregate_pages SET last_read=?,next_read=?,failures=?,result=?
@@ -391,6 +409,10 @@ def refresh(c,config):
         roots[key] = dict(src,url=url)
         c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen) VALUES(?,?,?,?)
             ON CONFLICT(key) DO UPDATE SET seen=excluded.seen,kind=excluded.kind""",(key,url,src['adapter'],now))
+    if any(url.startswith('https://luma.com/') for url in roots):
+        for url in set(plataformas.remembered(c)) - roots.keys():
+            c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen) VALUES(?,?,'luma_calendar',?)
+                ON CONFLICT(key) DO UPDATE SET seen=excluded.seen""",(url,url,now))
     # No competir con las series ni releer convocatorias ya verificadas por un canal.
     blocked = set(roots)
     blocked.update(canales.canonical(e['url']) for e in config.get('events',[]) if e.get('url'))
@@ -406,19 +428,22 @@ def refresh(c,config):
     counts = Counter()
     remaining = LIMIT
     while remaining:
-        due = c.execute("""SELECT * FROM aggregate_pages WHERE kind IN ('news','mirror','official')
+        due = c.execute("""SELECT * FROM aggregate_pages WHERE kind IN ('news','mirror','official','luma_calendar')
             AND (next_read IS NULL OR next_read<=?)
             ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,))
         selected = []
         for r in due:
             if r['key'] in blocked:continue
             host = estilos.host(r['url'])
-            if counts[host]>=DOMAIN:continue
-            counts[host] += 1
+            if plataformas.RESTRICTED.search(host):continue  # También las pistas antiguas.
+            # La portada madrileña enlaza una segunda fuente para fecha y sede.
+            cost = 2 if r['key']=='https://'+plataformas.MADRID+'/' else 1
+            if counts[host]+cost>DOMAIN or cost>remaining:continue
+            counts[host] += cost
+            remaining -= cost
             selected.append(dict(url=r['url'],adapter=r['kind'],failures=r['failures'],result=r['result']))
-            if len(selected)==min(remaining,10):break
+            if not remaining or len(selected)==10:break
         if not selected:break
-        remaining -= len(selected)
         run(c,selected,stats,blocked,seen)
     stats['candidates'] = len(seen)
     operacion.store(c,'agregadores',stats)

@@ -1,4 +1,5 @@
 """Ingesta estudiantil. El material original se queda en SQLite."""
+from typing import NamedTuple
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -56,7 +57,13 @@ def hold(c,kind,source,reason,row):
     import revision
     revision.hold(c,kind,source,reason,row)
 
+class Citation(NamedTuple):
+    """Cita literal de otro documento oficial de la misma edición."""
+    document: tuple
+    quote: str
+
 def proof(c,kind,ident,doc,field,value,quote):
+    if isinstance(quote,Citation):doc,quote=quote
     url,text,selector=doc
     if isinstance(quote,ediciones.Markup):
         text,selector=quote.raw,quote.selector
