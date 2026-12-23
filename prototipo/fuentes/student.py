@@ -94,49 +94,57 @@ def town(c,city):
     return rows[0][0] if len(rows)==1 else None
 
 def channel(c,ident,url,source,adapter=None):
-    try:domain=estilos.host(url).removeprefix('www.')
+    import directorio
+    try:kind=directorio.kind(url)
     except ValueError:return
-    kind={'luma.com':'luma','lu.ma':'luma','instagram.com':'instagram','meetup.com':'meetup',
-          'github.com':'github','eventbrite.es':'eventbrite','eventbrite.com':'eventbrite'}.get(domain,'website')
-    if urlsplit(url).path.endswith('.ics'):kind='ical'
+    if not kind:return
+    for old, in c.execute('SELECT url FROM organization_channels WHERE organization_id=? AND kind=?',(ident,kind)):
+        if old!=url and directorio.canonical(old)==directorio.canonical(url):
+            c.execute('UPDATE organization_channels SET verified_at=? WHERE organization_id=? AND kind=? AND url=?',
+                      (now(),ident,kind,old))
+            return
     c.execute('''INSERT INTO organization_channels(id,organization_id,kind,url,adapter,source_url,verified_at,enabled,next_check_at)
-        VALUES(?,?,?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET verified_at=excluded.verified_at,source_url=excluded.source_url''',
+        VALUES(?,?,?,?,?,?,?,1,?) ON CONFLICT(organization_id,kind,url) DO UPDATE SET verified_at=excluded.verified_at,source_url=excluded.source_url''',
         (key(ident,url),ident,kind,url,adapter or kind,source,now(),now()))
 
 def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
     url,text,_=doc
     if not name or len(name)>170 or quote not in text:raise ValueError('Nombre de grupo sin respaldo')
-    ident=ident or key(kind,uni,estilos.norm(name))
-    if c.execute("SELECT 1 FROM organizations WHERE id=? AND status='archived'",(ident,)).fetchone():return ident
+    import directorio
     uid=university(c,uni)
-    site=next((x for x in links if x.startswith('https://') and not re.search(r'instagram.com|github.com',x)),None)
+    mid=town(c,city)
+    anchors=directorio.backed(doc,links)
+    site=next((x for x in anchors if directorio.kind(x)=='website'),None)
+    ident=ident or directorio.identity(c,name,uid,mid,site,key(kind,uni,estilos.norm(name)))
+    old=c.execute("SELECT * FROM organizations WHERE id=?",(ident,)).fetchone()
+    if old and old['status']=='archived':return ident
     c.execute('''INSERT INTO organizations(id,name,kind,university_id,municipality_id,source_url,website)
-        VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET website=excluded.website,municipality_id=excluded.municipality_id,
-        name=excluded.name,university_id=excluded.university_id,source_url=excluded.source_url''',
-        (ident,name,kind,uid,town(c,city),url,site))
-    verify(c,'organization',ident,doc,{'eligibility':(kind,quote),'name':(name,quote)})
-    for link in links:channel(c,ident,link,url)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET website=coalesce(organizations.website,excluded.website),
+        municipality_id=coalesce(organizations.municipality_id,excluded.municipality_id),
+        university_id=coalesce(organizations.university_id,excluded.university_id)''',
+        (ident,name,kind,uid,mid,url,site))
+    if old and old['status']=='active' and (old['name']!=name or old['kind']!=kind):
+        proof(c,'organization',ident,doc,'alias',name,quote)
+        proof(c,'organization',ident,doc,'eligibility',kind,quote)
+    else:
+        verify(c,'organization',ident,doc,{'eligibility':(kind,quote),'name':(name,quote)})
+    for link,a in anchors.items():
+        if a:directorio.attest(c,ident,link,url,a)
+        else:
+            proof(c,'organization',ident,doc,'channel',link,quote)
+            channel(c,ident,link,url)
     return ident
 
 def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
-    if kind=='ieee':
-        if 'Ramas de Estudiantes' not in text:raise ValueError('Índice IEEE desconocido')
-        for node in soup.select('.tmm_member .tmm_names'):
-            name=plain(node)
-            links=[a['href'] for a in node.find_parent(class_='tmm_member').select('a[href^="https://"]')]
-            organization(c,doc,'IEEE · '+name,'IEEE Student Branch',name,name,links=links)
-    elif kind=='upm':
-        if 'Asociaciones de estudiantes' not in text:raise ValueError('Índice UPM desconocido')
-        for node in soup.select('.jet-listing-grid__item'):
-            title=node.select_one('h3.jet-listing-dynamic-field__content')
-            if not title:continue
-            links=[a['href'] for a in node.select('a[href^="https://"]') if not re.search('twitter.com|facebook.com|linkedin.com|x.com/|youtube.com|discord.gg',a['href'])]
-            organization(c,doc,plain(title),'Asociación estudiantil',plain(title),'Universidad Politécnica de Madrid','Madrid',links)
+    import directorio
+    if kind in ('ieee','upm','directory'):
+        directorio.ingest(c,src,doc)
     elif kind=='gdg':
         script=next(x.string for x in soup.select('script') if x.string and 'localChapters =' in x.string)
         rows=json.JSONDecoder().raw_decode(script,re.search(r'localChapters\s*=\s*',script).end())[0]
+        confirmed=0
         for row in rows:
             if row.get('country')!='Spain' or not row.get('url','').startswith('https://gdg.community.dev/gdg-on-campus-'):continue
             link=row['url']
@@ -147,11 +155,15 @@ def directories(c,src,doc):
                 name=re.sub(r'^Google Developer Groups\s*(?:[|–—:-]\s*)?','',name)
                 if 'GDG on Campus' not in name or chapter[0].rstrip('/')!=link.rstrip('/'):raise ValueError('Capítulo sin confirmar')
                 organization(c,chapter,name,'GDG on Campus',name,name.split(' - ')[0].removeprefix('GDG on Campus '),city,[link],key('gdg',link))
+                confirmed+=1
             except Exception as exc:hold(c,'organization',link,type(exc).__name__,{'city':city})
+        if not confirmed:raise ValueError('Índice GDG sin capítulos españoles confirmados')
     else:
-        anchored=[urljoin(url,a['href']) for a in soup.select('a[href]')]
-        links=[link for link in src.get('links',[]) if link in anchored or link==url]
-        organization(c,doc,src['name'],src['kind'],src['quote'],src.get('university'),src.get('city'),links,src['id'])
+        ident=organization(c,doc,src['name'],src['kind'],src['quote'],src.get('university'),src.get('city'),
+                           src.get('links',[]),src.get('id'))
+        if kind in ('ritsi','branch'):
+            directorio.own(c,ident,src['name'],doc)
+        if kind=='ritsi':directorio.members(c,doc)
 
 def monitored(c,src,doc):
     url,adapter=src['url'],src['adapter']
