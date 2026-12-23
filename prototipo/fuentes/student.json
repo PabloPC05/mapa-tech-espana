@@ -71,108 +71,116 @@
   ],
   "events": [
     {
-      "id": "hackudc2027acoruna",
-      "name": "HackUDC",
-      "city": "A Coruña",
-      "quote": "Pueden participar estudiantes y personas recién graduadas",
-      "dates": "26 al 28 de febrero de 2027",
-      "organization": "gpul",
+      "series": "hackudc",
       "adapter": "event",
       "url": "https://hackudc.com/",
-      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)"
+      "name": "HackUDC",
+      "organization": "gpul",
+      "city": "A Coruña",
+      "published": {
+        "2027": [
+          "hackudc2027acoruna"
+        ]
+      }
     },
     {
-      "id": "hackasturias2027oviedo",
-      "name": "HackAsturIAs",
-      "city": "Oviedo",
-      "quote": "HackAsturIAs",
-      "dates": "30 de enero de 2027",
-      "organization": "hackasturias",
+      "series": "hackasturias",
       "adapter": "event",
       "url": "https://hackasturias.com/",
-      "signup": "/signup"
+      "name": "HackAsturIAs",
+      "organization": "hackasturias",
+      "city": "Oviedo",
+      "published": {
+        "2027": [
+          "hackasturias2027oviedo"
+        ]
+      }
     },
     {
-      "id": "beyondcode2027fuenlabrada",
-      "name": "Beyond Code Hackathon",
-      "city": "Fuenlabrada",
-      "quote": "brings together students who are passionate about technology",
-      "dates": "February 8–12, 2027",
-      "organization": null,
+      "series": "beyondcode",
       "adapter": "event",
       "url": "https://luma.com/6hfklip9",
-      "venue": "King Juan Carlos University Fuenlabrada Campus",
-      "signup": "https://luma.com/6hfklip9"
+      "name": "Beyond Code Hackathon",
+      "organization": null,
+      "city": "Fuenlabrada",
+      "published": {
+        "2027": [
+          "beyondcode2027fuenlabrada"
+        ]
+      },
+      "pattern": "Beyond\\s*Code Hackath?on"
     },
     {
-      "id": "fpup2027valladolid",
-      "name": "Hackathon FP UP IV edición",
-      "city": "Valladolid",
-      "quote": "estudiantes de FP ideen",
-      "dates": "19 de enero de 2027",
-      "organization": null,
+      "series": "fpup",
       "adapter": "event",
       "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
-      "venue": "Madison Arena Valladolid"
+      "name": "Hackathon FP UP",
+      "organization": null,
+      "city": "Valladolid",
+      "published": {
+        "2027": [
+          "fpup2027valladolid"
+        ]
+      },
+      "pattern": "Hackathon FP UP(?: [IVX]+ edición)?"
     },
     {
-      "id": "hpecds2027madrid",
-      "name": "HPE CDS Tech Challenge",
-      "city": "Las Rozas de Madrid",
-      "quote": "Tech Challenge está dirigido a estudiantes",
-      "dates": "17 y 18 de abril de 2027",
-      "organization": null,
+      "series": "hpecds",
       "adapter": "event",
       "url": "https://cdstechchallenge.com/",
-      "locality": "Las Rozas, Madrid"
+      "name": "HPE CDS Tech Challenge",
+      "organization": null,
+      "city": "Las Rozas de Madrid",
+      "locality": "Las Rozas, Madrid",
+      "published": {
+        "2027": [
+          "hpecds2027madrid"
+        ]
+      }
     },
     {
-      "id": "capturaabandeirav2",
-      "name": "Captura a Bandeira",
-      "city": "Santiago de Compostela",
-      "quote": "Para participar es obligatorio ser estudiante",
-      "dates": null,
-      "organization": null,
+      "series": "capturaabandeira",
       "adapter": "event",
       "url": "https://capturaabandeira.es/locales/es/translation.json",
-      "venue": "Edificio Emprendia",
-      "type": "CTF",
+      "name": "Captura a Bandeira",
+      "organization": null,
+      "city": "Santiago de Compostela",
       "public": "https://capturaabandeira.es/",
-      "expected": "4 de febrero",
-      "extra": "Año por confirmar"
+      "type": "CTF",
+      "published": {
+        "undated": [
+          "capturaabandeirav2"
+        ]
+      }
     },
     {
-      "id": "impacthon2027",
-      "name": "Impacthon USC 2027",
-      "city": "Santiago de Compostela",
-      "quote": "¿Y si no soy estudiante universitario? > El ambiente será mayoritariamente universitario",
-      "dates": null,
-      "organization": null,
+      "series": "impacthon",
       "adapter": "event",
       "url": "https://impacthon.osix.tech/",
-      "expected": "abril de 2027",
-      "venue": "ETSE",
-      "signup": "/preinscripcion"
+      "name": "Impacthon USC",
+      "organization": null,
+      "city": "Santiago de Compostela",
+      "published": {
+        "2027": [
+          "impacthon2027"
+        ]
+      },
+      "pattern": "Impacthon USC(?: 20\\d\\d)?"
     },
     {
-      "id": "urjchackathon2027marzo",
-      "name": "Hackathon: resolviendo problemas reales de empresas",
-      "city": "Móstoles",
-      "quote": "principalmente de bachillerato y ciclos formativos",
-      "dates": "4 de marzo de 2027",
-      "organization": null,
+      "series": "urjchackathon",
       "adapter": "event",
-      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
-    },
-    {
-      "id": "urjchackathon2027abril",
+      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas",
       "name": "Hackathon: resolviendo problemas reales de empresas",
-      "city": "Móstoles",
-      "quote": "principalmente de bachillerato y ciclos formativos",
-      "dates": "22 de abril de 2027",
       "organization": null,
-      "adapter": "event",
-      "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+      "city": "Móstoles",
+      "published": {
+        "2027": [
+          "urjchackathon2027marzo",
+          "urjchackathon2027abril"
+        ]
+      },
+      "sessions": "table"
     }
   ],
   "startups": [

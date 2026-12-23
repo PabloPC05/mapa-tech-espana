@@ -27,39 +27,61 @@ def ask(model,name,text):
 
 MONTHS = {label: n for names in (
     'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre',
+    'xaneiro febreiro marzo abril maio xuño xullo agosto setembro outubro novembro decembro',
+    'gener febrer març abril maig juny juliol agost setembre octubre novembre desembre',
     'january february march april may june july august september october november december',
     'ene feb mar abr may jun jul ago sep oct nov dic',
     'jan feb mar apr may jun jul aug sep oct nov dec',
 ) for n,label in enumerate(names.split(),1)}
 MONTHS.update(setiembre=9, sept=9)
 MONTH = '(?:' + '|'.join(MONTHS) + r')\b\.?'
-SPAN = r'(?:\s*(?:[-–—]|\bal\b|\ba\b|\bto\b|\bthrough\b)\s*(?P<last>\d{1,2})(?:st|nd|rd|th)?)?'
-DAYS = r'(?P<day>\d{1,2})(?:st|nd|rd|th)?' + SPAN
-YEAR = r'(?P<year>\d{4})'
-PATTERNS = [
-    YEAR + r'-(?P<month>\d{2})-(?P<day>\d{2})',
-    r'(?P<day>\d{1,2})/(?P<month>\d{1,2})/' + YEAR,
-    DAYS + r'\s+(?:de\s+)?(?P<month>' + MONTH + r'),?\s+(?:de\s+)?' + YEAR,
-    r'(?P<month>' + MONTH + r')\s+' + DAYS + r',?\s+' + YEAR,
-]
-DATES = [re.compile(r'(?<!\d)' + pattern + r'(?!\d)', re.I) for pattern in PATTERNS]
+LINK = r'\s*(?:[-–—]|\b(?:al|ao|a|ata|fins al|to|through|and|y|e|i)\b)\s*'
+DE = r"\s+(?:de\s+|d['’])?"
+YEAR_LINK = r',?\s+(?:(?:de|del)\s+)?'
+DAY = r'\d{1,2}(?:st|nd|rd|th)?'
+# Una sola coincidencia consume el intervalo completo, también si es inválido.
+# Así un «31 de febrero al 2 de marzo» no se convierte en el 2 de marzo.
+DM = DAY + DE + MONTH
+MD = MONTH + r'\s+' + DAY
+YEAR = r'20\d\d'
+ISO = YEAR + r'-\d{2}-\d{2}'
+SLASH = r'\d{1,2}/\d{1,2}/' + YEAR
+RANGE = re.compile(r'(?<!\w)(?:(?:del?|do|from)\s+)?(?:' + '|'.join((
+    ISO + '(?:' + LINK + ISO + ')?',
+    SLASH + '(?:' + LINK + SLASH + ')?',
+    '(?:' + DAY + '(?:' + DE + MONTH + '(?:' + YEAR_LINK + YEAR + ')?)?' + LINK + ')?' + DM + YEAR_LINK + YEAR,
+    MD + '(?:' + YEAR_LINK + YEAR + ')?' + LINK + '(?:' + MONTH + r'\s+)?' + DAY + YEAR_LINK + YEAR,
+    MD + YEAR_LINK + YEAR,
+)) + r')(?!\w)', re.I)
 DATE_CLUE = re.compile(r'\b20\d\d\b|\d[/.-]\d|\b' + MONTH, re.I)
 
 
+def interval(quote):
+    """El año común debe figurar en la expresión. No completar cambios de año."""
+    raw=quote.strip().lower()
+    if not RANGE.fullmatch(raw):raise ValueError('Sin año o intervalo explícito')
+    years=[int(y) for y in re.findall(YEAR,raw)]
+    if '/' in raw or re.search(ISO,raw):
+        days=[date.fromisoformat(d) for d in re.findall(ISO,raw)]
+        for d in re.findall(SLASH,raw):
+            day,month,year=map(int,d.split('/'))
+            days.append(date(year,month,day))
+    else:
+        months=[MONTHS[m.rstrip('.')] for m in re.findall(r'\b'+MONTH,raw)]
+        numbers=[int(n) for n in re.findall(r'(?<!\d)\d{1,2}(?!\d)',raw)]
+        days=[date(years[0],months[0],numbers[0]),date(years[-1],months[-1],numbers[-1])]
+    span=(days[-1]-days[0]).days
+    if not 0<=span<=30:raise ValueError('Intervalo no válido')
+    if span>1 and re.search(r'\b(?:y|e|i|and)\b',raw):raise ValueError('Días no consecutivos')
+    return days[0],days[-1]
+
+
 def supported(quote, start, end):
-    """Exigir los dos extremos literales y rechazar citas con fechas ambiguas."""
-    found = set()
-    for pattern in DATES:
-        for m in pattern.finditer(quote.lower()):
-            parts = m.groupdict()
-            month = parts['month']
-            number = int(month) if month.isdigit() else MONTHS[month.rstrip('.')]
-            try:
-                for day in (parts['day'], parts.get('last') or parts['day']):
-                    found.add(date(int(parts['year']), number, int(day)))
-            except ValueError:
-                return False
-    return found == {start, end}
+    """No combinar dos fechas independientes para fabricar un intervalo."""
+    try:
+        return {interval(m[0]) for m in RANGE.finditer(quote)}=={(start,end)}
+    except ValueError:
+        return False
 
 
 def fallback(event,html,url,today,previous=None):
@@ -84,19 +106,6 @@ def fallback(event,html,url,today,previous=None):
     if not supported(quote,a,b):return event,previous
     return {**event,'start':str(a),'end':str(b),'expected':None,
             'evidence':dict(quote=quote,source=url,sha256=key)},key
-
-def interval(quote):
-    for pattern in DATES:
-        m=pattern.fullmatch(quote.lower().replace(' y ',' al '))
-        if not m:continue
-        fields=m.groupdict()
-        month=fields['month']
-        month=int(month) if month.isdigit() else MONTHS[month.rstrip('.')]
-        start=date(int(fields['year']),month,int(fields['day']))
-        end=start.replace(day=int(fields.get('last') or start.day))
-        if not 0<=(end-start).days<=30:raise ValueError('Intervalo no válido')
-        return start,end
-    raise ValueError('Sin año o intervalo explícito')
 
 # Los resultados del modelo son candidatos y nunca autorizan la publicación.
 def _request(task,text):

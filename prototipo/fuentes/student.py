@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
-import estilos, geografia, db, descubrir
+import estilos, geografia, db, descubrir, ediciones
 
 ROOT=Path(__file__).parent
 CONFIG=ROOT/'student.json'
@@ -46,6 +46,9 @@ def hold(c,kind,source,reason,row):
 
 def proof(c,kind,ident,doc,field,value,quote):
     url,text,selector=doc
+    if isinstance(quote,ediciones.Markup):
+        text,selector=quote.raw,quote.selector
+        quote=text
     structured=isinstance(selector,str)
     if not quote or quote not in text:raise ValueError('Falta cita literal de '+field)
     digest=sha256(text.encode()).hexdigest()
@@ -68,8 +71,8 @@ def verify(c,kind,ident,doc,fields):
     c.execute(f"""UPDATE {table} SET status='active',status_reason=NULL,{checked}=?,verified_at=?,updated_at=? WHERE id=?""",(t,t,t,ident))
     payload=json.dumps({f:v for f,(v,_) in fields.items()},ensure_ascii=False,sort_keys=True)
     col=kind+'_id'
-    latest=c.execute(f"SELECT id,payload FROM revisions WHERE {col}=? AND actor='student' ORDER BY id DESC LIMIT 1",(ident,)).fetchone()
-    if latest and latest['payload']==payload:
+    latest=c.execute(f"SELECT id,payload,actor FROM revisions WHERE {col}=? AND (actor='student' OR reason='changed_session') ORDER BY id DESC LIMIT 1",(ident,)).fetchone()
+    if latest and latest['actor']=='student' and latest['payload']==payload:
         revision=latest['id']
     else:
         revision=c.execute(f"""INSERT INTO revisions({col},status,reason,actor,payload)
@@ -197,83 +200,34 @@ def save_event(c,ident,item,org,doc,fields):
         c.execute("UPDATE organizations SET status='active',activity_state='active',status_reason=NULL WHERE id=? AND status_reason='no_activity'",(org,))
     if org and not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(org,)).fetchone():
         raise ValueError('Organización pendiente')
-    if old and old['status']=='active' and ((old['start'] and (old['start']!=item.get('start') or old['end']!=item.get('end'))) or
-            old['source_url']!=item['url'] or json.loads(old['payload']).get('city')!=item['city']):
-        db.quarantine(c,ident,item,'changed_session')
-        return
-    item.update(id=ident,coords=geografia.coords(item['city'],{}),origin=estilos.host(item['url']))
-    if not item['coords']:raise ValueError('Municipio sin confirmar')
+    if old and old['verified_at']:
+        if old['start'] and not item.get('start') and not item.get('expected'):return
+        if not ediciones.trusted_change(c,old,item,org,doc,fields):
+            db.quarantine(c,ident,item,'changed_session')
+            return
+    online=item.get('modality')=='online'
+    item.setdefault('city',None)
+    item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] else None,origin=estilos.host(item['url']))
+    if not item['coords'] and not online:raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
-    if old and old['status']=='active':
-        before=json.loads(old['payload'])
-        if any(before.get(k)!=v for k,v in item.items()):
-            c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
+    if isinstance(doc[2],str) and 'session' not in fields:
+        fields=dict(fields,url=(item['url'],doc[1]))
+        if venue:=item.get('place',{}).get('venue'):fields['place.venue']=(venue,doc[1])
+    if old and old['status']=='active' and json.loads(old['payload'])!={'sponsors':[],**item}:
+        c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
-    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=? WHERE id=?',
-              ('organizer' if org else 'audience',org,town(c,item['city']),ident))
-    c.execute("UPDATE events SET timezone=CASE WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife') THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?",(ident,))
+    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=?,modality=? WHERE id=?',
+              ('organizer' if org else 'audience',org,town(c,item['city']),item.get('seriesId'),item.get('modality'),ident))
+    c.execute("""UPDATE events SET timezone=CASE WHEN modality='online' AND municipality_id IS NULL THEN NULL
+              WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
+              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(ident,))
     verify(c,'event',ident,doc,fields)
+    if old and not item.get('start'):c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
     if org and item.get('start'):
         c.execute('INSERT OR REPLACE INTO activity VALUES(?,?,?)',(org,ident,item['start']))
 
-def confirmed_interval(soup,label,city):
-    if not soup:return
-    matches=[]
-    for node in soup.select('script[type="application/ld+json"]'):
-        raw=str(node.string or '')
-        try:items=list(descubrir.events(json.loads(raw)))
-        except ValueError:continue
-        for row in items:
-            if estilos.norm(str(row.get('name') or ''))!=estilos.norm(label):continue
-            if str(row.get('eventStatus','EventScheduled')).split('/')[-1]!='EventScheduled':continue
-            if geografia.event_place(row)[0]!=city:continue
-            a,b=(descubrir.iso_day(row.get(k)) for k in ('startDate','endDate'))
-            if a and b and a<=b and b>=str(descubrir.today()):matches.append((a,b,raw))
-    if len(matches)==1:return matches[0]
-
-
 def event(c,src,doc):
-    import evidencia
-    url,text,soup=doc
-    ident=src['id']
-    city=src['city']
-    locality=src.get('locality',city)
-    label=src['name']
-    if not all(q in text for q in (label,src['quote'],locality)):raise ValueError('Nombre, ámbito o localidad sin evidencia')
-    org=src.get('organization')
-    fields=dict(eligibility=('organizer' if org else 'audience',src['quote']),name=(label,label),city=(city,locality))
-    item=dict(name=label,url=src.get('public',url),type=src.get('type','Hackathons'),city=city,start=None,end=None)
-    interval=confirmed_interval(soup,label,city)
-    if interval and not src.get('dates'):
-        item.update(start=interval[0],end=interval[1])
-    elif src.get('dates'):
-        quote=src['dates']
-        if quote not in text:raise ValueError('Fecha modificada')
-        a,b=evidencia.interval(quote)
-        if b<descubrir.today():return
-        item.update(start=a.isoformat(),end=b.isoformat())
-        fields['start']=(item['start'],quote)
-        fields['end']=(item['end'],quote)
-    elif src.get('expected'):
-        item['expected']=' · '.join(filter(None,[src['expected'],src.get('extra')]))
-        fields['expected']=(src['expected'],src['expected'])
-    if src.get('venue') and src['venue'] in text:
-        item['place']=dict(venue=src['venue'],source=url)
-        fields['place.venue']=(src['venue'],src['venue'])
-    if src.get('signup'):
-        target=urljoin(url,src['signup'])
-        if target==url or any(urljoin(url,a['href'])==target for a in soup.select('a[href]')):
-            item['registration']=dict(url=target,source=url)
-    if ident=='impacthon2027':
-        item.update(osixAction=True,organizer='OSIX Tech')
-        fields['organizer']=('OSIX Tech','Organizado por OSIX Tech')
-    save_event(c,ident,item,org,doc,fields)
-    if interval and not src.get('dates'):
-        for field in ('start','end'):
-            proof(c,'event',ident,(url,interval[2],'Event.'+field+'Date'),field,item[field],interval[2])
-    elif not item['start']:
-        suggestion=evidencia.analyze(c,text,'event')
-        if suggestion:hold(c,'event',url,'model_review',suggestion)
+    ediciones.ingest(c,src,doc)
 
 def structured(c,src,doc):
     """Solo fichas con vinculación del canal al organizador, sin atribuir agendas de terceros."""
