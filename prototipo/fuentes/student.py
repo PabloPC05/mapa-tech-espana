@@ -2,7 +2,6 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
@@ -14,6 +13,7 @@ TABLE={'organization':'organizations','startup':'startups','event':'events'}
 def load():
     """Configuración común más un archivo por ámbito en «semillas/», con las mismas claves."""
     config=json.loads(CONFIG.read_text())
+    config.setdefault('events',[])
     for path in sorted((CONFIG.parent/'semillas').glob('*.json')):
         for group,rows in json.loads(path.read_text()).items():
             config.setdefault(group,[]).extend(rows)
@@ -50,6 +50,7 @@ def setup(c):
     import operacion,revision
     operacion.setup(c)
     revision.setup(c)
+    ediciones.setup(c)
 
 def hold(c,kind,source,reason,row):
     import revision
@@ -208,28 +209,23 @@ def each(c,sources,process):
                     evidencia.source.reset(token)
                     c.execute('RELEASE one_source')
             monitored(c,origin,doc)
+            if src.get('_tracked'):ediciones.schedule_read(c,src,doc)
             c.commit()
             if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
 
 
 def startup(c,src,doc):
-    url,text,_=doc
-    name=src['name']
-    if not all(q in text for q in (name,src['program'],src['quote'])):raise ValueError('Programa o fundadores sin prueba')
-    ident=key('startup',name,src['university'])
-    if c.execute("SELECT 1 FROM startups WHERE id=? AND status='archived'",(ident,)).fetchone():return
-    legal=document(src['legal']) if src.get('legal') else doc
-    stage=src['stage']
-    c.execute('''INSERT INTO startups(id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,website,reconfirm_due_at)
-        VALUES(?,?,?,?,'student',?,?,?,datetime('now','+6 months')) ON CONFLICT(id) DO NOTHING''',
-        (ident,name,university(c,src['university']),src['program'],stage,url,src.get('website')))
-    proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
-    verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
+    import startups
+    if src.get('quote'):
+        return startups.reviewed(c,src,doc)
+    return startups.process(c,doc,src)
 
-def save_event(c,ident,item,org,doc,fields):
+
+def save_event(c,ident,item,org,doc,fields,*,continuity=None,from_channel=False):
     import seguimiento
     online=item.get('modality')=='online'
-    if online:
+    unlocated=from_channel and org and item.get('start') and not item.get('city') and isinstance(doc[2],str)
+    if online or unlocated:
         item['city']=None
         item.pop('place',None)
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
@@ -240,12 +236,12 @@ def save_event(c,ident,item,org,doc,fields):
         raise ValueError('Organización pendiente')
     if old and old['verified_at']:
         if old['start'] and not item.get('start') and not item.get('expected'):return
-        if not ediciones.trusted_change(c,old,item,org,doc,fields):
+        if not ediciones.trusted_change(c,old,item,org,doc,fields,continuity):
             db.quarantine(c,ident,item,'changed_session')
             return
     item.setdefault('city',None)
     item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] and not online else None,origin=estilos.host(item['url']))
-    if not item['coords'] and not online:raise ValueError('Municipio sin confirmar')
+    if not item['coords'] and not (online or unlocated):raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if isinstance(doc[2],str) and 'session' not in fields:
         fields=dict(fields,url=(item['url'],doc[1]))
@@ -253,17 +249,23 @@ def save_event(c,ident,item,org,doc,fields):
     if old and old['status']=='active' and json.loads(old['payload'])!={'sponsors':[],**item}:
         c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
-    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=?,modality=? WHERE id=?',
+    if from_channel and item.get('end') and item['end']>=descubrir.channel_day(item.get('timezone')):
+        # El escritor heredado calcula «past» con el día de Madrid para todas las sedes.
+        c.execute("UPDATE events SET state='confirmed' WHERE id=? AND state='past'",(ident,))
+    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=coalesce(?,series_id),modality=? WHERE id=?',
               ('organizer' if org else 'audience',org,town(c,item['city']),item.get('seriesId'),item.get('modality'),ident))
-    c.execute("""UPDATE events SET timezone=CASE WHEN modality='online' AND municipality_id IS NULL THEN NULL
+    c.execute("""UPDATE events SET timezone=CASE WHEN municipality_id IS NULL THEN ?
               WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
-              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(ident,))
+              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(item.get('timezone'),ident))
     verify(c,'event',ident,doc,fields)
+    if not item.get('seriesId'):ediciones.learn(c,ident)
     if old and not item.get('start'):c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
     if org and item.get('start'):
         c.execute('INSERT OR REPLACE INTO activity VALUES(?,?,?)',(org,ident,item['start']))
+    return ident
 
 def event(c,src,doc):
+    if src.get('_tracked'):return ediciones.follow(c,src,doc)
     ediciones.ingest(c,src,doc)
 
 def structured(c,src,doc):
@@ -282,38 +284,26 @@ def channels(c,config):
 
 
 def watch(c,src,doc):
-    """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
-    url,text,soup=doc
-    if 'rss' in url:
-        from defusedxml import ElementTree
-        xml=estilos.fetch(url,binary=True)[0]
-        links=[(n.findtext('title') or '',n.findtext('link') or '') for n in ElementTree.fromstring(xml).findall('.//item')]
-    else:
-        links=[(plain(a),a['href']) for a in soup.select('a[href]')
-               if not a.find_parent(['nav','header','footer','aside']) and not a.find_parent(attrs={'role':'navigation'})]
-    import revision
-    seen=set()
-    for title,href in links:
-        target=descubrir.public_url(href,url)
-        if not target or target in seen or revision.noise(title,target,url,descubrir.today()):continue
-        kind='event' if re.search(r'hackath[oó]n|hackudc|\bctf\b',title,re.I) else 'startup'
-        hold(c,kind,target,'candidate',dict(source=url,quote=title,organization_id=src.get('organization_id')))
-        seen.add(target)
-        if len(seen)>=15:break
+    import startups
+    startups.watch(c,src,doc)
+
 
 def refresh(c):
-    import operacion,revision
+    import operacion,revision,agregadores
     operacion.begin(c)
     c.commit()
     config=revision.approved(c,load())
+    if any(s['adapter']=='mlh' for s in config.get('agregadores',[])):
+        config['watch']=[s for s in config['watch'] if 'mlh.com/seasons/' not in s['url']]
     for source in config['watch']:
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
     errors={}
     for name,handler in [('directories',directories),('events',event),('startups',startup),
-                         ('watch',watch),('channels',channels),('review',revision.revisit)]:
+                         ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit)]:
         try:
-            if name in ('channels','review'):handler(c,config)
+            if name in ('channels','agregadores','review'):handler(c,config)
+            elif name=='events':each(c,ediciones.sources(c,config),handler)
             else:each(c,config[name],handler)
             c.commit()
         except Exception as exc:

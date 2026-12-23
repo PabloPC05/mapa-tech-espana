@@ -6,6 +6,8 @@ Dos fechas incompatibles, una retirada expresa o pérdida de elegibilidad aparta
 la ficha hasta la próxima lectura concluyente. Una caída de red no la modifica.
 """
 from dataclasses import dataclass
+from datetime import date, timedelta
+from urllib.parse import urlsplit
 import json
 import re
 
@@ -27,10 +29,17 @@ class Dates:
     end: str | None
     citation: str | Markup
     expected: str | None = None
+    previous: str | None = None
 
 
 class Conflict(ValueError):
     """La fuente contradice la versión activa."""
+
+
+class Cancelled(Conflict):
+    def __init__(self,citation,day=None):
+        super().__init__('event_unconfirmed')
+        self.citation,self.day=citation,day
 
 
 def plain(node):
@@ -58,11 +67,15 @@ def structured(src,soup):
         for row in rows:
             title=row.get('name')
             if not isinstance(title,str) or not (name.fullmatch(title.strip()) or
-                name.fullmatch(re.sub(r'\s+20\d\d$','',title.strip()))):continue
+                name.fullmatch(series_name(title.strip()))):continue
             if row.get('@type')=='EventSeries':continue
             state=str(row.get('eventStatus','EventScheduled')).split('/')[-1]
+            if state=='EventCancelled':
+                day=descubrir.iso_day(row.get('startDate'))
+                if day and day<str(descubrir.today()):continue
+                raise Cancelled(Markup(raw,'Event '+title+'.eventStatus'),day)
             if not row.get('startDate'):
-                if state in ('EventCancelled','EventPostponed'):raise Conflict('event_unconfirmed')
+                if state=='EventPostponed':raise Conflict('event_unconfirmed')
                 continue
             start=descubrir.iso_day(row['startDate'])
             end=descubrir.iso_day(row.get('endDate',row['startDate']))
@@ -80,12 +93,29 @@ EXCLUDE=re.compile(
     r'publicad|publicació|published|actualizad|updated|noticia|news|datepublished|datemodified|'
     r'cancelad|cancelled|aplazad|adiad[ao]|postponed|anul·lat|reprogramado desde|antes del|'
     r'última edición|edici[oó]n(?:es)? (?:anterior|pasad)|past editions?|last year|previous edition|'
-    r'edició anterior|arquivo|archivo|archive|anuncio|resultados|\b(?:reto|fase)\s*$',re.I)
+    r'edició anterior|arquivo|archivo|archive|anuncio|resultados|'
+    r'\b(?:reto|fase|final pitch|pitch final|masterclass|entrega de proyectos|apply by)\s*:?\s*$',re.I)
 TENTATIVE=re.compile(r'provisional|tentativ|pendiente|previst|estimad|'
                      r'per confirmar|por confirmar|to be confirmed|\btb[cd]\b|subject to change',re.I)
-WITHDRAWN=re.compile(r'\b(?:evento|hackath[oó]n|edición|event) (?:ha sido |is |has been )?'
-                     r'(?:cancelad[ao]|aplazad[ao]|pospuest[ao]|postponed|cancelled)\b|'
-                     r'\b(?:nueva )?fecha (?:por confirmar|pendiente de confirmación)\b',re.I)
+WITHDRAWN=(r'(?:\s+20\d\d)?\s+(?:(?:ha sido|queda|está|is|has been) )?'
+           r'(?:se cancela|se aplaza|cancelad[ao]|aplazad[ao]|pospuest[ao]|postponed|cancelled|canceled)\b')
+PAST=re.compile(r'\b(?:se celebró|tuvo lugar|se realizó|took place|was held|edición anterior|'
+                r'pasad[ao]|last year|anteriormente|historial)\b',re.I)
+
+
+def withdrawn(src,text):
+    names=r'evento|hackath[oó]n|edición|event|'+re.escape(src.get('name') or 'evento')
+    pattern=re.compile(r'\b(?:'+names+r')'+WITHDRAWN+
+                       r'|\b(?:nueva )?fecha (?:por confirmar|pendiente de confirmación)\b',re.I)
+    for m in pattern.finditer(text):
+        left,right=context(text,m)
+        if re.search(r'\b(?:si|if|cuando|caso|supuesto|política|condiciones|no|anterior|pasad[ao])\b',left,re.I):continue
+        if re.match(r'\s*(?:si |en caso|if |(?:del?|al|hasta el) \d)',right,re.I):continue
+        years=re.findall(r'\b20\d\d\b',m[0])
+        if years and int(years[0])<descubrir.today().year:continue
+        return m
+
+
 CELEBRATION=re.compile(r'celebr|tendr[áa] lugar|terá lugar|tindrà lloc|takes? place|'
                        r'event dates?|fecha(?:s)?(?: del evento)?\s*:|gran final|hackath[oó]n',re.I)
 APPROX=re.compile(r'\b'+evidencia.MONTH+evidencia.YEAR_LINK+evidencia.YEAR+r'\b',re.I)
@@ -103,24 +133,53 @@ def context(text,m):
     return left,right
 
 
+DAY_LIST=(r'(?<!\w)(?P<days>\d{1,2}(?:,\s*\d{1,2})+(?:\s+(?:y|e|i|and)\s+\d{1,2})?)'
+                    +evidencia.DE+evidencia.MONTH+evidencia.YEAR_LINK+evidencia.YEAR+r'\b')
+START_END=(r'\b(?:inicio|start)\s*:\s*(?P<start>'+evidencia.DM+evidencia.YEAR_LINK+evidencia.YEAR+
+                     r')(?:\s+\d\d?:\d\d)?\s+(?:final|fin|end)\s*:\s*(?P<end>'+
+                     evidencia.DM+evidencia.YEAR_LINK+evidencia.YEAR+r')\b')
+INTERVAL=re.compile("|".join((DAY_LIST,START_END,evidencia.RANGE.pattern)),re.I)
+
+
+def intervals(text):
+    """Consumir listas enteras. Nunca aceptar solo «26 y 27» de «25, 26 y 27»."""
+    for m in INTERVAL.finditer(text):
+        try:
+            if m['start']:
+                a,b=evidencia.interval(m['start'])[0],evidencia.interval(m['end'])[0]
+                if not 0<=(b-a).days<=30:continue
+            elif m['days']:
+                days=list(map(int,re.findall(r'\d+',m['days'])))
+                if days!=list(range(days[0],days[-1]+1)):continue
+                month=re.search(evidencia.MONTH,m[0],re.I)[0].lower().rstrip('.')
+                a=date(int(m[0][-4:]),evidencia.MONTHS[month],days[0])
+                b=a.replace(day=days[-1])
+            else:a,b=evidencia.interval(m[0])
+        except ValueError:continue
+        yield m,a,b
+
+
 def prose(text):
     """No reutilizar el año del título, un pie de página o una noticia."""
     today=str(descubrir.today())
-    for m in evidencia.RANGE.finditer(text):
+    for m,a,b in intervals(text):
         left,right=context(text,m)
+        if PAST.search(left):continue
         if EXCLUDE.search(left) or re.match(r'\s*[-–·:]?\s*(?:(?:fin|cierre|apertura) de (?:las )?inscrip|'
                                             r'registration deadline|publicación de|fecha límite)',right,re.I):continue
-        try:a,b=evidencia.interval(m[0])
-        except ValueError:continue
         if str(b)<today:continue
         if TENTATIVE.search(left) or TENTATIVE.match(right.strip(' ()·:-')):
             yield Dates(None,None,m[0],m[0])
+        elif a!=b and (change:=re.search(r'(?:cambia de fecha|cambio de fecha|se (?:traslada|aplaza|reprograma))\s*:?\s*$',left,re.I)):
+            if len(re.findall(evidencia.YEAR,m[0]))==2 and re.search(r'\s+al?\s+',m[0],re.I):
+                yield Dates(str(b),str(b),change[0]+m[0],previous=str(a))
         else:yield Dates(str(a),str(b),m[0])
 
 
 def expected(text):
     for m in NO_YEAR.finditer(text):
         left,_=context(text,m)
+        if PAST.search(left) or any(int(y)<descubrir.today().year for y in re.findall(r'\b20\d\d\b',left)):continue
         if not EXCLUDE.search(left) and (CELEBRATION.search(left) or re.search(r'date\W*$|fecha\W*$',left,re.I)):
             yield Dates(None,None,m[0],m[0]+' · Año por confirmar')
     for m in APPROX.finditer(text):
@@ -166,6 +225,14 @@ def tags(soup,tag):
 
 
 def schedule(src,text,soup,ld):
+    # La retirada explícita prevalece incluso si quedan etiquetas o tablas antiguas.
+    excluded=soup.select('time,nav,footer,.news,.archive,.published,[itemprop=datePublished],[itemprop=dateModified]')
+    if excluded:
+        skip={id(node) for node in excluded}
+        text=' '.join(' '.join(t for t in soup.strings if not any(id(p) in skip for p in t.parents)).split())
+    if m:=withdrawn(src,text):
+        if re.search('cancel',m[0],re.I):raise Cancelled(m[0])
+        raise Conflict('event_unconfirmed')
     if src.get('sessions')=='table':
         tables=[]
         for table in soup.select('table'):
@@ -180,6 +247,7 @@ def schedule(src,text,soup,ld):
                 except ValueError as exc:raise Conflict('invalid_dates') from exc
                 rows.append(Dates(str(a),str(b),matches[0][0]))
             if rows:tables.append(rows)
+        if not tables:return []
         if len(tables)!=1:raise Conflict('ambiguous_session')
         rows=sorted(tables[0],key=lambda d:d.start)
         if len({d.start for d in rows})!=len(rows):raise Conflict('ambiguous_session')
@@ -191,14 +259,7 @@ def schedule(src,text,soup,ld):
     for tag in ('time','meta'):candidates.extend(tags(soup,tag))
     for node in soup.select('meta[name=description],meta[property="og:description"]'):
         for d in prose(node.get('content','')):
-            candidates.append(Dates(d.start,d.end,Markup(str(node),'meta description'),d.expected))
-    # Las etiquetas ya se comprobaron en su propio contexto. No reinterpretar
-    # el texto visible de <time itemprop=datePublished> como una celebración.
-    excluded=soup.select('time,nav,footer,.news,.archive,.published,[itemprop=datePublished],[itemprop=dateModified]')
-    if excluded:
-        skip={id(node) for node in excluded}
-        text=' '.join(' '.join(t for t in soup.strings if not any(id(p) in skip for p in t.parents)).split())
-    if WITHDRAWN.search(text):raise Conflict('event_unconfirmed')
+            candidates.append(Dates(d.start,d.end,Markup(str(node),'meta description'),d.expected,d.previous))
     candidates.extend(prose(text))
     confirmed=[d for d in candidates if d.start]
     if confirmed:
@@ -216,11 +277,13 @@ OPEN=re.compile(r'\b(?:abiert[ao]|abert[ao]|obert[ae]) (?:a|para) (?:(?:todos|to
                 r'(?:cualquiera|cualquier persona) puede participar|no (?:es (?:necesario|obligatorio)|hace falta) ser estudiante',re.I)
 STUDENTS=r'(?:estudiant(?:e|es|s)?|estudantes?|alumnado|alumn[oa]s?|alumnes|students?|universitari[oa]s)'
 AUDIENCE=re.compile(
-    r'\b(?:(?:solo|sólo|solamente|exclusivamente|únicamente|para|per a|diri[gx]id[oa]s? al?|adreçat a|'
+    r'\b(?:(?:quién puede participar(?: en [^?]{1,65})?\?\s*(?:cualquier |[–-]? ?jóvenes de \d+ a \d+ años: )?|'
+    r'damos la bienvenida a (?:[\w-]+, ){1,4}|'
+    r'(?:solo|sólo|solamente|exclusivamente|únicamente|para|per a|diri[gx]id[oa]s? al?|adreçat a|'
     r'abiert[oa] a(?: todos)?|(?:evento|hackath[oó]n|reto) (?:en el )?que|'
     r'orientad[oa] a|obligatorio ser|requisito ser|debes ser|pueden participar|para que|'
-    r'for|aimed at|brings together|must be|open to(?: all)?) (?:(?:los|las|el|els|les|a|un|una|college|university|high school) )?'
-    +STUDENTS+r'|students only|student hackathon)\b',re.I)
+    r'busca|reunirá a|for|aimed at|brings together|must be|open to(?: all)?) (?:(?:los|las|el|els|les|a|un|una|college|university|high school) )?)'
+    +STUDENTS+r'|students only|student hackathon|si estudias (?:bachillerato|FP|en la universidad))\b',re.I)
 
 
 # Un ambiente declarado universitario acredita el ámbito aunque se admita a más gente.
@@ -236,7 +299,8 @@ AMBIENCE=re.compile(
 def ambience(text):
     for m in AMBIENCE.finditer(text):
         left=re.split(r'[.;!?]',text[max(0,m.start()-70):m.start()])[-1]
-        if not re.search(r'\bno\b|\bnot\b|\bsin\b|anterior|pasad[ao]|last year',left,re.I):return m[0]
+        if not re.search(r'\bno\b|\bnot\b|\bsin\b|anterior|pasad[ao]|last year|descuent|descompte|discount|'
+                         r'tarifa|entrada|beca|premio|tickets?|scholarship',left,re.I):return m[0]
 
 
 def audience(text):
@@ -244,13 +308,13 @@ def audience(text):
     if OPEN.search(text):return
     for m in AUDIENCE.finditer(text):
         left=re.split(r'[.;!?]',text[max(0,m.start()-70):m.start()])[-1]
-        if re.search(r'descuent|descompte|discount|tarifa|entrada|beca|premio|no (?:es |está )?$|'
+        if re.search(r'descuent|descompte|discount|tarifa|entrada|beca|premio|criterios distintos|información |no (?:es |está )?$|'
                      r'no es (?:exclusivo )?$|not |anterior|pasad[ao]',left,re.I):continue
         return m[0]
 
 
 def eligibility(src,text,ld,name):
-    if src.get('organization'):return 'organizer',name
+    if src.get('organization'):return 'organizer',src.get('_org_quote',name)
     if quote:=ambience(text):return 'audience',quote
     if OPEN.search(text):return
     if ld:
@@ -282,8 +346,25 @@ def location(src,text,soup,ld):
     for m in re.finditer(r'\b(?:ciudad|municipio|city|cidade|ciutat|localidad|presencial)\s*[:,]\s*'
                          r'([^.,;·|\n]{2,55})',text,re.I):
         if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):towns.append((city,m[1]))
+    for m in re.finditer(r'\b(?:lugar|sede|venue|ubicación)\s*:\s*[^.,;|]{2,65},\s*'
+                         r'([^.,;·|\n]{2,45})',text,re.I):
+        if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):towns.append((city,m[1]))
+    if not towns:
+        # Descriptores junto a la fecha o el formato. Una mención en el pie no fija la sede.
+        for m in re.finditer(r'\b(?:presencial\s*[·:–-]|hosted in|hackathon in|20\d\d\s*[·/])\s*'
+                             r'([^.,;·|\n]{2,45}?)(?= (?:by|on|hackathon)\b|[.,;·|—]|$)',text,re.I):
+            if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):towns.append((city,m[1]))
+        for m in re.finditer(r'\b20\d\d\s+([^.,;·|\n]{2,45}?)\s+—\s+',text):
+            if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):towns.append((city,m[1]))
     town=unique(dict(towns).items(),'ambiguous_location')
     if not town:
+        for node in soup.select('meta[name=description],meta[property="og:description"]'):
+            for m in re.finditer(r'\b(?:hackathon (?:in|en)|20\d\d en) ([^.,;·|]{2,45}?)(?= (?:on|del) |[.,;·|]|$)',
+                                 node.get('content',''),re.I):
+                if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):
+                    towns.append((city,Markup(str(node),'meta description')))
+        town=unique(dict(towns).items(),'ambiguous_location')
+    if not town and src.get('_tracked')!='discovered':
         for hint in (src.get('locality'),src.get('city')):
             if not hint:continue
             if m:=re.search(r'(?<!\w)'+re.escape(hint)+r'(?!\w)',text,re.I):
@@ -295,6 +376,7 @@ def location(src,text,soup,ld):
         town=unique(towns,'ambiguous_location')
     if not town:raise Conflict('unverified_location')
     city,quote=town
+    if isinstance(quote,Markup):return city,None,quote
     venues=[]
     for m in re.finditer(r'\{(Edificio [^,|}]+), en '+re.escape(quote)+r'[|}]',text,re.I):
         venues.append(m[1])
@@ -346,24 +428,26 @@ def signup(url,text,soup,ld):
     return data
 
 
-def extract(src,doc):
+def extract(src,doc,parsed=None):
     from bs4 import BeautifulSoup
     url,text,soup=doc
     if soup is None:soup=BeautifulSoup(text,'html.parser')
-    ld=structured(src,soup)
+    ld=parsed[0] if parsed else structured(src,soup)
     match=title_pattern(src).search(text)
     if not match and not ld:raise ValueError('Nombre sin evidencia')
     name=match[0] if match else ld[0]['name']
     if match and len(name)<=len(src['name']) and src['name'] in text:name=src['name']
     name_quote=name if match else ld[1]
     scope=eligibility(src,text,ld,name_quote)
-    dates=schedule(src,text,soup,ld)
+    dates=parsed[1] if parsed else schedule(src,text,soup,ld)
     city,venue,where=location(src,text,soup,ld)
     target=src.get('public',url)
     link=Markup(url,'URL final')
     if ld and ld[0].get('url'):
         target=descubrir.public_url(ld[0]['url'],url)
         if not target:raise Conflict('invalid_url')
+        if src.get('_tracked') and estilos.host(target).removeprefix('www.')!=estilos.host(url).removeprefix('www.'):
+            raise Conflict('invalid_url')
         link=Markup(ld[1].raw,ld[1].selector+'.url')
     elif target!=url:link=Markup(url,'Origen público de la fuente')
     elif canonical:=soup.select_one('link[rel=canonical][href]'):
@@ -390,7 +474,7 @@ def extract(src,doc):
     return item,fields,dates
 
 
-def identity(c,src,item,slot):
+def identity(c,src,item,slot,correction=False):
     """Serie anual + sesión estable. «published» solo conserva enlaces antiguos.
 
     El año identifica la edición, nunca completa una fecha. Una reprogramación
@@ -407,13 +491,16 @@ def identity(c,src,item,slot):
     known=published.get(edition,[])
     fallback=published.get('undated',[])
     rows=c.execute("""SELECT id,start,payload,status FROM events WHERE series_id=? AND
-                      json_extract(payload,'$.session')=?""",(series,slot)).fetchall()
+                      coalesce(json_extract(payload,'$.session'),0)=?""",(series,slot)).fetchall()
     if not year:
         # Si la fuente retira el año, no dejar en paralelo la fecha anterior.
         current=unique((r['id'] for r in rows if r['status']!='archived'),'ambiguous_edition')
         if current:return current
     for row in rows:
         if row['start'] and row['start'] in (item.get('start'),item.get('previousStart')):return row['id']
+    if correction:
+        active=unique((r['id'] for r in rows if r['status']=='active'),'ambiguous_edition')
+        if active:return active
     if slot<len(known):return known[slot]
     for row in rows:
         before=json.loads(row['payload'])
@@ -428,6 +515,7 @@ def identity(c,src,item,slot):
 def suspend(c,src,doc,reason,only=None):
     """Retirar una fecha contradicha sin borrar historia ni cambiar verified_at."""
     import student
+    src['_status']='conflict'
     ids=[i for group in src.get('published',{}).values() for i in group]
     if src.get('id'):ids.append(src['id'])
     ids.extend(row[0] for row in c.execute('SELECT id FROM events WHERE series_id=?',(src.get('series'),)))
@@ -471,12 +559,39 @@ def reviewed(src,doc):
     return item,fields,[Dates(str(a),str(b),src['dates'])]
 
 
-def ingest(c,src,doc):
+def dates_missing(c,src,doc):
+    """Un segundo documento válido sin fecha invalida la fecha anunciada."""
+    import student
+    for row in c.execute("""SELECT id,status_reason FROM events WHERE series_id=? AND status='active'
+            AND end>=?""",(src['series'],str(descubrir.today()))).fetchall():
+        if row['status_reason']=='dates_missing':
+            suspend(c,src,doc,'dates_removed',row['id'])
+        else:
+            c.execute("UPDATE events SET status_reason='dates_missing',checked=? WHERE id=?",
+                      (student.now(),row['id']))
+
+
+def new_conflict(c,src,doc):
+    """La revisión cubre las fechas ya visibles al aprobar, nunca otras añadidas después."""
+    old=c.execute("""SELECT body FROM evidence JOIN documents ON digest=document_sha256
+                     WHERE event_id=? AND field_path='start' AND method='literal'
+                     ORDER BY evidence.id DESC LIMIT 1""",(src['id'],)).fetchone()
+    if not old:return False
+    def dates(text):return {(d.start,d.end) for d in prose(text) if d.start}
+    return bool(dates(doc[1])-dates(old[0]))
+
+
+def ingest(c,src,doc,parsed=None):
     import student
     if src.get('reviewed'):
         try:
             _,found,automatic=extract(src,doc)
             usable='eligibility' in found and any(d.start for d in automatic)
+        except Conflict as exc:
+            if str(exc)=='event_unconfirmed' or str(exc)=='ambiguous_dates' and new_conflict(c,src,doc):
+                suspend(c,src,doc,str(exc))
+                return
+            usable=False
         except ValueError:usable=False
         if not usable:
             try:item,fields,(d,)=reviewed(src,doc)
@@ -489,14 +604,14 @@ def ingest(c,src,doc):
             student.save_event(c,src['id'],item,None,doc,fields)
             return
     try:
-        base,proofs,dates=extract(src,doc)
+        base,proofs,dates=extract(src,doc,parsed)
         readings=sessions(c,src,dates)
     except Conflict as exc:
         suspend(c,src,doc,str(exc))
         return
     if not dates:
         if src.get('series'):
-            if 'eligibility' not in proofs:suspend(c,src,doc,'audience_unverified')
+            dates_missing(c,src,doc)
             return
         readings=[(0,Dates(None,None,''))]
     if not any(d.start for _,d in readings):
@@ -508,10 +623,16 @@ def ingest(c,src,doc):
         fields=dict(proofs)
         if d.start:
             fields.update(start=(d.start,d.citation),end=(d.end,d.citation))
+        if d.previous:
+            item['previousStart']=d.previous
+            fields['previousStart']=(d.previous,d.citation)
         if d.expected:
             item['expected']=d.expected
             fields['expected']=(d.expected,d.citation)
-        try:ident=identity(c,src,item,slot)
+        correction=isinstance(d.citation,str) and d.start and re.search(
+            r'\b(?:nueva fecha|se (?:aplaza|traslada|reprograma)|reprogramad[ao])\s*:?\s*(?:al |para el |el )?'
+            +re.escape(d.citation),doc[1],re.I)
+        try:ident=identity(c,src,item,slot,correction)
         except Conflict as exc:
             suspend(c,src,doc,str(exc))
             continue
@@ -527,10 +648,21 @@ def ingest(c,src,doc):
                     student.proof(c,'event',ident,doc,field,value,quote)
             suspend(c,src,doc,'audience_unverified',ident)
             continue
-        student.save_event(c,ident,item,src.get('organization'),doc,fields)
+        link=src.get('_link')
+        if not student.save_event(c,ident,item,src.get('organization'),doc,fields,continuity=link):continue
+        if src.get('_tracked'):
+            src['_status']='active'
+            if link:
+                origin,target,anchor=link
+                proof=student.proof(c,'event',ident,(origin,'',None),'editionLink',target,anchor)
+                c.execute("""INSERT OR IGNORE INTO revision_evidence SELECT max(id),? FROM revisions
+                             WHERE event_id=? AND actor='student'""",(proof,ident))
+            c.execute("""UPDATE event_series SET city=?,edition_url=?,
+                root_url=CASE WHEN ? THEN ? ELSE root_url END WHERE id=?""",
+                (item['city'],doc[0],estilos.host(src['url'])!=estilos.host(doc[0]),doc[0],src['series']))
 
 
-def trusted_change(c,old,item,org,doc,fields):
+def trusted_change(c,old,item,org,doc,fields,continuity=None):
     """Exigir la fuente ya acreditada, o su redirección dentro del mismo sitio.
 
     Los canales pueden aportar la sesión completa como prueba estructurada.
@@ -541,10 +673,281 @@ def trusted_change(c,old,item,org,doc,fields):
     trusted=c.execute("""SELECT source_url FROM evidence WHERE event_id=? AND field_path='eligibility'
                          ORDER BY id DESC LIMIT 1""",(old['id'],)).fetchone()
     if not trusted:return False
-    if trusted[0]!=doc[0] and estilos.host(trusted[0])!=estilos.host(doc[0]):return False
+    if trusted[0]!=doc[0] and estilos.host(trusted[0])!=estilos.host(doc[0]):
+        # La primera evidencia puede venir de un calendario que enlazaba la ficha.
+        if not old['series_id'] or old['series_id']!=item.get('seriesId'):return False
+        if old['source_url']!=doc[0]:
+            if not continuity:return False
+            origin,target,_=continuity
+            if estilos.host(origin)!=estilos.host(old['source_url']) or estilos.host(target)!=estilos.host(doc[0]):
+                return False
     if isinstance(doc[2],str):return True
     if item.get('place',{}).get('venue') and before.get('place')!=item['place'] and 'place.venue' not in fields:
         return False
     for field in ('start','end','city','url'):
         if before.get(field)!=item.get(field) and item.get(field) and field not in fields:return False
     return True
+
+
+# Seguimiento persistente. Las opciones de cada semilla incluyen las excepciones
+# editoriales (IDs antiguos, tabla de sesiones, URL pública, patrón de título).
+def setup(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS event_series(
+        id TEXT PRIMARY KEY,root_url TEXT NOT NULL,edition_url TEXT,name TEXT NOT NULL,
+        organization_id TEXT REFERENCES organizations,city TEXT,
+        origin TEXT NOT NULL CHECK(origin IN ('seed','discovered')),
+        checked_at TEXT,next_check_at TEXT,status TEXT NOT NULL DEFAULT 'pending',
+        options TEXT NOT NULL CHECK(json_valid(options)))""")
+    c.execute('CREATE INDEX IF NOT EXISTS series_due ON event_series(next_check_at)')
+    c.execute('CREATE INDEX IF NOT EXISTS series_events ON events(series_id,start)')
+
+
+PLATFORM=re.compile(r'(?:^|\.)(?:meetup\.com|lu\.ma|luma\.com|gdg\.community\.dev|'
+                    r'eventbrite\.[a-z.]+|devpost\.com|mlh\.io|linkedin\.com|instagram\.com|'
+                    r'facebook\.com|forms\.gle|docs\.google\.com|dev\.events)$',re.I)
+EDITION=r'(?:edici[oó]n|edició|edition)'
+NUMBER=r'(?:[ivxl]+|\d{1,2}(?:[.ºª°]+|st|nd|rd|th)?)'
+VERSION=r'(?:20\d\d|v\d{1,2}|'+NUMBER+r'\s*'+EDITION+'|'+EDITION+r'\s*(?:20\d\d|'+NUMBER+r'))'
+
+
+def series_name(name):
+    name=re.sub(r'^(?:(?:'+VERSION+r'|[IVX]{2,})[\s·:–—-]+)+','',name,flags=re.I)
+    return re.sub(r'(?:[\s·:–—(-]+(?:'+VERSION+r'|[IVX]{2,})\)?)+$','',name,flags=re.I).strip()
+
+
+def learn(c,ident):
+    """Una convocatoria verificada puede provenir de cualquier adaptador."""
+    import student
+    row=c.execute("""SELECT * FROM events WHERE id=? AND verified_at IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM event_series WHERE id=events.series_id)
+        AND (status='active' OR (status='archived' AND state='past'))
+        AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eligibility')""",(ident,)).fetchone()
+    if not row:return
+    item=json.loads(row['payload'])
+    url=row['source_url'].split('#')[0]
+    try:domain=estilos.host(url)
+    except ValueError:return
+    if PLATFORM.search(domain) or item.get('occurrence') or item.get('sharedPage'):return
+    name=series_name(row['name'])
+    if len(estilos.norm(name))<4 or re.fullmatch(r'hackath?[oó]n|jornadas?|congreso|game jam',name,re.I):return
+    if row['category'] in ('Talleres','Charlas','Meetups') or re.search(r'\b(?:taller|workshop|charla|seminario|webinar|meetup)\b',name,re.I):return
+    if row['category'] not in ('Hackathons','CTF','Competiciones') and not re.search(
+            r'\bhack\w+|\bctf\b|jornad[ae]s|congreso|conferencia|[a-z]thon\b|game jam',name,re.I):return
+    # Retirar únicamente un segmento inequívoco de edición. Un dominio de
+    # universidad puede alojar decenas de convocatorias sin relación entre sí.
+    path=urlsplit(url).path
+    if re.fullmatch(r'/(?:agenda|calendar|eventos?|events?|noticias?|news|blog|feed)/?',path,re.I):return
+    if re.search(r'\.(?:ics|xml|rss|pdf)$|/wp-json/',path,re.I):return
+    root=re.sub(r'/(?:20\d\d|edicion-20\d\d)/?(?:index\.html?)?$','/',url,flags=re.I)
+    if root!=url and urlsplit(root).path=='/' and estilos.norm(name) not in estilos.norm(domain):
+        root=url
+    org=row['organization_id']
+    matches=[s['id'] for s in c.execute("""SELECT id,name FROM event_series
+        WHERE (root_url=? OR edition_url=?) AND organization_id IS ?""",(root,url,org))
+        if estilos.norm(s['name'])==estilos.norm(name)]
+    if len(matches)>1:return
+    series=row['series_id'] or (matches[0] if matches else student.key('event-series',root.rstrip('/'),estilos.norm(name),org))
+    c.execute("""INSERT OR IGNORE INTO event_series(id,root_url,edition_url,name,organization_id,city,origin,options)
+        VALUES(?,?,?,?,?,?,'discovered',?)""",
+        (series,root,url,name,org,item.get('city'),json.dumps(dict(type=row['category']))))
+    c.execute('UPDATE events SET series_id=? WHERE id=?',(series,ident))
+
+
+def seeds(c):
+    for row in c.execute("SELECT id,options FROM event_series WHERE origin='seed'"):
+        yield dict(json.loads(row['options']),series=row['id'])
+
+
+def sources(c,config):
+    """Importar cada clave una vez. Recuperar también altas anteriores a la migración."""
+    for src in config['events']:
+        if not src.get('series'):continue
+        # Un directorio temporalmente caído puede no haber acreditado al organizador todavía.
+        c.execute("""INSERT OR IGNORE INTO event_series(id,root_url,name,organization_id,city,origin,options)
+            VALUES(?,?,?,(SELECT id FROM organizations WHERE id=?),?,'seed',?)""",
+            (src['series'],src['url'],src['name'],src.get('organization'),src.get('city'),json.dumps(src)))
+    for row in c.execute("""SELECT id FROM events WHERE verified_at IS NOT NULL
+                             AND NOT EXISTS(SELECT 1 FROM event_series WHERE id=events.series_id)
+                             AND (status='active' OR state='past')""").fetchall():
+        learn(c,row[0])
+    singles=[]
+    reviews={}
+    for src in config['events']:
+        if src.get('series'):continue
+        event=c.execute("""SELECT series_id,end FROM events WHERE id=? AND series_id IN
+            (SELECT id FROM event_series)""",(src.get('id'),)).fetchone()
+        if not event:singles.append(src)
+        elif src.get('reviewed') and event['end'] and event['end']>=str(descubrir.today()):
+            reviews[event['series_id']]=src
+    config['events']=singles+list(seeds(c))
+    due=[]
+    for row in c.execute("""SELECT * FROM event_series WHERE next_check_at IS NULL OR next_check_at<=?
+                            ORDER BY next_check_at,id LIMIT 80""",(str(descubrir.today()),)):
+        src=json.loads(row['options'])
+        src.update(series=row['id'],url=row['root_url'],name=row['name'],city=row['city'],
+                   organization=row['organization_id'] or src.get('organization'),adapter='event',
+                   _tracked=row['origin'],_edition=row['edition_url'])
+        if row['id'] in reviews:
+            src.update(reviews[row['id']])
+        due.append(src)
+    return singles+due
+
+
+def schedule_read(c,src,doc):
+    """El aniversario solo afecta al sondeo. No alimenta al extractor."""
+    import student
+    today=descubrir.today()
+    last=c.execute('SELECT max(end) FROM events WHERE series_id=? AND verified_at IS NOT NULL',
+                   (src['series'],)).fetchone()[0]
+    days=1
+    if last and last<str(today):
+        age=(today-date.fromisoformat(last)).days
+        phase=age%365
+        if age<30:days=7
+        elif phase>=335 or phase<15:days=2
+        elif phase>=275:days=7
+        elif phase>=210:days=21
+        else:days=42
+    status=src.get('_status','waiting')
+    if isinstance(doc,Exception):
+        status='failed'
+        days=min(days,7)
+    if status=='untrusted':days=30
+    c.execute("""UPDATE event_series SET checked_at=?,next_check_at=?,status=?,
+        organization_id=coalesce(organization_id,(SELECT id FROM organizations WHERE id=?)) WHERE id=?""",
+        (student.now(),str(today+timedelta(days=days)),status,src.get('organization'),src['series']))
+
+
+PARKED=re.compile(r'domain (?:name )?(?:is |has )?(?:for sale|parked|expired|available)|'
+                  r'buy this domain|dominio (?:está |ha )?(?:en venta|caducado|expirado|aparcado)|'
+                  r'comprar este dominio|sedo parking|parkingcrew|casino online|apuestas deportivas',re.I)
+NEXT=re.compile(r'(?:nueva|pr[oó]xima|siguiente|actual|nueva web de la)\s+edici[oó]n|'
+                r'(?:new|next|current) edition|nueva web|new website',re.I)
+
+
+def official(src,doc,requested):
+    """Una redirección fuera del sitio no acredita un traslado."""
+    url,text,soup=doc
+    if estilos.host(url).removeprefix('www.')!=estilos.host(requested).removeprefix('www.'):return False
+    if PARKED.search(text):return False
+    headings=soup.select('title,h1') if soup else []
+    pattern=title_pattern(src)
+    if any(pattern.search(plain(h)) for h in headings):return True
+    if not headings and pattern.search(text[:160]):return True
+    if soup:
+        try:return bool(structured(src,soup))
+        except Cancelled:return True
+        except Conflict:return False
+    return False
+
+
+def edition_link(src,doc):
+    url,_,soup=doc
+    if not soup:return
+    links={}
+    for node in soup.select('a[href]'):
+        href=descubrir.public_url(node['href'],url)
+        if not href:continue
+        href=href.split('#')[0]
+        if href.rstrip('/')==url.rstrip('/') or PLATFORM.search(estilos.host(href)):continue
+        label=plain(node) or node.get('aria-label','')
+        if re.search(r'pasad|previous|anterior|archivo|archive|patrocin|sponsor|inscri|register',label,re.I):continue
+        named=title_pattern(src).search(label)
+        upcoming=NEXT.search(label)
+        if not upcoming and not (named or re.search(EDITION,label,re.I) or re.fullmatch(r'20\d\d',label)):continue
+        years=re.findall(r'\b20\d\d\b',label)
+        if not upcoming and (len(years)!=1 or int(years[0])<descubrir.today().year):continue
+        if estilos.host(href)!=estilos.host(url) and not (upcoming or named):continue
+        links[href]=Markup(str(node),'a[href]')
+    if len(links)>1:raise Conflict('ambiguous_link')
+    return next(iter(links.items()),None)
+
+
+def delegated(c,src):
+    """La edición vigente la mantiene el canal o agregador que la verificó.
+
+    Sus reglas leen datos que este extractor puede no reconocer. Hasta que acabe,
+    la serie solo atiende a una cancelación expresa. Después busca la siguiente.
+    Si nadie la ha verificado en una semana, la serie se hace cargo.
+    """
+    import student
+    return src['_tracked']=='discovered' and c.execute("""SELECT 1 FROM events WHERE series_id=?
+        AND status='active' AND end>=? AND json_extract(payload,'$.seriesId') IS NULL
+        AND julianday(verified_at)>julianday(?)-7""",
+        (src['series'],str(descubrir.today()),student.now())).fetchone()
+
+
+def follow(c,src,doc):
+    import student
+    if not official(src,doc,src['url']):
+        if PARKED.search(doc[1]):
+            suspend(c,src,doc,'domain_parked')
+        src['_status']='untrusted'
+        return
+    if src.get('reviewed'):
+        ingest(c,src,doc)
+        return
+    if doc[2] is None:
+        from bs4 import BeautifulSoup
+        doc=doc[0],doc[1],BeautifulSoup(doc[1],'html.parser')
+    try:
+        # Una cancelación en la página de referencia tiene prioridad sobre los enlaces.
+        try:
+            ld=structured(src,doc[2]) if doc[2] else None
+            dates=schedule(src,doc[1],doc[2],ld) if doc[2] else []
+        except Cancelled:raise
+        except Conflict:
+            if delegated(c,src):return
+            raise
+        if delegated(c,src):
+            src['_status']='active'
+            return
+        if not any(d.end and d.end>=str(descubrir.today()) for d in dates):
+            link=edition_link(src,doc)
+            current=src.get('_edition')
+            if not link and current and current.rstrip('/')!=doc[0].rstrip('/') and c.execute(
+                    """SELECT 1 FROM events WHERE series_id=? AND status='active' AND end>=?""",
+                    (src['series'],str(descubrir.today()))).fetchone():
+                link=(current,None)
+            if link:
+                target,anchor=link
+                other=student.document(target)
+                if not official(src,other,target):
+                    src['_status']='untrusted'
+                    return
+                if anchor:src['_link']=(doc[0],target,anchor)
+                doc=other
+                src.pop('public',None)
+                ld=structured(src,doc[2])
+                dates=schedule(src,doc[1],doc[2],ld)
+        if not dates:
+            dates_missing(c,src,doc)
+            return
+        if src['_tracked']=='discovered' and src.get('organization'):
+            # No trasladar sin prueba el organizador de la edición anterior.
+            row=c.execute('SELECT name FROM organizations WHERE id=?',(src['organization'],)).fetchone()
+            org=row[0] if row else ''
+            party=ld[0].get('organizer') if ld else None
+            if isinstance(party,dict):party=party.get('name')
+            if org and party==org:src['_org_quote']=ld[1]
+            elif org and (m:=re.search(r'\b(?:organiza(?:d[ao] por)?|organized by|hosted by)\s*:?\s*'
+                                       +re.escape(org)+r'(?!\w)',doc[1],re.I)):src['_org_quote']=m[0]
+            else:src['organization']=None
+        ingest(c,src,doc,(ld,dates))
+    except Cancelled as exc:
+        rows=c.execute("""SELECT id FROM events WHERE series_id=? AND status='active'
+            AND (? IS NULL OR start=?) AND (end IS NULL OR end>=?)""",
+            (src['series'],exc.day,exc.day,str(descubrir.today()))).fetchall()
+        if len(rows)!=1:
+            src['_status']='conflict'
+            student.hold(c,'event',doc[0],'ambiguous_cancellation',dict(series=src['series']))
+            return
+        ident=rows[0][0]
+        student.proof(c,'event',ident,doc,'eventState','cancelled',exc.citation)
+        stamp=student.now()
+        c.execute("""UPDATE events SET state='cancelled',checked=?,verified_at=?,updated_at=?
+                     WHERE id=?""",(stamp,stamp,stamp,ident))
+        c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
+        src['_status']='cancelled'
+    except Conflict as exc:
+        suspend(c,src,doc,str(exc))

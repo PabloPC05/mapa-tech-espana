@@ -1,0 +1,71 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://www.udc.gal/es/sape/asociacionismo/Asociacions-UDC/",
+      "university": "Universidade da Coruña",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones Estudiantiles en la UDC",
+      "web_only": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.deusto.es/es/inicio/somos-deusto/facultades/deusto-business-school/sobre-deusto-business-school/estudiantes-con-iniciativas",
+      "university": "Universidad de Deusto",
+      "kind": "Asociación estudiantil",
+      "scope": "Conoce los clubs y asociaciones de estudiantes",
+      "web_only": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://estudiantat.udl.cat/ca/ce/CEEPS/associacions/",
+      "university": "Universitat de Lleida",
+      "kind": "Asociación estudiantil",
+      "scope": "Participa en la vida universitària",
+      "web_only": true,
+      "city": "Lleida"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.esade.edu/es/conoce-esade/personas/asociaciones-estudiantes",
+      "university": "Universitat Ramon Llull",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de Grados y Masters Universitarios",
+      "layout": "accordion",
+      "web_only": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://web.ub.edu/ca/web/associacions-estudiants/grups",
+      "university": "Universitat de Barcelona",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions i grups d’estudiants",
+      "layout": "accordion",
+      "web_only": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upv.es/entidades/adge/grupo-de-generacion-espontanea/",
+      "university": "Universitat Politècnica de València",
+      "kind": "Equipo estudiantil",
+      "scope": "Ciencia y tecnología",
+      "city": "València"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://eebe.upc.edu/ca/lescola/associacions",
+      "university": "Universitat Politècnica de Catalunya",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ceeina.unizar.es/asociaciones-de-estudiantes",
+      "university": "Universidad de Zaragoza",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de estudiantes",
+      "city": "Zaragoza",
+      "web_only": true
+    }
+  ]
+}

@@ -52,7 +52,6 @@ def run(c,mode,root,report,stamp):
     hygiene.retain(c,stamp)
     revision.clean(c,stamp)
     c.commit()
-    submit.process(c)
     try:
         config=revision.approved(c,student.load())
         operacion.classify(c,config)
@@ -71,7 +70,9 @@ def run(c,mode,root,report,stamp):
         operacion.record(c,stamp,attempt,new)
         c.commit()
         estilos.prune_cache()
+    submit.process(c)
     errors=hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
+    revision.resolve_events(c)
     c.commit()
     operacion.health(c,stamp,report)
     c.commit()

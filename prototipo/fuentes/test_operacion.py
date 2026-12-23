@@ -205,7 +205,8 @@ class Operation(TestCase):
         revision.revisit(c,{})
         self.assertEqual(revision.sizes(c),dict(cola=1,alta=1,revision=1,descarga=0))
         ticket=c.execute(revision.OPEN+" AND reason='changed_session'").fetchone()['ticket']
-        with self.assertRaises(ValueError):revision.close(c,ticket,'rejected','persona','duplicado')
+        with self.assertRaises(ValueError):revision.close(c,ticket,'approved','persona','duplicado')
+        with self.assertRaises(ValueError):revision.approve(c,ticket,'persona','duplicado',{})
         fields=dict(nombre='Grupo de estudiantes',clase='Club',cita='Grupo de estudiantes')
         with patch.object(student,'document',return_value=doc(page,URL+'club')):
             with self.assertRaises(ValueError):revision.approve(c,'alta:'+ident,'equipo','prueba',dict(fields,cita='inventada'))
@@ -214,7 +215,8 @@ class Operation(TestCase):
         self.assertEqual(len(release.rows(c)['organizations']),2)
         revision.clean(c,datetime.now(timezone.utc)+timedelta(days=91))
         self.assertEqual(revision.sizes(c)['cola'],0)
-        self.assertEqual(revision.sizes(c)['revision'],1)
+        self.assertEqual(revision.sizes(c)['revision'],0)
+        self.assertEqual(c.execute('SELECT decision FROM decisions WHERE ticket=?',(ticket,)).fetchone()[0],'expired')
 
     def test_llm_last_resort_budget_and_cache(self):
         self.publish()

@@ -29,7 +29,8 @@ function showFeatured(event){
   const dates=document.createElement('span')
   const format=new Intl.DateTimeFormat('es-ES',{dateStyle:'medium',timeZone:'UTC'})
   const when=event.start?format.formatRange(new Date(event.start),new Date(event.end||event.start)):event.expected
-  dates.textContent=[when,event.city||event.region].filter(Boolean).join(' · ')
+  const place=event.modality==='online'?'Online':event.city||event.region||'Sede por confirmar'
+  dates.textContent=[when,place].filter(Boolean).join(' · ')
   const arrow=document.createElement('b')
   arrow.textContent='↗'
   arrow.setAttribute('aria-hidden','true')
