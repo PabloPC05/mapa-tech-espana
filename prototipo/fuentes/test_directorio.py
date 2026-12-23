@@ -144,22 +144,15 @@ class Directorio(TestCase):
         self.assertEqual(before,self.names())
         self.assertEqual(self.c.execute('SELECT failures FROM monitored').fetchone()[0],1)
 
-    def test_ieee_y_socios_no_son_universidades_ni_personas(self):
+    def test_ieee_no_crea_la_universidad(self):
         self.pages['https://uni.example/rama']=page('https://uni.example/rama',
             '<h1>Universidad del Norte</h1><a href="https://rama.example/">Web</a>')
         self.pages['https://rama.example/']=page('https://rama.example/','Rama IEEE')
         self.parse('''Ramas de Estudiantes<div class="tmm_member">
            <div class="tmm_names">Universidad del Norte</div><a href="/rama">Ficha</a></div>''',
            {'adapter':'ieee'})
-        self.parse('''RITSI estructuras de representación estudiantil
-            <ul><li><a href="/uni">Universidad del Norte</a></li>
-            <li><a href="/persona">Ana, coordinadora de zona</a></li>
-            <li><a href="https://delegacion.example/">Delegación de Alumnos de la Escuela Norte</a></li></ul>''',
-            dict(adapter='ritsi',name='RITSI',id='ritsi',kind='Representación estudiantil',
-                 quote='estructuras de representación estudiantil'))
-        self.assertEqual(self.names(),{'IEEE · Universidad del Norte','RITSI','Delegación de Alumnos de la Escuela Norte'})
+        self.assertEqual(self.names(),{'IEEE · Universidad del Norte'})
         self.assertEqual(set(self.channels()),{'https://rama.example/'})
-        self.assertEqual(self.c.execute("SELECT count(*) FROM review_queue WHERE reason='channel_unavailable'").fetchone()[0],1)
 
     def test_enlaces_invalidos_y_ficha_ajena(self):
         self.pages['https://uni.example/ficha']=page('https://uni.example/ficha',

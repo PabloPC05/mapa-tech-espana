@@ -1,0 +1,40 @@
+{
+  "directories": [
+    {
+      "adapter": "ceune",
+      "url": "https://ceune.org.es/miembros/sectoriales/"
+    },
+    {
+      "adapter": "ceet",
+      "url": "https://ceet.org.es/socios/"
+    },
+    {
+      "adapter": "best",
+      "url": "https://www.best.eu.org/aboutBEST/structure/lbgList.jsp"
+    },
+    {
+      "adapter": "euroavia",
+      "url": "https://euroavia.eu/country/spain/"
+    },
+    {
+      "adapter": "branch",
+      "url": "https://eurielec.etsit.upm.es/conocenos",
+      "name": "EURIELEC - EESTEC LC MADRID",
+      "university": "Universidad Politécnica de Madrid",
+      "city": "Madrid",
+      "kind": "Asociación estudiantil",
+      "quote": "Somos la Asociación de Estudiantes de Ingeniería en Telecomunicaciones, con sede en la Universidad Politécnica de Madrid.",
+      "links": ["https://eurielec.etsit.upm.es/calendario"]
+    },
+    {
+      "adapter": "branch",
+      "url": "https://pucra.upc.edu/",
+      "name": "PUCRA",
+      "kind": "Equipo estudiantil",
+      "university": "Universitat Politècnica de Catalunya",
+      "city": "Barcelona",
+      "quote": "Con un equipo técnico multidisciplinar formado por estudiantes de diferentes ramas de ingeniería",
+      "links": ["https://pucra.upc.edu/"]
+    }
+  ]
+}

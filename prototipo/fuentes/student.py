@@ -93,6 +93,8 @@ def verify(c,kind,ident,doc,fields):
 
 def university(c,name,url=None):
     if not name:return None
+    import redes
+    name=redes.institution(name)
     ident=key('uni',estilos.norm(name))
     c.execute('INSERT OR IGNORE INTO universities VALUES(?,?,?)',(ident,name,url))
     return ident
@@ -127,6 +129,10 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
     ident=ident or directorio.identity(c,name,uid,mid,site,key(kind,uni,estilos.norm(name)))
     old=c.execute("SELECT * FROM organizations WHERE id=?",(ident,)).fetchone()
     if old and old['status']=='archived':return ident
+    if old and uid and old['university_id'] and uid!=old['university_id']:
+        previous=c.execute('SELECT name FROM universities WHERE id=?',(old['university_id'],)).fetchone()
+        if previous and university(c,previous[0])==uid:
+            c.execute('UPDATE organizations SET university_id=? WHERE id=?',(uid,ident))
     c.execute('''INSERT INTO organizations(id,name,kind,university_id,municipality_id,source_url,website)
         VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET website=coalesce(organizations.website,excluded.website),
         municipality_id=coalesce(organizations.municipality_id,excluded.municipality_id),
@@ -148,7 +154,10 @@ def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
     import directorio
-    if kind in ('ieee','upm','directory'):
+    import redes
+    if kind in redes.ADAPTERS:
+        redes.ingest(c,src,doc)
+    elif kind in ('ieee','upm','directory'):
         directorio.ingest(c,src,doc)
     elif kind=='gdg':
         script=next(x.string for x in soup.select('script') if x.string and 'localChapters =' in x.string)
@@ -172,7 +181,6 @@ def directories(c,src,doc):
                            src.get('links',[]),src.get('id'))
         if kind in ('ritsi','branch'):
             directorio.own(c,ident,src['name'],doc)
-        if kind=='ritsi':directorio.members(c,doc)
 
 def monitored(c,src,doc):
     url,adapter=src['url'],src['adapter']
