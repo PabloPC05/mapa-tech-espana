@@ -30,7 +30,7 @@ def partial(source, detail):
 
 CONFIG = Path(__file__).with_suffix('.json')
 EXCLUDE = re.compile(r'\b(tesis doctoral|consejo de escuela|cinef[oó]rum|cinefoum|teatro|cancelad[oa]|aplazad[oa]|cancelled|postponed)\b', re.I)
-REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://', re.I)
+REMOTE = re.compile(r'\b(online|zoom|webinar|en l[ií]nea)\b|^(?:virtual|https?://\S+)$|\b(?:formato|modalidad|sala|evento|sesión) virtual\b', re.I)
 
 
 def clean(text):
@@ -45,7 +45,7 @@ def normalize(source, title, description, url, start, end, location, organizer=N
     if source.get('computing_only') and not descubrir.COMPUTING_TITLE.search(title):
         count(source, 'sin_tema_informatico_en_titulo')
         return
-    if EXCLUDE.search(title) or not descubrir.relevant(title, description):
+    if EXCLUDE.search(title) or (not source.get('_club_calendar') and not descubrir.relevant(title, description)):
         count(source, 'fuera_de_tema')
         return
     target = descubrir.public_url(str(url), source['url'])
@@ -62,9 +62,14 @@ def normalize(source, title, description, url, start, end, location, organizer=N
         return
     item = dict(name=title, description=description, url=target, location=location,
                 startDate=start, endDate=end, organizer=organizer)
-    record = descubrir.parse(item, source['url'], allow_external=external)
+    record = descubrir.parse(item, source['url'], allow_external=external,
+                             student_calendar=bool(source.get('_club_calendar')))
     if not record:
         count(source, 'fecha_descartada' if event_place(item)[0] else 'sin_municipio')
+    if record and source.get('_club_calendar'):
+        import panorama
+        kind=panorama.category(title)
+        if kind!='Conferencias':record['type']=kind
     return record
 
 
@@ -85,13 +90,16 @@ def tribe(source):
                 venue = next((v for v in venue if isinstance(v, dict)), {})
             if not isinstance(venue, dict):
                 venue = {}
+            if source.get('_club_calendar') and not (venue.get('city') or venue.get('zip')):
+                count(source,'sin_municipio')
+                continue
             if not venue and not source.get('city'):
                 count(source, 'sin_municipio')
                 continue
             if REMOTE.search(str(venue.get('venue', ''))) or REMOTE.search(clean(row.get('title'))):
                 count(source, 'no_publicos_o_virtuales')
                 continue
-            address = dict(addressLocality=venue.get('city') or source.get('city'),
+            address = dict(addressLocality=venue.get('city') or (None if source.get('_club_calendar') else source.get('city')),
                            addressCountry=venue.get('country') or 'ES',
                            streetAddress=venue.get('address'), postalCode=venue.get('zip'))
             location = dict(name=venue.get('venue'), address=address,
@@ -133,7 +141,10 @@ def occurrences(data, source):
             continue
         count(source, 'ocurrencias', len(rows))
         valid=[row for row in rows if str(row.get('STATUS','')).upper()!='CANCELLED']
-        yield from sorted(valid,key=lambda row:row.decoded('DTSTART').isoformat())[:3]
+        for occurrence in sorted(valid,key=lambda row:row.decoded('DTSTART').isoformat())[:3]:
+            # La librería puede quitar RRULE/RDATE al materializar la sesión.
+            if 'RECURRENCE-ID' not in occurrence:occurrence.add('RECURRENCE-ID',occurrence.decoded('DTSTART'))
+            yield occurrence
 
 
 def province_codes():
@@ -217,6 +228,8 @@ def local_city(street, fixed=None):
 
 def calendar_city(source, street):
     """La sede interna se acredita mediante una coincidencia completa de LOCATION."""
+    if source.get('_club_calendar'):
+        return local_city(street) if street else None
     city = local_city(street, source.get('city'))
     if city or source.get('country') != 'ES' or not street:
         return city
@@ -231,8 +244,10 @@ def calendar_city(source, street):
 def meetup_detail(source, event, organizer, description):
     """Meetup omite LOCATION del iCal. Confirmar la edición en la ficha pública."""
     url = str(event.get('URL') or '')
-    route = re.fullmatch(r'https://www\.meetup\.com/([\w-]+)/events/([\w-]+)/?', url)
-    if not route or source['url'] != f'https://www.meetup.com/{route[1]}/events/ical/':
+    route = re.fullmatch(r'https://(?:www\.)?meetup\.com/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)/events/([\w-]+)/?', url)
+    def canonical(link):
+        return re.sub(r'^https://(?:www\.)?meetup\.com/(?:[a-z]{2}-[A-Z]{2}/)?','https://www.meetup.com/',str(link)).rstrip('/')
+    if not route or canonical(source['url'])+'/' != f'https://www.meetup.com/{route[1]}/events/ical/':
         count(source, 'url_descartada')
         return
     day = event.decoded('DTSTART').isoformat()[:10]
@@ -241,7 +256,7 @@ def meetup_detail(source, event, organizer, description):
         return
     html, final = fetch(url)
     count(source,'fichas_meetup')
-    if final.rstrip('/') != url.rstrip('/'):
+    if canonical(final)!=canonical(url):
         count(source,'url_descartada')
         return
     for raw in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',html,re.I|re.S):
@@ -250,7 +265,7 @@ def meetup_detail(source, event, organizer, description):
         except ValueError:
             continue
         for item in descubrir.events(data):
-            if (str(item.get('url') or '').rstrip('/') != url.rstrip('/')
+            if (canonical(item.get('url'))!=canonical(url)
                     or descubrir.iso_day(item.get('startDate')) != day):
                 continue
             if ('OnlineEventAttendanceMode' in str(item.get('eventAttendanceMode'))
@@ -263,10 +278,17 @@ def meetup_detail(source, event, organizer, description):
                 count(source,'fuera_de_zona')
                 return
             item['description'] = description or item.get('description')
-            record = descubrir.parse(item, url)
+            record = descubrir.parse(item, url, student_calendar=bool(source.get('_club_calendar')))
             if not record:
                 count(source, 'descartados')
                 return
+            if source.get('_capture'):
+                record['_uid']=calendar_uid(event)
+                record['_series']=str(event.get('UID') or '')
+                record['_detail']=(final,raw,'JSON-LD Event.location')
+                if not descubrir.iso_day(item.get('endDate')):
+                    record.update(end=None,endUnknown=True)
+                    record.pop('endAt',None)
             record['listingUrl'] = source['url']
             record.setdefault('registration',dict(url=url,source=url))
             if record['type'] == 'Conferencias':
@@ -279,9 +301,15 @@ def meetup_detail(source, event, organizer, description):
 
 def calendar(source, fallback=None):
     from icalendar import Calendar
-    raw = fetch(source['url'])[0]
-    if source.get('_capture'):source['_raw']=raw
+    raw, final = fetch(source['url'])
+    if source.get('_capture'):source.update(_raw=raw,_source=final)
     data = Calendar.from_ical(raw)
+    if source.get('_capture'):
+        source['_cancelled']=[calendar_uid(e,cancelled=True) for e in data.walk('VEVENT')
+                              if str(e.get('STATUS')).upper()=='CANCELLED' or str(data.get('METHOD')).upper()=='CANCEL']
+        source['_excluded']=excluded_instances(data)
+        source['_calendar_uids']={str(e['UID']) for e in data.walk('VEVENT') if e.get('UID')}
+        source['_complete_calendar']=str(data.get('METHOD','PUBLISH')).upper()=='PUBLISH'
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return
@@ -294,12 +322,25 @@ def calendar(source, fallback=None):
             count(source, 'no_publicos_o_cancelados')
             continue
         street = clean(event.get('LOCATION'))
+        street = re.sub(r'\s*https?://(?:maps\.google\.[a-z.]+|maps\.app\.goo\.gl|www\.google\.[a-z.]+/maps)/\S*','',street,flags=re.I).strip(' ,·')
         description = clean(event.get('DESCRIPTION'))
         title = clean(event.get('SUMMARY'))
-        if REMOTE.search(street) or REMOTE.search(title):
+        if source.get('_club_calendar'):
+            categories=event.get('CATEGORIES',[])
+            if not isinstance(categories,list):categories=[categories]
+            labels=[norm(str(label)) for group in categories for label in getattr(group,'cats',[])]
+            if set(labels)&{'fiesta','festa','party','festas','festivalmusical','jaiak','nightlife'}:
+                count(source,'ocio')
+                if source.get('_capture') and event.get('UID'):
+                    source.setdefault('_out_of_scope',set()).add(calendar_uid(event))
+                continue
+            # X-WR-CALNAME identifica el calendario, no al organizador de cada sesión.
+            author=getattr(event.get('ORGANIZER'),'params',{}).get('CN')
+            organizer=clean(author) if author else None
+        if REMOTE.search(street) or REMOTE.search(title) or re.search(r'https?://',street,re.I):
             count(source, 'virtuales')
             continue
-        if not street and host(source['url']) == 'www.meetup.com':
+        if not street and host(source['url']).removeprefix('www.')=='meetup.com':
             try:
                 record = meetup_detail(source,event,organizer,description)
                 if record:
@@ -312,7 +353,12 @@ def calendar(source, fallback=None):
             count(source, 'sin_sede')
             continue
         start = event.decoded('DTSTART')
-        end = event.decoded('DTEND') if 'DTEND' in event else start
+        end = event.decoded('DTEND') if 'DTEND' in event else start + event.decoded('DURATION') if 'DURATION' in event else start
+        if (not isinstance(start,dt.date) or not isinstance(end,dt.date) or
+            isinstance(start,dt.datetime)!=isinstance(end,dt.datetime) or
+            isinstance(start,dt.datetime) and bool(start.tzinfo)!=bool(end.tzinfo)):
+            partial(source,'Fecha y hora incompatibles en VEVENT')
+            continue
         if not isinstance(start, dt.datetime) and end > start:
             end -= dt.timedelta(days=1)  # RFC 5545, último día excluido
         # El nombre abreviado en la tarjeta de CNCF solo sirve para elegir
@@ -327,10 +373,54 @@ def calendar(source, fallback=None):
             continue
         address = dict(streetAddress=street, addressCountry='ES', addressLocality=city)
         if isinstance(start, dt.datetime) and start.tzinfo:
-            zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
+            from geografia import coords
+            point=coords(city,{})
+            zone=ZoneInfo('Atlantic/Canary' if point and point[1]<30 else source.get('timezone','Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
-        yield normalize(source, title, description, event.get('URL') or fallback,
+        target=event.get('URL') or fallback
+        if not target and source.get('_club_calendar') and event.get('UID'):
+            # No inventar un enlace de detalle. La agenda y el UID identifican la fuente.
+            target=source['url']
+        result=normalize(source, title, description, target,
                         start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
+        if result and source.get('_capture') and isinstance(start,dt.datetime) and (end==start or not ('DTEND' in event or 'DURATION' in event)):
+            result.update(end=None,endUnknown=True)
+            result.pop('endAt',None)
+        if result and source.get('_capture') and event.get('UID'):
+            result['_uid']=calendar_uid(event)
+            result['_series']=str(event.get('UID') or '')
+        yield result
+
+
+def instance_key(uid,stamp):
+    if isinstance(stamp,dt.datetime) and stamp.tzinfo:stamp=stamp.astimezone(dt.timezone.utc)
+    return uid+'#'+stamp.isoformat()
+
+
+def excluded_instances(data):
+    """Una EXDATE explícita excluye esa instancia salvo que exista una excepción movida."""
+    excluded=set()
+    replacements=set()
+    for event in data.walk('VEVENT'):
+        uid=str(event.get('UID') or '')
+        if not uid:continue
+        if 'RECURRENCE-ID' in event:
+            replacements.add((uid,calendar_uid(event)))
+            continue
+        dates=event.get('EXDATE',[])
+        for prop in dates if isinstance(dates,list) else [dates]:
+            for value in prop.dts:
+                excluded.add((uid,instance_key(uid,value.dt)))
+    return sorted(excluded-replacements)
+
+
+def calendar_uid(event,*,cancelled=False):
+    uid=str(event.get('UID') or '')
+    if not uid:return None
+    if 'RECURRENCE-ID' in event or not cancelled and ('RRULE' in event or 'RDATE' in event):
+        stamp=event.decoded('RECURRENCE-ID' if 'RECURRENCE-ID' in event else 'DTSTART')
+        return instance_key(uid,stamp)
+    return uid
 
 
 def ocgroups(source):

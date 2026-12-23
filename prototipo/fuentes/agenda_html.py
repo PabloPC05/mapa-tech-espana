@@ -41,9 +41,9 @@ def details(e, data):
             ('https://www.radartech.es/eventos','RadarTech'),('https://eventos.wiki/','eventos.wiki'),
             ('https://agenda-tech.h1756.es/','Agenda Tech'),('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0'),
             ('https://github.com/tech-conferences/conference-data/blob/main/LICENSE','confs.tech (MIT)')))
-    fields = [('Celebración',date), ('Ciudad' if city else 'Comunidad',town), ('Sede',escape(venue or 'Por confirmar')),
+    fields = [('Celebración',date), ('Ciudad' if city else 'Comunidad',town), ('Modalidad','En línea') if e.get('modality')=='online' else ('Sede',escape(venue or 'Por confirmar')),
               ('Organiza',escape(e.get('organizer') or 'Por confirmar')),
-              ('Inscripción',escape(registration(e))), ('Fuentes',sources),
+              ('Acceso' if e.get('access')=='school' else 'Inscripción',escape(registration(e))), ('Fuentes',sources),
               ('Última comprobación',escape(checked or 'Pendiente'))]
     if e.get('organizationId'):
         fields.insert(4,('Comunidad',link('../../../organizaciones/'+e['organizationId']+'/','Ver organización ↗')))

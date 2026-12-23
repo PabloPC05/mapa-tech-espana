@@ -1,6 +1,9 @@
 const ActionArt=(()=>{
   const styles={'impacthon.osix.tech':'impact','vixia.osix.tech':'vixia'}
-  const kind=e=>styles[e.origin]
+  const kind=e=>{
+    try{return styles[e.origin||new URL(e.url).hostname]}
+    catch{return undefined}
+  }
   const has=e=>Boolean(kind(e))
   const description=e=>kind(e)==='impact'?'36 horas para crear software en equipo y convertir una idea en un proyecto.':'Cuatro días de tecnología aplicada a la defensa y las emergencias, con una prueba final sobre el terreno.'
   function poster(event,detail=false){

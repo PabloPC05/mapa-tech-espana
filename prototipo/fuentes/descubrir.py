@@ -11,6 +11,11 @@ from zoneinfo import ZoneInfo
 from geografia import CITIES, CITY_KEYS, event_place, coords
 from publicacion import atomic
 
+def local_day(city):
+    point=coords(city,{}) if city else None
+    if point and point[1]<30:return dt.datetime.now(ZoneInfo('Atlantic/Canary')).date()
+    return today()
+
 def today():
     return dt.datetime.now(ZoneInfo('Europe/Madrid')).date()
 
@@ -241,12 +246,12 @@ def relevant(name,description):
     if not AI_SHORT.search(text):return True
     return bool(TOPIC.search(AI_SHORT.sub('',text)) or TECH_CONTEXT.search(text))
 
-def parse(item,url,*,allow_external=False):
+def parse(item,url,*,allow_external=False,student_calendar=False):
     name = item['name'].strip()
     if host(url) in COMPUTING_HOSTS and not COMPUTING_TITLE.search(name):return
     if host(url).removeprefix('www.') == 'barcelonahackathon.com' and norm(name) == 'barcelonahackathon':
         name = 'Barcelona Hackathon'
-    if not name or len(name)>160 or not relevant(name,item.get('description')):return
+    if not name or len(name)>160 or (not student_calendar and not relevant(name,item.get('description'))):return
     if 'OnlineEventAttendanceMode' in str(item.get('eventAttendanceMode', '')) or str(
             item.get('eventStatus') or 'EventScheduled').rsplit('/', 1)[-1] not in ('EventScheduled', 'EventRescheduled'):
         return
@@ -311,7 +316,8 @@ def _bevy(html, source):
         address.update(streetAddress=event.get('venue_address'),postalCode=event.get('venue_zip_code'))
     city,location=event_place({'location':{'address':address}})
     if not city:return
-    start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
+    from convocatorias import local_stamp
+    start,end=(local_stamp(event.get(k),{'location':{'address':address}}) for k in ('start_date_iso','end_date_iso'))
     if not start or not end or end<start:return
     venue={}
     if not event.get('hide_location'):

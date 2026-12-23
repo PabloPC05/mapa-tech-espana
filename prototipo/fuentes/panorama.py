@@ -18,15 +18,20 @@ ACTION=re.compile(r'convoca|concurso|plazo|inscri|becas?\b|premios?|acelerador|o
 CTF=re.compile(r'\bctfs?\b|capture the flag|captura (?:a bandeira|la bandera)',re.I)
 
 def category(name):
+    import charlas
     for expr,kind in [(CTF,'CTF'),(r'hackath|game ?jam','Hackathons'),(r'meetup|networking','Meetups'),
-                      (r'charla|talk|seminar|ponencia','Charlas'),(r'curso|taller|workshop|bootcamp|school|formaci[oó]n','Talleres'),
+                      (charlas.TALK,'Charlas'),(r'curso|taller|workshop|bootcamp|school|formaci[oó]n','Talleres'),
                       (r'olimpiada|competici[oó]n|concurso|reto\b','Competiciones')]:
-        if (expr.search(name) if expr is CTF else re.search(expr,name,re.I)):return kind
+        if (expr.search(name) if hasattr(expr,'search') else re.search(expr,name,re.I)):return kind
     return 'Conferencias'
 
 def structured(html):
+    for row,_ in with_source(html):yield row
+
+def with_source(html):
     for raw in re.findall(r'<script[^>]+ld\+json[^>]*>(.*?)</script>',html,re.I|re.S):
-        try:yield from d.events(json.loads(raw))
+        try:
+            for row in d.events(json.loads(raw)):yield row,raw
         except (ValueError,TypeError):continue
 
 def session(item,url,source):
@@ -35,15 +40,22 @@ def session(item,url,source):
     if str(item.get('eventStatus') or 'EventScheduled').split('/')[-1]!='EventScheduled':return
     if 'OnlineEvent' in str(item.get('eventAttendanceMode')):return
     if not d.iso_day(item.get('startDate')):return
-    start,end=d.dated(item)
-    if end<d.today() or not 0<=(end-start).days<=30:return
+    from convocatorias import local_stamp
+    try:
+        start=date.fromisoformat(local_stamp(item['startDate'],item))
+        end=date.fromisoformat(local_stamp(item['endDate'],item)) if d.iso_day(item.get('endDate')) else start
+    except (TypeError,ValueError,OverflowError):return
+    limit=120 if source['kind']=='symposium' else 30
+    if not 0<=(end-start).days<=limit:return
     if source['kind']=='radar' and start.day==1 and end.day>=28 and end.month==start.month:return
     city,place=d.event_place(item)
-    if not city:return
+    if not city or end<d.local_day(city):return
     kind=category(title)
     record=dict(name=title,url=url,city=city,coords=d.coords(city,place),origin=host(url).removeprefix('www.'),
                 type=kind,start=str(start),end=str(end),listingUrl=source['url'])
-    record.update(d.fields(item,url))
+    if (end-start).days>30:record['dateRangeOnly']=True
+    # Solo offers acredita una inscripción estructurada. La prosa se procesa con cita aparte.
+    record.update(d.fields(dict(item,description=''),url))
     if source['kind']=='luma':
         # El punto de una ubicación oculta es deliberadamente aproximado.
         venue=record.get('place',{})

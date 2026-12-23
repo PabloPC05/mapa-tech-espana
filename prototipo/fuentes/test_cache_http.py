@@ -27,10 +27,32 @@ class HttpCache(unittest.TestCase):
             self.addCleanup(mock.stop)
         for obj, attr, result in [(estilos.socket, 'gethostbyname', '8.8.8.8'),
                                   (estilos.time, 'sleep', None),
-                                  (estilos.subprocess, 'check_output', None)]:
+                                  (estilos,'limited_output', None)]:
             mock = patch.object(obj, attr, return_value=result)
             self.curl = mock.start()
             self.addCleanup(mock.stop)
+
+    def test_transient_read_retry(self):
+        import subprocess
+        self.curl.side_effect=[response(404),subprocess.CalledProcessError(56,'curl'),response(200,b'OK')]
+        self.assertEqual(estilos.fetch(self.url)[0],'OK')
+        self.assertEqual(self.curl.call_count,3)
+
+    def test_timeout_once_per_resource_and_no_retry_on_denial(self):
+        import subprocess
+        timeout=subprocess.CalledProcessError(28,'curl')
+        self.curl.side_effect=[timeout,response(404),timeout,response(200,b'OK')]
+        self.assertEqual(estilos.fetch(self.url)[0],'OK')
+        self.assertEqual(self.curl.call_count,4)
+        self.curl.side_effect=[response(429)]
+        with self.assertRaisesRegex(ValueError,'429'):estilos.fetch(self.url+'-2')
+        self.assertEqual(self.curl.call_count,5)
+        with self.assertRaisesRegex(ValueError,'429'):estilos.fetch(self.url+'-3')
+        self.assertEqual(self.curl.call_count,5)
+        estilos.rate_path('sitio.example').unlink()
+        self.curl.side_effect=[timeout,timeout]
+        with self.assertRaises(subprocess.CalledProcessError):estilos.fetch(self.url+'-3')
+        self.assertEqual(self.curl.call_count,7)
 
     def test_persistent_binary_and_text(self):
         body = b'\xff\nraw\n'
@@ -104,7 +126,7 @@ class HttpCache(unittest.TestCase):
 
     def test_cached_robots_do_not_override_errors(self):
         self.curl.side_effect = [response(200,b'User-agent: *\nAllow: /',b'"a"'), response(200,b'v1'),
-                                 *(response(code) for code in (429,500,503))]
+                                 *(response(code) for code in (500,503,429))]
         estilos.fetch(self.url)
         for _ in range(3):
             estilos.policies.clear()
@@ -127,3 +149,13 @@ class HttpCache(unittest.TestCase):
             result = list(pool.map(estilos.fetch, [self.url]*16))
         self.assertEqual(result, [('v1',self.url)]*16)
         self.assertEqual(self.curl.call_count,3)
+
+    def test_domain_respects_retry_after(self):
+        self.curl.side_effect=[response(404),response(429)+b'\nretry-after:1800',response(200,b'next')]
+        with patch.object(estilos.time,'time',return_value=120000):
+            with self.assertRaisesRegex(ValueError,'429'):estilos.fetch(self.url)
+        with patch.object(estilos.time,'time',return_value=121799):
+            with self.assertRaisesRegex(ValueError,'429'):estilos.fetch(self.url+'-2')
+        self.assertEqual(self.curl.call_count,2)
+        with patch.object(estilos.time,'time',return_value=121801):
+            self.assertEqual(estilos.fetch(self.url+'-2')[0],'next')

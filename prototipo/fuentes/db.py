@@ -60,9 +60,12 @@ def reference_data(c):
         for identifier,details in json.loads(path.read_text()).items():
             c.execute("INSERT OR IGNORE INTO legacy_venues VALUES(?,?,?,?)",
                       (identifier,details['start'],path.name,json.dumps(details)))
-    c.execute("""UPDATE events SET municipality_id=(
-        SELECT min(id) FROM municipalities WHERE name=json_extract(events.payload,'$.city')
-        HAVING count(*)=1)""")
+    from geografia import municipality_id
+    for row in c.execute("SELECT DISTINCT json_extract(payload,'$.city') FROM events"):
+        if not row[0]:continue
+        code=municipality_id(row[0])
+        if code:
+            c.execute("UPDATE events SET municipality_id=? WHERE json_extract(payload,'$.city')=?",(code,row[0]))
 
 
 def migrate(c):
@@ -100,6 +103,7 @@ def connect(path):
             from uuid import uuid4
             backup(c,Path(path).with_name(f'{Path(path).stem}-v0-{uuid4().hex[:12]}.sqlite3'))
         migrate(c)
+        if str(path)!=':memory:' and not c.in_transaction:c.execute('PRAGMA journal_mode=WAL')
         return c
     except Exception:
         c.close()

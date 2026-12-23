@@ -66,7 +66,7 @@ function designTicket(el,a){
   const address=$('#stub h3')
   const place=a.location
   address.textContent=place?.venue||a.city
-  details.textContent=!a.xy?'Localidad pendiente de confirmación.':place?.point?'La sede está señalada en el mapa.':a.coordinateSource?'Ubicación orientativa del mapa de WordPress. Confirma la sede en la convocatoria.':'El marcador indica el centro de '+a.city+', no la sede exacta.'
+  details.textContent=a.modality==='online'?'Participación a distancia. Consulta los requisitos en las bases.':!a.xy?'Localidad pendiente de confirmación.':place?.point?'La sede está señalada en el mapa.':a.coordinateSource?'Ubicación orientativa del mapa de WordPress. Confirma la sede en la convocatoria.':'El marcador indica el centro de '+a.city+', no la sede exacta.'
   if(place?.point){
     const directions=document.createElement('a')
     directions.href='https://maps.apple.com/?daddr='+place.point[1]+','+place.point[0]

@@ -1,5 +1,7 @@
 {
   "directories": [
+    {"adapter": "crue", "url": "https://www.crue.org/universidades/"},
+    {"adapter": "symposium_network", "url": "https://symposium.events/clientes/"},
     {
       "adapter": "ritsi",
       "url": "https://ritsi.org/socios/",
@@ -14,7 +16,64 @@
     },
     {
       "adapter": "ieee",
-      "url": "https://ieeespain.org/grupos/ramas-estudiantes/"
+      "url": "https://ieeespain.org/grupos/ramas-estudiantes/",
+      "branches": {
+        "Universidad de Alcalá": [
+          "Alcalá de Henares"
+        ],
+        "Universidad de Alicante": [
+          "San Vicente del Raspeig"
+        ],
+        "Universidad de Granada": [
+          "Granada",
+          "https://ve.ugr.es/secretariados-y-unidades/asociacionismo/asociaciones-registro10",
+          "IEEE Student Branch of Granada"
+        ],
+        "Universidad de Málaga": [
+          "Málaga",
+          "https://www.uma.es/etsi-de-telecomunicacion/info/42140/otras-asociaciones/",
+          "Rama de Estudiantes del IEEE de Málaga"
+        ],
+        "Universidad Miguel Hernández": [
+          "Elche",
+          "https://epse.umh.es/estudiantes/ieeesb/",
+          "IEEE Student Branch"
+        ],
+        "Universidad de Educación a Distancia": [
+          null,
+          "https://www.ieectqai.uned.es/WebIEEE/IEEE_uned/index.html",
+          "Rama de estudiantes del IEEE de la UNED"
+        ],
+        "Universidad Politécnica de Cartagena": [
+          "Cartagena",
+          "https://teleco.upct.es/asociacion/ieee-students",
+          "IEEE Students ETSIT"
+        ],
+        "Universidad Politécnica de Madrid. ETSIT": [
+          "Madrid",
+          "https://www.etsit.upm.es/estudiantes/asociaciones-de-estudiantes/asociaciones-de-estudiantes.html",
+          "IEEE (rama estudiantil de Madrid)",
+          "https://ieeesb.es/"
+        ],
+        "Universidad Politécnica de Madrid. Campus Sur": [
+          "Madrid"
+        ],
+        "Universidad Politécnica de Valencia": [
+          "Valencia"
+        ],
+        "Universidad de Sevilla": [
+          "Sevilla"
+        ],
+        "Universidad de Valencia": [
+          "Valencia"
+        ],
+        "Universidad de Vigo": [
+          "Vigo"
+        ],
+        "Universidad de Zaragoza": [
+          "Zaragoza"
+        ]
+      }
     },
     {
       "adapter": "upm",
@@ -67,7 +126,196 @@
         "https://hackasturias.com/",
         "https://instagram.com/hackasturias"
       ]
-    }
+    },
+    {
+      "adapter": "formula",
+      "url": "https://fsecosystem.es/equipos"
+    },
+    {
+      "adapter": "uma",
+      "url": "https://www.uma.es/asociaciones-de-estudiantes/cms/menu/listado-asociaciones/"
+    },
+    {
+      "adapter": "uc3m",
+      "url": "https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/"
+    },
+    {
+      "adapter": "association",
+      "url": "https://etsiidia.asociacioniacus.es/quienes-somos/",
+      "id": "iacus",
+      "name": "IACUS",
+      "quote": "Somos una comunidad estudiantil vinculada a la Escuela Técnica Superior de Ingeniería Informática",
+      "university": "Universidad de Sevilla",
+      "city": "Sevilla",
+      "kind": "Asociación estudiantil",
+      "links": [
+        "https://etsiidia.asociacioniacus.es/programa/"
+      ]
+    },
+    {
+      "adapter": "fib",
+      "url": "https://www.fib.upc.edu/ca/la-fib/vida-universitaria/associacions",
+      "city": "Barcelona",
+      "university": "Universitat Politècnica de Catalunya"
+    },
+    {
+      "adapter": "telecos",
+      "url": "https://telecos.upc.edu/ca/escola/associacions",
+      "city": "Barcelona",
+      "university": "Universitat Politècnica de Catalunya"
+    },
+    {
+      "adapter": "etsisi",
+      "url": "https://www.etsisi.upm.es/vida-universitaria/",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "fdi",
+      "url": "https://informatica.ucm.es/delegacion-y-asociaciones",
+      "city": "Madrid",
+      "university": "Universidad Complutense de Madrid"
+    },
+    {
+      "adapter": "uam",
+      "url": "https://www.uam.es/eps/estudiantes/representacion/asociaciones-estudiantes",
+      "university": "Universidad Autónoma de Madrid",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "uab",
+      "url": "https://www.uab.cat/ca/enginyeria/estudiantat",
+      "university": "Universitat Autònoma de Barcelona",
+      "city": "Cerdanyola del Vallès"
+    },
+    {
+      "adapter": "etsiinf",
+      "url": "https://etsiinf.da.upm.es/asociaciones/",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "etsit",
+      "url": "https://www.etsit.upm.es/estudiantes/asociaciones-de-estudiantes/asociaciones-de-estudiantes.html",
+      "city": "Madrid",
+      "university": "Universidad Politécnica de Madrid"
+    },
+    {
+      "adapter": "urjc",
+      "url": "https://www.urjc.es/estudiantes-etsii/asociaciones-etsii",
+      "city": "Móstoles",
+      "university": "Universidad Rey Juan Carlos"
+    },
+    {
+      "adapter": "ub",
+      "url": "https://web.ub.edu/ca/web/associacions-estudiants/grups",
+      "university": "Universitat de Barcelona",
+      "city": "Barcelona"
+    },
+    {
+      "adapter": "ceet",
+      "url": "https://ceet.org.es/quienes-somos/socios/",
+      "campuses": [
+        {
+          "school": "Escuela Técnica Superior de Ingenieros Industriales y de Telecomunicación",
+          "university": "Universidad de Cantabria",
+          "city": "Santander",
+          "source": "https://web.unican.es/centros/etsiit/informacion-general",
+          "campus": "ETS de Ingenieros Industriales y de Telecomunicación",
+          "address": "39005 Santander",
+          "channel": false
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingeniería Industrial, Informática y Telecomunicación",
+          "university": "Universidad Pública de Navarra",
+          "city": "Pamplona",
+          "source": "https://www.pamplona.es/entidades/escuela-superior-de-ingenieria-industrial-informatica-y-telecomunicacion-de-la",
+          "campus": "Escuela Superior de Ingeniería Industrial, Informática y Telecomunicación de la Universidad Pública de Navarra",
+          "address": "31006 - PAMPLONA",
+          "channel": false
+        },
+        {
+          "school": "Escuela de Ingeniería y Arquitectura",
+          "university": "Universidad de Zaragoza",
+          "city": "Zaragoza",
+          "source": "https://ceeina.unizar.es/",
+          "campus": "Consejo de Estudiantes de la EINA",
+          "address": "50018 Zaragoza",
+          "channel": true
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingenieros de Telecomunicación",
+          "university": "Universidad Politécnica de Madrid",
+          "city": "Madrid",
+          "source": "https://dat.etsit.upm.es/",
+          "campus": "Delegación de Alumnos de la ETSIT-UPM",
+          "address": "28040, Madrid",
+          "channel": true
+        },
+        {
+          "school": "Escuela Técnica Superior de Ingeniería de Telecomunicación",
+          "university": "Universidad Politécnica de Cartagena",
+          "city": "Cartagena",
+          "source": "https://teleco.upct.es/delegacion-de-estudiantes",
+          "campus": "Delegación de Estudiantes -Escuela Técnica Superior de Ingeniería de Telecomunicación",
+          "address": "30202 - Cartagena",
+          "channel": true
+        }
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://consellestudiants.uib.cat/",
+      "id": "consell-uib",
+      "university": "Universitat de les Illes Balears",
+      "name": "Consell d'Estudiants · UIB",
+      "quote": "El Consell d'Estudiants (Cd'E) és l'òrgan de representació dels alumnes",
+      "city": "Palma",
+      "location": "07122 Palma",
+      "links": [
+        "https://consellestudiants.uib.cat/"
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://www.unirioja.es/organos-de-gobierno/consejo-de-estudiantes/",
+      "id": "ceur",
+      "university": "Universidad de La Rioja",
+      "name": "Consejo de Estudiantes de la Universidad de La Rioja",
+      "quote": "Consejo de Estudiantes de la Universidad de La Rioja (CEUR) es uno de los pilares fundamentales de la representación estudiantil",
+      "city": "Logroño",
+      "location": "26006 Logroño",
+      "links": []
+    },
+    {
+      "adapter": "council",
+      "url": "https://feetce.ugr.es/estudiantes/delegacion",
+      "id": "defeetce",
+      "university": "Universidad de Granada",
+      "name": "Delegación de Estudiantes de la Facultad de Educación, Economía y Tecnología de Ceuta",
+      "quote": "La Delegación de Estudiantes de la Facultad de Educación, Economía y Tecnología es el organismo encargado de representar oficialmente al estudiantado",
+      "city": "Ceuta",
+      "location": "Facultad de Educación, Economía y Tecnología de Ceuta",
+      "links": [
+        "https://www.instagram.com/defeetce/"
+      ]
+    },
+    {
+      "adapter": "council",
+      "url": "https://dge.ugr.es/representantes/delegaciones-centro",
+      "id": "facisoj-melilla",
+      "university": "Universidad de Granada",
+      "name": "Delegación de Estudiantes de la Facultad de Ciencias Sociales y Jurídicas de Melilla",
+      "quote": "FACULTAD DE CIENCIAS SOCIALES Y JURÍDICAS DE MELILLA DELEGADO:",
+      "city": "Melilla",
+      "location": "FACULTAD DE CIENCIAS SOCIALES Y JURÍDICAS DE MELILLA",
+      "links": []
+    },
+    {"adapter": "eina", "url": "https://ceeina.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
+    {"adapter": "ciencias_uz", "url": "https://ciencias.unizar.es/asociaciones-de-estudiantes", "university": "Universidad de Zaragoza", "city": "Zaragoza"},
+    {"adapter": "complutense", "url": "https://www.ucm.es/la-casa-del-estudiante/asociaciones-de-estudiantes-ucm", "university": "Universidad Complutense de Madrid"},
+    {"adapter": "registro_upm", "url": "https://www.upm.es/Estudiantes/Asociaciones/RelacionAsociaciones", "university": "Universidad Politécnica de Madrid"},
+    {"adapter": "esn", "url": "https://www.esn-spain.org/secciones"}
   ],
   "events": [
     {
@@ -75,56 +323,56 @@
       "name": "HackUDC",
       "city": "A Coruña",
       "quote": "Pueden participar estudiantes y personas recién graduadas",
-      "dates": "26 al 28 de febrero de 2027",
       "organization": "gpul",
       "adapter": "event",
       "url": "https://hackudc.com/",
-      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)"
+      "venue": "Facultad de Informática (FIC) de la Universidade da Coruña (UDC)",
+      "dateMode": "range"
     },
     {
       "id": "hackasturias2027oviedo",
       "name": "HackAsturIAs",
       "city": "Oviedo",
       "quote": "HackAsturIAs",
-      "dates": "30 de enero de 2027",
       "organization": "hackasturias",
       "adapter": "event",
       "url": "https://hackasturias.com/",
-      "signup": "/signup"
+      "signup": "/signup",
+      "dateMode": "day"
     },
     {
       "id": "beyondcode2027fuenlabrada",
       "name": "Beyond Code Hackathon",
       "city": "Fuenlabrada",
       "quote": "brings together students who are passionate about technology",
-      "dates": "February 8–12, 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://luma.com/6hfklip9",
       "venue": "King Juan Carlos University Fuenlabrada Campus",
-      "signup": "https://luma.com/6hfklip9"
+      "signup": "https://luma.com/6hfklip9",
+      "structuredName": "BeyondCode Hackaton"
     },
     {
       "id": "fpup2027valladolid",
       "name": "Hackathon FP UP IV edición",
       "city": "Valladolid",
       "quote": "estudiantes de FP ideen",
-      "dates": "19 de enero de 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/",
-      "venue": "Madison Arena Valladolid"
+      "venue": "Madison Arena Valladolid",
+      "dateMode": "day"
     },
     {
       "id": "hpecds2027madrid",
       "name": "HPE CDS Tech Challenge",
       "city": "Las Rozas de Madrid",
       "quote": "Tech Challenge está dirigido a estudiantes",
-      "dates": "17 y 18 de abril de 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://cdstechchallenge.com/",
-      "locality": "Las Rozas, Madrid"
+      "locality": "Las Rozas, Madrid",
+      "dateMode": "range"
     },
     {
       "id": "capturaabandeirav2",
@@ -145,7 +393,10 @@
       "id": "impacthon2027",
       "name": "Impacthon USC 2027",
       "city": "Santiago de Compostela",
-      "quote": "¿Y si no soy estudiante universitario? > El ambiente será mayoritariamente universitario",
+      "scope": "osix",
+      "quote": "El hackathon de la ETSE",
+      "organizer": "OSIX Tech",
+      "organizerQuote": "Organizado por OSIX Tech",
       "dates": null,
       "organization": null,
       "adapter": "event",
@@ -158,7 +409,7 @@
       "id": "urjchackathon2027marzo",
       "name": "Hackathon: resolviendo problemas reales de empresas",
       "city": "Móstoles",
-      "quote": "principalmente de bachillerato y ciclos formativos",
+      "quote": "diseñado para que los estudiantes, principalmente de bachillerato y ciclos formativos",
       "dates": "4 de marzo de 2027",
       "organization": null,
       "adapter": "event",
@@ -168,11 +419,55 @@
       "id": "urjchackathon2027abril",
       "name": "Hackathon: resolviendo problemas reales de empresas",
       "city": "Móstoles",
-      "quote": "principalmente de bachillerato y ciclos formativos",
+      "quote": "diseñado para que los estudiantes, principalmente de bachillerato y ciclos formativos",
       "dates": "22 de abril de 2027",
       "organization": null,
       "adapter": "event",
       "url": "https://www.urjc.es/i-d-i/cait/9268-hackathon-resolviendo-problemas-reales-de-empresas"
+    },
+    {
+      "adapter": "event",
+      "id": "etsiidia2027sevilla",
+      "name": "ETSIIdIA 2027",
+      "city": "Sevilla",
+      "quote": "organizado por IACUS",
+      "organization": "iacus",
+      "dateMode": "day",
+      "venue": "ETSII de la Universidad de Sevilla",
+      "url": "https://etsiidia.asociacioniacus.es/programa/",
+      "type": "Conferencias"
+    },
+    {
+      "adapter": "event",
+      "id": "hackuc3m2027",
+      "name": "HackUC3M ’27",
+      "city": "Leganés",
+      "quote": "Estudiantes que pasan dos días en el campus de Leganés",
+      "dateMode": "range",
+      "venue": "EPS · Campus de Leganés",
+      "url": "https://hackuc3m.com/",
+      "signup": "#inscripcion"
+    },
+    {
+      "adapter": "event",
+      "id": "astirobotics2027",
+      "name": "ASTI Robotics Challenge",
+      "city": "Burgos",
+      "quote": "alumnos de Bachillerato, Formación Profesional y Universidad",
+      "dateMode": "day",
+      "type": "Competiciones",
+      "url": "https://www.astichallenge.com/",
+      "signup": "https://forms.gle/yr1L6mSYw66Mku1K9"
+    },
+    {
+      "adapter": "event",
+      "id": "humanai2027madrid",
+      "name": "Human AI",
+      "city": "Madrid",
+      "quote": "Estudiantes de grado Estudiantes de máster Estudiantes de doctorado Estudiantes de FP",
+      "dates": "25 y 26 de febrero de 2027",
+      "venue": "Círculo de Bellas Artes",
+      "url": "https://humanai.solstic.io/"
     }
   ],
   "startups": [
@@ -186,7 +481,8 @@
       "stage": "constituida",
       "legal": "https://www.kreiosspace.com/privacy",
       "website": "https://www.kreiosspace.com/",
-      "legalQuote": "Kreios Space Ltd"
+      "legalQuote": "Kreios Space Ltd",
+      "published": "09/06/2022"
     },
     {
       "adapter": "program",
@@ -195,8 +491,10 @@
       "program": "imaginPlanet Challenge",
       "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html",
       "quote": "estudiantes del Máster Universitario",
+      "founderPrefix": "Myko, el proyecto de construcción sostenible ideado y realizado por",
       "stage": "proyecto",
-      "stageQuote": "Myko, el proyecto de construcción sostenible"
+      "stageQuote": "Myko, el proyecto de construcción sostenible",
+      "published": "26/06/2025"
     },
     {
       "adapter": "program",
@@ -206,13 +504,89 @@
       "url": "https://www.etsit.upm.es/otros-elementos/noticias/emprendedores-valientes-y-un-poco-locos.html",
       "quote": "estudiantes de la ETSI de Telecomunicación UPM. Ambos han fundado Bisounds",
       "stage": "proyecto",
-      "stageQuote": "Con este proyecto empresarial"
+      "stageQuote": "Con este proyecto empresarial",
+      "published": "26.02.2016"
     }
   ],
   "watch": [
     {
-      "adapter": "program",
-      "url": "https://www.ucm.es/rss/rss.php?weid=1598"
+      "adapter": "oncef",
+      "url": "https://apps.11defebrero.org/"
+    },
+    {
+      "adapter": "madrid_ciencia",
+      "url": "https://www.madrimasd.org/semanacienciaeinnovacion/actividades"
+    },
+    {
+      "adapter": "setmana",
+      "url": "https://setmanaciencia.fcri.cat/"
+    },
+    {
+      "adapter": "cyl_ciencia",
+      "url": "https://semanadelacienciacyl.es/"
+    },
+    {
+      "adapter": "cafe",
+      "url": "https://cafeconciencia.fundaciondescubre.es/sitemap_index.xml"
+    },
+    {
+      "adapter": "congreso_estudiantes",
+      "url": "https://www.unav.edu/web/FORUN"
+    },
+    {
+      "adapter": "congreso_estudiantes",
+      "url": "https://www.upv.es/noticias-upv/noticia-16185-congreso-agora-es.html"
+    },
+    {
+      "adapter": "filosofia",
+      "url": "https://lletres.ua.es/es/cultura/olimpiadas/olimpiadas-de-filosofia.html"
+    },
+    {
+      "adapter": "olimpiadas_us",
+      "url": "https://cat.us.es/orientacion/olimpiadas-del-conocimiento"
+    },
+    {
+      "adapter": "premios_unav",
+      "url": "https://www.unav.edu/noticias/-/contents/17/04/2026/la-universidad-premia-el-talento-emprendedor-de-sus-estudiantes-en-el-10-aniversario-de-innovation-factory/content/lovPblW1fC70/197048278"
+    },
+    {
+      "adapter": "formula_results",
+      "url": "https://fsecosystem.es/ediciones"
+    },
+    {"adapter": "aptt", "url": "https://aptecnotoledo.wixsite.com/aptt", "coverageRegion": "Castilla-La Mancha"},
+    {"adapter": "ioai", "url": "https://ioai-spain.org/es/"},
+    {"adapter": "rss", "section": "student_security", "publisher": "Tecnología Educativa · Canarias", "url": "https://www3.gobiernodecanarias.org/medusa/ecoescuela/ate/category/ciberseguridad/feed/"},
+    {"adapter": "hack_directory", "url": "https://saraoia.com/hackathons"},
+    {"adapter": "school_visits", "url": "https://www.urjc.es/universidad/institutos-y-centros/content/futuros-estudiantes"},
+    {"adapter": "fp_sitemap", "url": "https://www.caixabankdualiza.es/post-sitemap.xml"},
+    {"adapter": "stem_programs", "url": "https://astifoundation.com/"},
+    {"adapter": "school_news", "url": "https://www.fic.udc.es/es/rss"},
+    {"adapter": "cyberlehia", "url": "https://cyberlehia.fpeuskadi.eus/es/conoce-cyberlehia/fases-y-bases/"},
+    {"adapter": "ciberseg", "url": "https://ciberseg.uah.es/", "location": "https://escuelapolitecnica.uah.es/es/escuela/localizacion/"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.comillas.edu/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.upm.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.urjc.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Aragón", "url": "https://eventos.unizar.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Castilla-La Mancha", "url": "https://eventos.uclm.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.ucm.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Murcia", "url": "https://eventos.um.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Andalucía", "url": "https://eventos.us.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Murcia", "url": "https://eventos.upct.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.uam.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Madrid", "url": "https://eventos.uc3m.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Andalucía", "url": "https://eventos.uma.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Extremadura", "url": "https://eventos.unex.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Andalucía", "url": "https://eventos.ujaen.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Castilla y León", "url": "https://eventos.uva.es/sitemap.xml"},
+    {"adapter": "symposium", "coverageRegion": "Castilla y León", "url": "https://eventum.usal.es/sitemap.xml"},
+    {"adapter": "aula_emprende", "url": "https://centroempleo.ua.es/es/emprendimiento/aula-emprende/"},
+    {"adapter": "first", "url": "https://firstlegoleague.soy/"},
+    {"adapter": "cansat", "url": "https://esero.es/desafios/cansat/"},
+    {"adapter": "stem4girls", "url": "https://www.uc3m.es/secundaria/divulgacion-ciencia/viernes-tecnologicos"},
+    {
+      "adapter": "rss",
+      "url": "https://www.ucm.es/rss/rss.php?weid=1598",
+      "publisher": "Compluemprende · UCM"
     },
     {
       "adapter": "program",
@@ -227,12 +601,77 @@
       "url": "https://www.upv.es/entidades/ideas/informacion-challenge-campus-gandia/"
     },
     {
-      "adapter": "program",
+      "adapter": "mlh",
       "url": "https://www.mlh.com/seasons/2027/events"
     },
     {
-      "adapter": "program",
-      "url": "https://gpul.org/"
-    }
+      "adapter": "association_calendar",
+      "url": "https://gpul.org/eventos/",
+      "quote": "Eventos GPUL",
+      "organization": "gpul"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "IDEAS · UPV",
+      "url": "https://www.upv.es/entidades/ideas/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "Innovación · UPV Gandia",
+      "url": "https://gandiainnova.webs.upv.es/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "RITSI",
+      "url": "https://ritsi.org/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "UGR Emprendedora",
+      "url": "https://ugremprendedora.ugr.es/feed/"
+    },
+    {
+      "adapter": "rss",
+      "publisher": "Deusto Emprende",
+      "url": "https://blogs.deusto.es/iedeusto/feed/"
+    },
+    {
+      "adapter": "student_calendar",
+      "publisher": "Expresso",
+      "url": "https://luma.com/expresso",
+      "quote": "Con GPUL y The Exponential Fellowship."
+    },
+    {
+      "adapter": "school_calendar",
+      "shared_domains": ["upc.edu","upc.es"],
+      "url": "https://www.fib.upc.edu/ca/agenda/ical",
+      "university": "Universitat Politècnica de Catalunya",
+      "city": "Barcelona",
+      "venues": [
+        "Plaça de les Constel·lacions",
+        "Plaça de la FIB",
+        "Auditori de l’edifici Vèrtex"
+      ]
+    },
+    {
+      "adapter": "olympiads",
+      "url": "https://olimpiada-informatica.org/participa/",
+      "venues": [
+        [
+          "Escuela Politécnica Superior (Río Vena) de la Universidad de Burgos",
+          "Burgos"
+        ],
+        [
+          "Facultad de Informática de la Universidad Complutense de Madrid",
+          "Madrid"
+        ],
+        [
+          "Facultad de Ciencias",
+          "Santander"
+        ]
+      ]
+    },
+    {"adapter": "dreambig", "url": "https://www.ucm.es/compluemprende/ediciones-anteriores-dreambig-ucm"},
+    {"adapter": "ferias_upm", "url": "https://www.upm.es/Estudiantes/Empleo/TalentUPM"}
   ]
 }

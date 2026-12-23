@@ -19,3 +19,5 @@ prototipo/*.png
 !prototipo/favicon.png
 
 .venv/
+
+/prototipo/versiones/

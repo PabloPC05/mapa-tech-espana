@@ -11,6 +11,8 @@ class Evidence(unittest.TestCase):
 
     def test_ranges(self):
         for label,start,end in [
+            ('30 de abril al 2 de mayo de 2027','2027-04-30','2027-05-02'),
+            ('25 y 26 de febrero de 2027','2027-02-25','2027-02-26'),
             ('12 al 14 de marzo de 2027','2027-03-12','2027-03-14'),
             ('12-14 marzo 2027','2027-03-12','2027-03-14'),
             ('May 15–17, 2027','2027-05-15','2027-05-17'),

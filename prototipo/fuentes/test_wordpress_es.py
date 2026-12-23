@@ -81,6 +81,13 @@ END:VCALENDAR
             event, = conectores.calendar(source)
         self.assertEqual(event['organizer'],'Grupo')
         self.assertEqual(event['place']['venue'],'Sede')
+        short=feed.replace('www.','')
+        signed=ics.replace('www.meetup.com/','meetup.com/es-ES/').replace('SUMMARY:', 'UID:123\nSUMMARY:')
+        with patch.object(conectores,'fetch',side_effect=[(signed,feed),page()]):
+            captured,=conectores.calendar(dict(source,url=short,_capture=True))
+            self.assertEqual(captured['_uid'],'123')
+            self.assertEqual(captured['_detail'][0],URL)
+            self.assertIn('Madrid',captured['_detail'][1])
         for town, expected in [('Getafe',1),('Barcelona',0)]:
             location=dict(name='Sede',address=dict(addressLocality=town,addressCountry='ES'))
             with patch.object(conectores,'fetch',side_effect=[(ics,feed),page(location=location)]):

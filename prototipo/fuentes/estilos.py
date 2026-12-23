@@ -79,22 +79,71 @@ def prune_cache(max_bytes=256*1024*1024):
     return removed
 
 
-def request(url,binary=False,*,clean=False):
+def limited_output(command,timeout=12):
+    """Límite independiente de Content-Length y de la versión de curl."""
+    with subprocess.Popen(command,stdout=subprocess.PIPE) as proc:
+        watchdog=threading.Timer(timeout,proc.kill)
+        watchdog.start()
+        try:
+            raw=proc.stdout.read(2500000+16384+1)
+            if len(raw)>2500000+16384:
+                proc.kill()
+                raise ValueError('Respuesta excesiva')
+            rc=proc.wait(timeout=timeout)
+            if rc<0:raise subprocess.TimeoutExpired(command,timeout)
+            if rc:raise subprocess.CalledProcessError(rc,command)
+            return raw
+        finally:
+            watchdog.cancel()
+            if proc.poll() is None:proc.kill()
+
+
+def pause_domain(domain,retry):
+    from email.utils import parsedate_to_datetime
+    now=time.time()
+    try:
+        until=now+int(retry) if retry.isdigit() else parsedate_to_datetime(retry).timestamp()
+    except (ValueError,TypeError,OverflowError,OSError):
+        until=now+900
+    try:atomic(rate_path(domain),str(max(now+1,until)).encode())
+    except OSError:pass
+
+
+def rate_path(domain):
+    return HTTP_CACHE/hashlib.sha256(('retry-after:'+domain).encode()).hexdigest()
+
+
+def request(url,binary=False,*,clean=False,html=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
-    ip = socket.gethostbyname(domain)
+    try:until=float(rate_path(domain).read_text())
+    except (ValueError,OSError):until=0
+    if until>time.time():raise ValueError('HTTP 429')
+    try:ip=socket.gethostbyname(domain)
+    except socket.gaierror:
+        ip=socket.getaddrinfo(domain,443,socket.AF_INET6,socket.SOCK_STREAM)[0][4][0]
     if not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast:
         raise ValueError('Destino no público')
+    if ':' in ip:ip='['+ip+']'
     time.sleep(max(0,last[domain]+0.65-time.monotonic()))
     last[domain]=time.monotonic()
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
-    tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
+    tag, old_ttl, body = (b'', 0, None) if clean or html else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
-    raw = subprocess.check_output(['curl','-q','-gs','--noproxy','*','--proto','=https','--max-time','9',
+    raw = limited_output(['curl','-q','-gs','--compressed','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
-        *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
+        *headers,'-w',('\n%{content_type}' if html else '')+'\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}\nretry-after:%header{retry-after}',
         '--',url],timeout=12)
+    body_headers,separator,retry=raw.rpartition(b'\nretry-after:')
+    if separator and b'\n' not in retry:raw=body_headers
+    else:retry=b''
     text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+    if status==b'429':pause_domain(domain,retry.decode('ascii','replace').strip())
+    if html:
+        text,mime=text.rsplit(b'\n',1)
+        if status==b'304' or (status==b'200' and mime.partition(b';')[0].strip().lower() not in (b'text/html',b'application/xhtml+xml')):
+            raise ValueError('Se requiere HTML')
+    if len(text)>2500000:raise ValueError('Respuesta excesiva')
     etags.pop(url,None)
     ttl = old_ttl if status == b'304' else 30
     if status == b'304':
@@ -108,7 +157,7 @@ def request(url,binary=False,*,clean=False):
                 return request(url, binary, clean=True)
             raise ValueError('HTTP 304 sin copia válida')
         text, status, etag = body, b'200', etag or tag
-    if status == b'200':
+    if status == b'200' and not html:
         control = control.lower()
         reusable = b'no-store' not in control and b'*' not in vary
         if b'no-cache' in control:
@@ -126,6 +175,15 @@ def request(url,binary=False,*,clean=False):
     redirect=redirect.decode('utf-8','replace')
     return text,int(status),redirect
 
+def read_with_retry(url,*args,pause=0,**options):
+    """Una segunda lectura ante interrupción del transporte. Nunca repetir un rechazo HTTP."""
+    try:return request(url,*args,**options)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+        if isinstance(exc,subprocess.CalledProcessError) and exc.returncode not in (16,18,28,52,55,56,92):raise
+        time.sleep(max(1,pause))
+        return request(url,*args,**options)
+
+
 def policy(domain):
     # No mantener el candado de red de un host al seguir un salto a otro.
     with policy_locks[domain]:
@@ -139,7 +197,7 @@ def policy(domain):
             for _ in range(6):
                 destination = host(target)
                 with locks[destination]:
-                    text, code, redirect = request(target)
+                    text, code, redirect = read_with_retry(target)
                 if code in (301,302,303,307,308) and redirect:
                     target = urljoin(target, redirect)
                     continue
@@ -147,7 +205,7 @@ def policy(domain):
                 if code != 200 and not (400 <= code < 500 and code != 429):
                     raise ValueError('robots sin confirmar')
                 rules = RobotFileParser()
-                rules.parse(text.splitlines() if code == 200 else [])
+                rules.parse(text.lstrip('\ufeff').splitlines() if code == 200 else [])
                 policies[domain] = (time.monotonic()+3600, rules)
                 return rules
             raise ValueError('Demasiadas redirecciones en robots')
@@ -155,20 +213,21 @@ def policy(domain):
             policies[domain] = (time.monotonic()+900, None)
             raise
 
-def fetch(url,binary=False):
+def fetch(url,binary=False,*,max_delay=10,validate_html=None):
     for _ in range(5):
+        if validate_html:url=validate_html(url)
         domain=host(url)
         rules=policy(domain)
         with locks[domain]:
             if not rules.can_fetch(AGENT,url):raise ValueError('robots')
             expires, body = cache.get(url, (0, None))
-            if expires > time.monotonic():
+            if not validate_html and expires > time.monotonic():
                 return (body if binary else body.decode('utf-8','replace')), url
             cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
-            if pause>10:raise ValueError('espera larga')
+            if pause>max_delay:raise ValueError('espera larga')
             time.sleep(max(0,last[domain]+pause-time.monotonic()))
-            text,code,redirect=request(url,binary)
+            text,code,redirect=read_with_retry(url,binary,pause=pause,**({'html':True} if validate_html else {}))
             if code==200:
                 return text,url
             if not (300<=code<400 and redirect):raise ValueError('HTTP '+str(code))

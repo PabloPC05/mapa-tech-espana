@@ -126,7 +126,8 @@ function createCalendar(params){
     button.onclick=()=>selectKind(type)
     el('legend').append(button)
   }
-  const overlaps=(e,d)=>e.start?e.start<=d&&(e.end||e.start)>=d:e.expectedStart<=d&&e.expectedEnd>=d
+  // En ciclos sin calendario de sesiones solo se conocen los extremos.
+  const overlaps=(e,d)=>e.dateRangeOnly?d===e.start||d===e.end:e.start?e.start<=d&&(e.end||e.start)>=d:e.expectedStart<=d&&e.expectedEnd>=d
   const rows=list=>list.filter(e=>day==='pendientes'?!e.start:day?overlaps(e,day):
     !e.start?e.expectedMonth===month:e.start<shift(1)+'-01'&&(e.end||e.start)>=month+'-01')
   function draw(list){

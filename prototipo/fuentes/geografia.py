@@ -20,9 +20,10 @@ _NAMES = {
 }
 _ALIASES = {
     'Madrid, Spain': 'Madrid', 'La Coruña': 'A Coruña', 'Coruña': 'A Coruña', 'Seville': 'Sevilla',
-    'Palma de Mallorca': 'Palma', 'Gasteiz': 'Vitoria', 'Bilbo': 'Bilbao',
+    'Palma de Mallorca': 'Palma', 'Gasteiz': 'Vitoria', 'Bilbo': 'Bilbao', 'Mondragón': 'Arrasate',
     'Donostia-San Sebastián': 'San Sebastián', 'San Sebastián-Donostia': 'San Sebastián',
     'La Laguna': 'San Cristóbal de La Laguna', 'Iruña': 'Pamplona', 'Iruñea': 'Pamplona',
+    'Mahón': 'Maó', 'Villarreal': 'Vila-real', 'Castellón': 'Castelló de la Plana',
     'Elche': 'Elx', 'Ibiza': 'Eivissa', 'Gerona': 'Girona', 'Lérida': 'Lleida',
     'Castellón de la Plana': 'Castelló de la Plana', 'Orense': 'Ourense',
     'Saragossa': 'Zaragoza', 'Xixón': 'Gijón', 'Uviéu': 'Oviedo',
@@ -35,13 +36,14 @@ def _index():
     rows = _read('municipios.json')
     postal = _read('postales.json')
     counts = Counter(_key(name) for group in rows.values() for name, *_ in group)
-    cities, names = {}, {}
+    cities, names, ids = {}, {}, {}
     codes, matches = defaultdict(set), defaultdict(set)
     for province, group in rows.items():
         for name, ine, lat, lon in group:
             city = _NAMES.get(name, name)
             if counts[_key(name)] > 1:
                 city = f'{city} ({province})'
+            ids[city] = ine
             cities[city] = [lon, lat]
             matches[_key(name)].add(city)
             names[_key(city)] = city
@@ -50,10 +52,22 @@ def _index():
     cities.update(_read('ciudades.json'))
     names.update({k: next(iter(v)) for k, v in matches.items() if len(v) == 1})
     names.update({_key(k): v for k, v in _ALIASES.items() if v in cities})
-    return cities, names, codes, matches
+    return cities, names, codes, matches, ids
 
 
-CITIES, CITY_KEYS, _POSTAL, _MATCHES = _index()
+CITIES, CITY_KEYS, _POSTAL, _MATCHES, _INE = _index()
+
+
+def canonical_city(city):
+    return CITY_KEYS.get(_key(city))
+
+
+def municipality_id(city):
+    return _INE.get(canonical_city(city))
+
+
+def postal_matches(city,postcode):
+    return city in _POSTAL.get(postcode,())
 
 
 def _country(value):

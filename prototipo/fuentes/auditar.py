@@ -25,6 +25,7 @@ class Page(HTMLParser):
         super().__init__()
         self.url = url
         self.links, self.dates, self.canonicals, self.ld = [], [], [], []
+        self.destinations = set()
         self.body, self.title = '', ''
         self.ignore, self.in_title, self.script = False, False, None
         self.feed(html)
@@ -45,7 +46,9 @@ class Page(HTMLParser):
         if tag == 'link' and 'canonical' in (values.get('rel') or '').split():
             self.canonicals.append(values.get('href') or '')
         if tag == 'a' and values.get('href'):
-            self.links.append(urljoin(self.url, values['href']).split('#')[0])
+            destination = urljoin(self.url, values['href'])
+            self.destinations.add(destination)
+            self.links.append(destination.split('#')[0])
         if tag == 'time' and values.get('datetime'):
             self.dates.append(values['datetime'])
 
@@ -138,7 +141,7 @@ def audit(base=None, root=ROOT):
             visible &= check(any(d[:10] == day for d in doc.dates), url, 'fecha ausente')
         check(text(when(event)) in doc.body, url, 'fecha visible distinta de la agenda')
         check(text(registration(event)) in doc.body, url, 'inscripción distinta de la agenda')
-        visible &= check(event['url'] in doc.links, url, 'enlace de fuente ausente')
+        visible &= check(event['url'] in doc.destinations, url, 'enlace de fuente ausente')
         if url in urls and linked and url in listing.links and visible:
             readable += 1
         try:

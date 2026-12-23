@@ -4,6 +4,22 @@
 
 El registro vigente es `prototipo/fuentes/student.json`. IEEE España, asociaciones de Industriales UPM, RITSI y GDG on Campus alimentan el directorio junto con colectivos documentados en sus webs. Se consultan los canales públicos compatibles y las páginas de las convocatorias acreditadas. Instagram y GitHub se conservan como enlaces. Las noticias de programas y premios generan candidatos para revisión. La pertenencia de fundadores se acredita por separado.
 
+### Descubrimiento a partir de canales
+
+- Los directorios de ETSIINF, ETSISI y ETSIT de la UPM, Informática UCM, EPS UAM, ETSII URJC, FIB y ETSETB de la UPC, Enginyeria UAB y UB se configuran en `student.json`. La UC3M identifica el campus por sección. Las fichas de Formula Student aportan el enlace rotulado como web oficial.
+- Se revisan hasta seis detalles por organización. Los enlaces a Luma, Meetup o Eventbrite conservan la referencia al canal de origen. Cuando la ficha identifica a un tercero incompatible se solicita revisión.
+- Para GDG on Campus se leen los índices del mes actual y los dos siguientes, limitados a los capítulos españoles verificados. [MLH](https://www.mlh.com/seasons/2027/events) se consulta por temporada y solo se procesan eventos presenciales futuros con país ES. [GPUL](https://gpul.org/eventos/) publica sus fichas mediante JSON-LD.
+- La [agenda FIB](https://www.fib.upc.edu/ca/agenda/ical) cruza los dominios enlazados en cada sesión con los canales verificados de la universidad. Exige una única asociación compatible y una ubicación acreditada. Las [fases regionales](https://olimpiada-informatica.org/participa/) se verifican en la web de cada fase, con la [OIE](https://olimpiada-informatica.org/) como evidencia de público estudiantil. El registro de recintos de estas fuentes no incluye ediciones ni fechas.
+
+Las páginas regionales admiten fechas en castellano, catalán, gallego y euskera cuando hay año y municipio verificables. Los enlaces de edición deben conservar el dominio regional. Los perfiles de Formula Student se consultan mientras falte la web oficial.
+
+### Portada y actualidad
+
+- El directorio lee las tarjetas activas de [Formula Student España](https://fsecosystem.es/equipos) y las asociaciones tecnológicas de [UC3M](https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/). La ficha externa de un equipo sirve para consultar la fuente. No se le atribuyen actividades de terceros por aparecer en un directorio.
+- Los canales RSS de iniciativas universitarias alimentan `agenda.json.headlines`. Se conservan el título, la fecha original y los enlaces a la publicación y al canal. Se muestran hasta 30 noticias de los últimos 120 días, sin duplicados de URL. Las noticias no generan eventos ni acreditan startups.
+- El calendario de [Expresso](https://luma.com/expresso) alimenta `agenda.json.community`. Las fichas enlazadas requieren un organizador coincidente y fechas válidas. Las convocatorias de canales asociados se muestran en Actualidad, sin contarlas como eventos verificados del mapa ni guardar direcciones privadas.
+- Nuevas fuentes de eventos con revisión de evidencia en cada ciclo completo: [IACUS](https://etsiidia.asociacioniacus.es/programa/), [HackUC3M](https://hackuc3m.com/), [Human AI](https://humanai.solstic.io/) y [ASTI Robotics Challenge](https://www.astichallenge.com/).
+
 ## Histórico del prototipo anterior
 
 El [seguimiento local](SEGUIMIENTO.md) combina registros editoriales, índices de eventos y anuncios de organizadores. El archivo `prototipo/fuentes/informe.json` muestra por separado las coincidencias en bruto y el catálogo publicado tras deduplicar y revisar.

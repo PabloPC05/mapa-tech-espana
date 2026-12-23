@@ -13,7 +13,7 @@ function escapeText(value){
 }
 const ticket=$('#ticket')
 const params=new URLSearchParams(location.search)
-let pendingFeature=null
+let pendingFeature=null,featuredEvents=[]
 const embedded=document.documentElement.classList.contains('embedded')
 const localCredit=$('#credit').innerHTML
 const saved=new Set()
@@ -28,17 +28,19 @@ function install({data,colors,logos,revision}){
   headlines=Array.isArray(data.headlines)?data.headlines:[]
   const first=!stamp
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
-  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
+  const rows=[...data.events,...(data.featured||[])].filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
   agenda=rows.map(a=>{
     const location=a.place||logos[a.id]
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
     const coords=location?.point||a.coords
-    const site=[a.city||a.region||'Sede por anunciar','','',...(coords||[])]
+    const site=[a.modality==='online'?'En línea · '+a.region:a.city||a.region||'Sede por anunciar','','',...(coords||[])]
     const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
     return {...a,town:a.city,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
   }).sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999')
     ||(a.startAt||'').localeCompare(b.startAt||'')||a.name.localeCompare(b.name,'es'))
+  featuredEvents=agenda.filter(a=>a.scope==='osix')
+  agenda=agenda.filter(a=>a.scope!=='osix')
   palettes=colors
   brands=logos
   stamp=revision
@@ -46,14 +48,17 @@ function install({data,colors,logos,revision}){
   render()
   if($('#newsletter').open)preview()
   if(first){
-    const initial=agenda.find(a=>a.id===(pendingFeature||params.get('evento')||location.hash.slice(1)))
+    const initial=[...agenda,...featuredEvents].find(a=>a.id===(pendingFeature||params.get('evento')||location.hash.slice(1)))
     if(initial)openEvent(null,initial,{featured:initial.id===pendingFeature})
     pendingFeature=null
   }
 }
 const snapshotKey='osix-agenda-student-v2'
-async function resource(name){
-  const response=await fetch(name,{cache:'no-store'})
+async function resource(name,fallback){
+  let response=await fetch(name,{cache:'no-store'})
+  if(response.status===404 && fallback && name.startsWith('versiones/')){
+    response=await fetch(fallback,{cache:'no-store'})
+  }
   if(!response.ok)throw new Error(name+' HTTP '+response.status)
   return response
 }
@@ -66,7 +71,7 @@ async function updateFeed(){
     const revision=names.map(name=>files[name].sha256).join('-')
     if(stamp===revision)return
     const [data,colors,logos]=await Promise.all(names.map(async name=>{
-      const bytes=await (await resource(files[name].path||name)).arrayBuffer()
+      const bytes=await (await resource(files[name].path||name,name)).arrayBuffer()
       if(globalThis.crypto?.subtle){
         const digest=await crypto.subtle.digest('SHA-256',bytes)
         const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
@@ -206,7 +211,7 @@ function pressList(){
     if(!a)continue
     a.className='press-item'
     const line=document.createElement('small')
-    line.textContent=item.source+' · Revisado el '+new Date(item.published).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'Europe/Madrid'})
+    line.textContent=item.source+' · '+new Date(item.published).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'Europe/Madrid'})
     const title=document.createElement('strong')
     title.textContent=item.title+' ↗'
     a.append(line,title)
@@ -689,6 +694,11 @@ function externalLink(url,label){
   }catch{return null}
 }
 function registrationSection(event){
+  if(event.access==='school'){
+    const access=document.createElement('p')
+    access.textContent='Actividad para centros educativos'
+    return access
+  }
   const registration=event.registration||{}
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
   const expired=registration.closes&&registration.closes<today
@@ -882,6 +892,7 @@ function setupTicket(a){
   }
   const primary=$('#actions a')
   primary.className='primary'
+  if(a.access==='school')primary.textContent='Ver programa ↗'
   if(official)primary.href=official.href
   else{
     primary.removeAttribute('href')
@@ -1114,7 +1125,7 @@ updateFeed()
 if(embedded)window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='osix-event')return
   const id=event.data.id
-  const entry=agenda.find(item=>item.osixAction&&item.id===id)
+  const entry=[...agenda,...featuredEvents].find(item=>item.osixAction&&item.id===id)
   if(entry){
     if(showing)closeEvent(false)
     if(calendar.active)$('#mapView').click()
