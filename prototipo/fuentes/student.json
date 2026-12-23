@@ -239,36 +239,17 @@
   ],
   "startups": [
     {
-      "adapter": "program",
-      "name": "Kreios Space",
-      "university": "Universitat Politècnica de Catalunya",
-      "program": "Emprèn UPC",
+      "adapter": "startup_seed",
       "url": "https://www.upc.edu/es/sala-de-prensa/noticias/la-start-up-kreios-space-creada-por-estudiantes-de-la-eseiaat-de-la-upc-recibe-una-financiacion-de-20-000-euros-del-proyecto-europeo-galactica",
-      "quote": "fundada por siete estudiantes",
-      "stage": "constituida",
-      "legal": "https://www.kreiosspace.com/privacy",
-      "website": "https://www.kreiosspace.com/",
-      "legalQuote": "Kreios Space Ltd"
+      "legal": "https://www.kreiosspace.com/privacy"
     },
     {
-      "adapter": "program",
-      "name": "Myko",
-      "university": "Universitat Politècnica de València",
-      "program": "imaginPlanet Challenge",
-      "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html",
-      "quote": "estudiantes del Máster Universitario",
-      "stage": "proyecto",
-      "stageQuote": "Myko, el proyecto de construcción sostenible"
+      "adapter": "startup_seed",
+      "url": "https://www.upv.es/noticias-upv/noticia-15265-myko-el-futuro-es.html"
     },
     {
-      "adapter": "program",
-      "name": "Bisounds",
-      "university": "Universidad Politécnica de Madrid",
-      "program": "actúaUPM",
-      "url": "https://www.etsit.upm.es/otros-elementos/noticias/emprendedores-valientes-y-un-poco-locos.html",
-      "quote": "estudiantes de la ETSI de Telecomunicación UPM. Ambos han fundado Bisounds",
-      "stage": "proyecto",
-      "stageQuote": "Con este proyecto empresarial"
+      "adapter": "startup_seed",
+      "url": "https://www.etsit.upm.es/otros-elementos/noticias/emprendedores-valientes-y-un-poco-locos.html"
     }
   ],
   "watch": [
@@ -282,11 +263,15 @@
     },
     {
       "adapter": "program",
-      "url": "https://www.upm.es/UPM/SalaPrensa/Noticias?fmt=detail&id=728cf16ef0605810VgnVCM10000009c7648a____&prefmt=articulo"
+      "url": "https://www.upc.edu/emprenupc/es/actualitat"
     },
     {
       "adapter": "program",
-      "url": "https://www.upv.es/entidades/ideas/informacion-challenge-campus-gandia/"
+      "url": "https://www.upm.es/UPM/SalaPrensa/Noticias"
+    },
+    {
+      "adapter": "program",
+      "url": "https://www.upv.es/entidades/ideas/noticias/"
     },
     {
       "adapter": "program",

@@ -9,6 +9,7 @@ import db,student,submit
 def identity(kind,source,reason,row):
     # La cita, publicidad y demás metadatos volátiles no identifican una sesión.
     subject=row.get('sourceId') or row.get('id') or row.get('name')
+    if kind=='startup' and reason=='project':return subject
     if reason in ('candidate','model_review'):subject=row.get('organization_id')
     if kind=='source':reason,subject='source',row.get('adapter')
     return student.key(kind,urldefrag(source)[0].rstrip('/'),reason,subject)
@@ -101,8 +102,9 @@ def recovered(c,src):
 
 def noise(title,target,source,today):
     if not 8<len(title)<240 or urldefrag(target)[0].rstrip('/')==urldefrag(source)[0].rstrip('/'):return True
-    if not re.search(r'hackath[oó]n|hackudc|\bctf\b|start[- ]?up|emprendimiento universitario|spin.off',title,re.I):return True
-    if re.search(r'ganador|winner|premiad|guanyador|finalista|crónica|ediciones anteriores|past editions|'
+    if not re.search(r'\b(?:hackath?[oó]n|hackudc|hackupc|ctf)\b',title,re.I):return True
+    if re.search(r'ganador|ganan?\b|winner|premiad|guanyador|finalista|crónica|ediciones anteriores|past editions|'
+                 r'/software/|devpost\.com|triplete|asistió|participó|participaron|resumen|m[oó]dulo|'
                  r'resultados|recap|celebrouse|se celebró|pasada fin de semana|took place',title+' '+target,re.I):return True
     years=re.findall(r'(?<!\d)20\d\d(?!\d)',title+' '+target)
     return bool(years and max(map(int,years))<today.year)
@@ -113,7 +115,7 @@ def clean(c,stamp):
         ticket=q['ticket']
         if q['reason']=='candidate':
             draft=json.loads(q['draft'])
-            if noise(draft.get('quote',''),q['source'],draft.get('source',''),stamp.date()):
+            if q['kind']=='startup' or noise(draft.get('quote',''),q['source'],draft.get('source',''),stamp.date()):
                 close(c,ticket,'rejected','sistema','índice, premio o edición pasada')
                 continue
         if c.execute("SELECT julianday(?)-julianday(?)>=90",(stamp.isoformat(),q['created'])).fetchone()[0]:
@@ -179,6 +181,13 @@ def approve(c,ticket,actor,reason,fields):
     url=submit.validate(q['source'])
     doc=student.document(url)
     submit.validate(doc[0])
+    fields=fields.copy()
+    if kind=='startup' and q['reason']=='project':
+        draft=q['draft']
+        for field,key in [('nombre','name'),('universidad','university'),('programa','program'),('etapa','stage')]:
+            if not fields.get(field):fields[field]=draft.get(key)
+        for field,key in [('cita','eligibility'),('cita_etapa','stage')]:
+            if not fields.get(field):fields[field]=draft.get('quotes',{}).get(key)
     name=fields.get('nombre')
     quote=fields.get('cita')
     if not name or not quote or name not in doc[1] or quote not in doc[1]:raise ValueError('Faltan nombre y cita literales')
@@ -202,7 +211,9 @@ def approve(c,ticket,actor,reason,fields):
         if not all(fields.get(k) for k in ('universidad','programa','etapa','cita_etapa')):raise ValueError('Faltan datos de origen y etapa')
         if fields['etapa'] not in ('proyecto','pre-seed','constituida'):raise ValueError('Etapa no válida')
         src.update(university=fields['universidad'],program=fields['programa'],stage=fields['etapa'],stageQuote=fields['cita_etapa'])
-        ident=src['id']=student.key('startup',name,src['university'])
+        import startups
+        src['originQuote']=startups.review_fields(name,fields,q['draft'] if q['reason']=='project' else {})
+        ident=src['id']=startups.identity(c,src)
         handler=student.startup
     if any(v and v not in doc[1] for v in (src.get('city'),src.get('university'))):raise ValueError('Ciudad o universidad sin cita')
     if ticket.startswith('revision:'):
@@ -228,6 +239,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='action',required=True)
     commands.add_parser('listar')
+    commands.add_parser('proyectos',help='Ver citas y campos pendientes de cada proyecto detectado')
     for action in ('ver','aprobar','rechazar'):
         cmd=commands.add_parser(action)
         cmd.add_argument('ticket')
@@ -235,7 +247,7 @@ def main():
             cmd.add_argument('--responsable',required=True)
             cmd.add_argument('--motivo',required=True)
         if action=='aprobar':
-            for field in ('tipo','nombre','cita','clase','ciudad','fechas','universidad','programa','etapa','cita-etapa'):
+            for field in ('tipo','nombre','cita','clase','ciudad','fechas','universidad','programa','etapa','cita-etapa','cita-origen'):
                 cmd.add_argument('--'+field)
     args=parser.parse_args()
     with actualizar.lock(),closing(db.connect(submit.DATABASE)) as c:
@@ -243,6 +255,8 @@ def main():
         try:
             if args.action=='listar':
                 out=[dict(r) for r in c.execute(f'SELECT ticket,kind,source,reason,created FROM ({OPEN}) ORDER BY created')]
+            elif args.action=='proyectos':
+                out=[view(c,r['ticket']) for r in c.execute(OPEN+" AND kind='startup' AND reason='project' ORDER BY created")]
             elif args.action=='ver':
                 done=c.execute('SELECT * FROM decisions WHERE ticket=?',(args.ticket,)).fetchone()
                 out=dict(done) if done else view(c,args.ticket)

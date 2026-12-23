@@ -2,7 +2,6 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
 import json,re
@@ -213,18 +212,11 @@ def each(c,sources,process):
 
 
 def startup(c,src,doc):
-    url,text,_=doc
-    name=src['name']
-    if not all(q in text for q in (name,src['program'],src['quote'])):raise ValueError('Programa o fundadores sin prueba')
-    ident=key('startup',name,src['university'])
-    if c.execute("SELECT 1 FROM startups WHERE id=? AND status='archived'",(ident,)).fetchone():return
-    legal=document(src['legal']) if src.get('legal') else doc
-    stage=src['stage']
-    c.execute('''INSERT INTO startups(id,name,university_id,program_or_hackathon,founder_basis,stage,source_url,website,reconfirm_due_at)
-        VALUES(?,?,?,?,'student',?,?,?,datetime('now','+6 months')) ON CONFLICT(id) DO NOTHING''',
-        (ident,name,university(c,src['university']),src['program'],stage,url,src.get('website')))
-    proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
-    verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
+    import startups
+    if src.get('quote'):
+        return startups.reviewed(c,src,doc)
+    return startups.process(c,doc,src)
+
 
 def save_event(c,ident,item,org,doc,fields):
     import seguimiento
@@ -282,24 +274,9 @@ def channels(c,config):
 
 
 def watch(c,src,doc):
-    """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
-    url,text,soup=doc
-    if 'rss' in url:
-        from defusedxml import ElementTree
-        xml=estilos.fetch(url,binary=True)[0]
-        links=[(n.findtext('title') or '',n.findtext('link') or '') for n in ElementTree.fromstring(xml).findall('.//item')]
-    else:
-        links=[(plain(a),a['href']) for a in soup.select('a[href]')
-               if not a.find_parent(['nav','header','footer','aside']) and not a.find_parent(attrs={'role':'navigation'})]
-    import revision
-    seen=set()
-    for title,href in links:
-        target=descubrir.public_url(href,url)
-        if not target or target in seen or revision.noise(title,target,url,descubrir.today()):continue
-        kind='event' if re.search(r'hackath[oó]n|hackudc|\bctf\b',title,re.I) else 'startup'
-        hold(c,kind,target,'candidate',dict(source=url,quote=title,organization_id=src.get('organization_id')))
-        seen.add(target)
-        if len(seen)>=15:break
+    import startups
+    startups.watch(c,src,doc)
+
 
 def refresh(c):
     import operacion,revision
