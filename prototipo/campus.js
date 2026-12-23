@@ -694,6 +694,11 @@ function externalLink(url,label){
   }catch{return null}
 }
 function registrationSection(event){
+  if(event.access==='school'){
+    const access=document.createElement('p')
+    access.textContent='Actividad para centros educativos'
+    return access
+  }
   const registration=event.registration||{}
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
   const expired=registration.closes&&registration.closes<today
@@ -887,6 +892,7 @@ function setupTicket(a){
   }
   const primary=$('#actions a')
   primary.className='primary'
+  if(a.access==='school')primary.textContent='Ver programa ↗'
   if(official)primary.href=official.href
   else{
     primary.removeAttribute('href')

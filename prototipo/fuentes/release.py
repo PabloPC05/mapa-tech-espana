@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
-import actualidad,geografia
+import actualidad,geografia,destinos
 import agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -23,6 +23,7 @@ def location_key(event):
 def rows(c):
     import charlas
     socials=charlas.social_links(c)
+    excluded=destinos.blocked(c)
     result={name:[] for name in FILES}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
@@ -39,7 +40,7 @@ def rows(c):
                       sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
             if table=='events':
                 data=json.loads(r['payload'])
-                for field in ('type','dateRangeOnly','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
+                for field in ('type','access','dateRangeOnly','city','region','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 if data.get('sponsors') and c.execute("""SELECT 1 FROM evidence WHERE event_id=? AND field_path='sponsors'
                         AND json(value_json)=json(?)""",(ident,json.dumps(data['sponsors'],ensure_ascii=False))).fetchone():
@@ -84,6 +85,7 @@ def rows(c):
                     if profile:
                         item['profile']=json.loads(profile[0])
                         estilos.host(item['profile'])
+                    destinos.public_links(item,excluded)
                 else:
                     item.update(programOrHackathon=r['program_or_hackathon'],stage=r['stage'],lastConfirmedAt=r['last_confirmed_at'],
                                 organizationIds=[],originEventId=r['origin_event_id'])

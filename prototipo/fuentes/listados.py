@@ -230,7 +230,7 @@ def site_hint(c,org,directory,anchor):
         (org,directory,site,str(anchor),now()))
 
 
-def verify_sites(c,limit=15):
+def verify_sites(c,limit=20):
     """Exigir que la propia portada identifique al club del directorio antes de seguir enlaces."""
     from student import each,channel,supplement,plain,reviewed,now
     import campus_sources
@@ -252,11 +252,26 @@ def verify_sites(c,limit=15):
                   (now(),row['organization'],row['url']))
     def verify(c,src,doc):
         url,text,page=doc
-        if not campus_sources.within(src['url'],url):return
+        moved=not campus_sources.within(src['url'],url)
+        if moved:
+            # Solo una portada propia y corroborada puede sustituir al sitio anunciado.
+            if (urlsplit(url).path not in ('','/') or urlsplit(url).query or
+                not url.startswith('https://') or not campus_sources.within(url,url)
+                or campus_sources.institutional(url,src['directory'])
+                or estilos.host(url).removeprefix('www.') in {'github.com','facebook.com','instagram.com','linkedin.com'}
+                or len(estilos.norm(src['name']))<8):return
         if re.search(r'domain (?:is )?for sale|dominio en venta|buy this domain',text,re.I):return
         label=src['name']
         variants=[label,re.sub(r'^asociaci[oó]n (?:de )?(?:estudiantes )?','',label,flags=re.I)]
-        variants+=re.findall(r'\(([A-Z]{4,12})\)',label)
+        # Nombre completo tras el artículo o sigla inicial inequívoca en el dominio.
+        variants+= [re.sub(r'^(?:el|la|los|las) ','',label,flags=re.I)]
+        slug=estilos.norm(estilos.host(url).removeprefix('www.').split('.')[0])
+        code=label.partition(' ')[0]
+        if (re.fullmatch(r'[A-Z0-9]{4,10}',code) and
+                slug in {estilos.norm(code),'asociacion'+estilos.norm(code),'club'+estilos.norm(code)}
+                and estilos.norm(code) not in {'club','rama','grupo','tuna','cine','asociacion'}):
+            variants+=[code,'Asociación '+code]
+        if not moved:variants+=re.findall(r'\(([A-Z]{4,12})\)',label)
         keys={estilos.norm(v) for v in variants if len(estilos.norm(v))>=4}
         keys-={'club','asociacion','estudiantes','alumnos','deportes','teatro','universidad'}
         for h in page.select('title,h1,h2')[:6]:

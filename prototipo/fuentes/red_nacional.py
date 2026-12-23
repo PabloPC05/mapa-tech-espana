@@ -18,13 +18,14 @@ def setup(c):
         directory TEXT NOT NULL,listed TEXT PRIMARY KEY,canonical TEXT NOT NULL,seen TEXT NOT NULL)""")
 
 
-def site(href):
+def site(href,*,campus=False):
     if not isinstance(href,str) or not href.strip().startswith(('http://','https://')):return
     url=re.sub('^http:', 'https:',href.strip())
     domain=charlas.domain(url)
     if not domain:return
     p=urlsplit(url)
-    if not p.query and not p.fragment and not p.path.strip('/'):return domain
+    if p.query or p.fragment:return
+    if not p.path.strip('/') or campus and re.fullmatch('/(?:es|ca|gl|eu|en)/?',p.path):return domain
 
 
 def directory(c,src,doc):
@@ -48,7 +49,7 @@ def sites(kind,page):
     for block in page.select(selector):
         a=block.select_one('.col4 a[href]' if kind=='crue' else 'a[href]')
         if not a:continue
-        domain=site(a['href'])
+        domain=site(a['href'],campus=kind=='crue')
         if not domain:continue
         if kind=='crue':
             label=block.select_one('.col1')
@@ -172,23 +173,30 @@ def sections(c,src,doc):
         if link:supplement(c,'organization',oid,(url,str(a),'td.views-field-field-web a'),'website',link,a['href'])
 
 
-def scan(c,config):
-    """Los índices ya configurados conservan su atribución original y su presupuesto."""
-    from student import each,now
-    import symposium
-    roots={s['adapter']:s['url'] for s in config.get('directories',[]) if s['adapter'] in ROOTS}
+def network(c,config):
+    """Únicamente cruces recientes entre los dos directorios autorizados."""
+    roots={s['adapter']:s['url'] for s in config.get('directories',[]) if s.get('adapter') in ROOTS}
     if not {'symposium_network','crue'}<=roots.keys():return
-    known={charlas.domain(s['url']) for s in config['watch'] if s['adapter']=='symposium'}
+    known={charlas.domain(s['url']) for s in config.get('watch',()) if s.get('adapter')=='symposium'}
     rows=c.execute("""SELECT site,directory,anchor,kind,label FROM national_sites
                       WHERE datetime(seen)>=datetime('now','-15 days') ORDER BY site""")
     entries={host:(root,tag,label) for host,root,tag,kind,label in rows if roots.get(kind)==root}
+    yield from matched(entries,roots,known)
+
+
+def scan(c,config,*,only=None):
+    """Los índices ya configurados conservan su atribución original y su presupuesto."""
+    from student import each,now
+    import symposium
+    known={charlas.domain(s['url']) for s in config.get('watch',[]) if s.get('adapter')=='symposium'}
     pending=[]
     batches=[]
-    for url,proofs in matched(entries,roots,known):
+    for url,proofs in network(c,config):
+        if only is not None and url not in only:continue
         last=c.execute("""SELECT last_attempt,failures,datetime(last_attempt)>datetime('now','-24 hours')
                           FROM monitored WHERE url=?""",(url,)).fetchone()
-        if last and last[1] and last[2]:continue
-        pending.append(dict(adapter='symposium',url=url,_channel=roots['symposium_network'],
+        if only is None and last and last[1] and last[2]:continue
+        pending.append(dict(adapter='symposium',url=url,_channel=proofs[1][0],
             collect=batches,network=proofs,last=last[0] if last else ''))
     def index(c,src,doc):
         if estilos.host(doc[0])!=estilos.host(src['url']):
@@ -235,7 +243,7 @@ def ancestry(c,home):
     return [root,listed] if home!=listed else [root]
 
 
-def campuses(c,config,limit=12):
+def campuses(c,config,limit=24):
     """Recorrer las webs anunciadas en CRUE, por turnos. No inferir sedes de sus domicilios."""
     from bs4 import BeautifulSoup
     from student import each,now
@@ -249,7 +257,7 @@ def campuses(c,config,limit=12):
         if parent not in roots:continue
         row=BeautifulSoup(anchor,'html.parser')
         a=row.select_one('.col4 a[href]')
-        if not a or site(a['href'])!=site_name:continue
+        if not a or site(a['href'],campus=True)!=site_name:continue
         link=re.sub('^http:', 'https:',a['href'].strip()).rstrip('/')+'/'
         if link.rstrip('/') in known:continue
         area=row.select_one('.col3')

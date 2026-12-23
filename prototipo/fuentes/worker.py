@@ -53,7 +53,7 @@ def enrich(c,events):
 
 
 def cycle(c,mode,root,warnings=None):
-    import evidencia,diario
+    import evidencia,diario,recuperacion
     student.setup(c)
     diario.baseline(c,root)
     evidencia.begin_cycle(c)
@@ -65,6 +65,9 @@ def cycle(c,mode,root,warnings=None):
     submit.process(c)
     last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
     full=mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12))
+    incomplete=c.execute("SELECT last_success FROM jobs WHERE name='student_incomplete'").fetchone()
+    if mode=='tick' and incomplete and datetime.fromisoformat(incomplete[0])>stamp-timedelta(hours=2):
+        full=False
     # Si el rastreo terminó y la publicación falló, reintentar publicar sin descargar todo otra vez.
     retry=c.execute("SELECT last_success FROM jobs WHERE name='student_scanned'").fetchone()
     resumed=bool(mode=='tick' and retry and datetime.fromisoformat(retry[0])>stamp-timedelta(minutes=30))
@@ -76,7 +79,8 @@ def cycle(c,mode,root,warnings=None):
         config=student.configuration(c)
         sources=list(rastreo.due(c,config,stamp))
         channels=agendas.due_feeds(c)
-        if sources or channels:
+        retry_urls=recuperacion.due(c,config,stamp)
+        if sources or channels or retry_urls:
             previous=charlas.initial(c)
             started=student.now()
         for group,handler in [('events',student.event),('watch',student.watch)]:
@@ -84,6 +88,9 @@ def cycle(c,mode,root,warnings=None):
             if selected:
                 student.each(c,selected,handler)
                 partial=True
+        if retry_urls:
+            recuperacion.run(c,config,retry_urls)
+            partial=True
         if channels:
             student.channels(c,config,scheduled=True,due=channels)
             partial=True
@@ -115,7 +122,7 @@ def cycle(c,mode,root,warnings=None):
             if warnings is not None:warnings.append('Poda de imágenes · '+type(error).__name__)
     if full or resumed:
         c.execute("DELETE FROM jobs WHERE name='student_scanned'")
-        c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
+        recuperacion.finish(c,student.configuration(c),student.now(),warnings)
         c.commit()
     heartbeat=os.getenv('OSIX_HEARTBEAT_URL')
     if heartbeat:

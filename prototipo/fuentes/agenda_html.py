@@ -43,7 +43,7 @@ def details(e, data):
             ('https://github.com/tech-conferences/conference-data/blob/main/LICENSE','confs.tech (MIT)')))
     fields = [('Celebración',date), ('Ciudad' if city else 'Comunidad',town), ('Modalidad','En línea') if e.get('modality')=='online' else ('Sede',escape(venue or 'Por confirmar')),
               ('Organiza',escape(e.get('organizer') or 'Por confirmar')),
-              ('Inscripción',escape(registration(e))), ('Fuentes',sources),
+              ('Acceso' if e.get('access')=='school' else 'Inscripción',escape(registration(e))), ('Fuentes',sources),
               ('Última comprobación',escape(checked or 'Pendiente'))]
     if e.get('organizationId'):
         fields.insert(4,('Comunidad',link('../../../organizaciones/'+e['organizationId']+'/','Ver organización ↗')))

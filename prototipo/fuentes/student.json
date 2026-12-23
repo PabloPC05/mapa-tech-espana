@@ -510,6 +510,10 @@
   ],
   "watch": [
     {
+      "adapter": "oncef",
+      "url": "https://apps.11defebrero.org/"
+    },
+    {
       "adapter": "madrid_ciencia",
       "url": "https://www.madrimasd.org/semanacienciaeinnovacion/actividades"
     },

@@ -5,6 +5,10 @@ from urllib.parse import urlsplit,urldefrag
 import charlas,descubrir,rastreo
 
 HEADING=re.compile(r'(?:(?:pr[oó]ximos?|nuevas?|propers?) )?(?:agenda|eventos?(?: y talleres)?|actividades|events?|activitats|esdeveniments|calendari[oa]|charlas|xerrades|ekitaldiak|encontros|seminaris|seminarios|hitzaldiak|trobades|agenda (?:de |d[’\x27])?(?:actividades|activitats|actos|eventos|eventos y noticias)|actividades para (?:futuros? )?estudiantes?)',re.I)
+MORE=re.compile(
+    r'(?:(?:ver|mostrar|consultar|veure|mirar|ikus[i]?) (?:más |més )?)?(?:(?:todos los |tots els )?(?:eventos|esdeveniments)|'
+    r'(?:todas las |totes les )?(?:actividades|activitats)|(?:la )?(?:agenda|axenda)(?: completa)?(?: ver todas las actividades)?)|'
+    r'agenda[.] conoce los eventos de tu universidad',re.I)
 MEDIA=re.compile(r'\.(?:pdf|zip|jpe?g|png|svg|webp|ics|docx?)$',re.I)
 
 
@@ -23,13 +27,19 @@ def discover(c,src,doc):
     if not page or charlas.domain(url)!=charlas.domain(src.get('url',url)):return
     found=set()
     for a in page.select('a[href]'):
-        if not HEADING.fullmatch(plain(a)):continue
+        label=plain(a)
+        if not (HEADING.fullmatch(label) or MORE.fullmatch(label)):continue
         link=descubrir.public_url(a['href'],url)
         if not link:continue
         link=urldefrag(link)[0]
         path=urlsplit(link).path
-        if (not path.strip('/') or link.rstrip('/')==url.rstrip('/') or MEDIA.search(path)
-                or charlas.domain(link)!=charlas.domain(url) or urlsplit(link).query):continue
+        domain=charlas.domain(url)
+        # Una portada de universidad puede enlazar a su subdominio de agenda.
+        dedicated=(src['adapter']=='campus_index' and re.fullmatch(r'[a-z0-9-]+[.](?:es|cat|edu|gal|eus)',domain)
+                   and domain not in {'edu.es','com.es','gob.es','nom.es','org.es'}
+                   and charlas.domain(link) in {prefix+'.'+domain for prefix in ('agenda','axenda','events','eventos')})
+        if (link.rstrip('/')==url.rstrip('/') or MEDIA.search(path) or urlsplit(link).query
+                or (not dedicated and (not path.strip('/') or charlas.domain(link)!=domain))):continue
         c.execute('INSERT OR REPLACE INTO discovered_agendas VALUES(?,?,?,?)',(src.get('url',url),link,str(a),now()))
         found.add(link)
         if len(found)==2:return
@@ -37,8 +47,8 @@ def discover(c,src,doc):
 
 def scan(c,config):
     from student import each,plain
-    import symposium
-    roots={s['url'] for group in ('directories','watch') for s in config.get(group,[])}
+    import symposium,secciones
+    roots={s['url'] for group in ('directories','watch') for s in config.get(group,[]) if s.get('adapter')!='oncef'}
     configured={s['url'] for s in config['watch']}
     sources={}
     for root,url in c.execute("""SELECT directory,url FROM discovered_agendas
@@ -49,15 +59,39 @@ def scan(c,config):
     def parse(c,src,doc):
         url,_,page=doc
         if not page or charlas.domain(src.get('url',url))!=charlas.domain(url):raise ValueError('Agenda fuera de ámbito')
+        sections=secciones.sections(page,url)
+        if sections:each(c,sections,secciones.details,nested=True)
+        categories={s['url'] for s in sections}
         pending={}
+        # Un calendario puede hidratar las fichas mediante JSON-LD sin enlaces visibles.
+        # Son pistas de navegación. La acreditación se vuelve a exigir en el destino.
+        today=str(descubrir.today())
+        for row,raw in symposium.listing_events(page,url):
+            link=row['url']
+            parts=urlsplit(link)
+            if (parts.scheme!='https' or charlas.domain(link)!=charlas.domain(url) or
+                    link.rstrip('/')==url.rstrip('/') or parts.fragment or not parts.path.strip('/') or
+                    MEDIA.search(parts.path) or len(link)>500):continue
+            start=descubrir.iso_day(row.get('startDate'))
+            end=descubrir.iso_day(row.get('endDate')) or start
+            if not start or not end or end<today or start>end:continue
+            name=str(row.get('name') or '')[:220]
+            topic=parts.path.replace('-',' ')+' '+name
+            score=-int(bool(charlas.AI.search(topic)))-int(bool(charlas.TALK.search(topic)))
+            if score==0 and not (charlas.navigation(link,name) or symposium.TOPIC.search(topic)
+                    or symposium.STUDENT_TITLE.search(name)):continue
+            pending[link]=(score,dict(id=src['url'],url=link,adapter='discovered_detail',
+                                     _upcoming=start,anchor=raw,structured=True))
         for a in page.select('a[href]'):
             if a.find_parent(['nav','aside','footer','header']):continue
             link=descubrir.public_url(a['href'],url)
-            if not link:continue
+            if not link or link in categories or link in pending:continue
+            if re.search(r'(?:^|&)(?:ical|outlook-ical|icalendar|ical_feed|export|add-to-calendar)=',urlsplit(link).query,re.I):continue
             link=urldefrag(link)[0]
             path=urlsplit(link).path
             if (not path.strip('/') or MEDIA.search(path) or charlas.domain(link)!=charlas.domain(url)
                     or link.rstrip('/') in (url.rstrip('/'),src['_channel'].rstrip('/'))):continue
+            if re.fullmatch(r'/(?:event_detail/)?\d+/(?:tickets|registration)\.html',path):continue
             label=plain(a)
             if not charlas.navigation(link,label) or HEADING.fullmatch(label):continue
             if re.search(r'/(?:category|tag|etiqueta|page|categoria|archive)/',path,re.I):continue
@@ -65,15 +99,21 @@ def scan(c,config):
             score=-int(bool(charlas.AI.search(topic)))-int(bool(charlas.TALK.search(topic)))
             pending[link]=(score,dict(id=src['url'],url=link,adapter='discovered_detail',anchor=str(a)))
         def detail(c,child,doc):
-            if doc[0]!=child['url']:raise ValueError('Cambio de destino')
+            if doc[0]!=child['url'] and not symposium.same_detail(child['url'],doc[0]):raise ValueError('Cambio de destino')
             if not doc[2].select_one('script[type="application/ld+json"]'):return
             # La sede universitaria no acredita por sí sola el público.
             if not any('"Event"' in str(el) for el in doc[2].select('script[type="application/ld+json"]')):return
             symposium.detail(c,child,doc)
             from student import supplement
             for (ident,) in c.execute("SELECT id FROM events WHERE source_url=? AND status='active'",(doc[0],)):
-                supplement(c,'event',ident,(url,child['anchor'],None),'listing',child['url'],child['anchor'])
-        each(c,rastreo.batch(c,{url:pending},limit=4),detail,nested=True)
+                selector='JSON-LD Event' if child.get('structured') else None
+                supplement(c,'event',ident,(url,child['anchor'],selector),'listing',child['url'],child['anchor'])
+        # La agenda embebida y los enlaces visibles tienen turnos independientes.
+        embedded={k:v for k,v in pending.items() if v[1].get('_upcoming')}
+        visible={k:v for k,v in pending.items() if k not in embedded}
+        batch=rastreo.batch(c,{url:embedded},limit=3) if embedded else []
+        batch+=rastreo.batch(c,{url:visible},limit=4)
+        each(c,batch,detail,nested=True)
     each(c,list(sources.values()),parse)
 
 
@@ -97,7 +137,7 @@ def feed_links(c,src,doc):
         if not target or charlas.domain(target)!=host:continue
         parsed=urlsplit(target)
         if parsed.fragment or not parsed.path.startswith(prefix):continue
-        if a.name=='link' and a.get('type')=='application/rss+xml' and not parsed.query:
+        if a.name=='link' and a.get('type') in ('application/rss+xml','application/atom+xml') and not parsed.query:
             if 'comments' in parsed.path or 'rss' in seen:continue
             kind='rss'
         elif ((parsed.path.lower().endswith('.ics') and not parsed.query)
@@ -128,6 +168,29 @@ def due_feeds(c,limit=8):
         ORDER BY datetime(m.last_attempt),d.feed LIMIT ?""",(limit,)))
 
 
+def feed_items(raw):
+    """Limitar Atom al enlace HTML de cada entrada. Nunca seguir enlaces de edición o paginación."""
+    import panorama
+    from defusedxml import ElementTree
+    from xml.etree.ElementTree import Element,SubElement
+    tree=ElementTree.fromstring(raw)
+    atom='{http://www.w3.org/2005/Atom}'
+    if tree.tag!=atom+'feed':return panorama.rss_items(raw)
+    result=[]
+    for entry in tree.findall(atom+'entry')[:60]:
+        urls={node.get('href') for node in entry.findall(atom+'link') if node.get('rel','alternate')=='alternate'
+              and node.get('type','text/html')=='text/html' and node.get('href')}
+        if len(urls)!=1:continue
+        item=Element('item')
+        SubElement(item,'link').text=urls.pop()
+        SubElement(item,'title').text=entry.findtext(atom+'title')
+        SubElement(item,'description').text=entry.findtext(atom+'summary') or entry.findtext(atom+'content')
+        SubElement(item,'pubDate').text=entry.findtext(atom+'published')
+        SubElement(item,'{http://purl.org/dc/elements/1.1/}creator').text=entry.findtext(atom+'author/'+atom+'name')
+        result.append(item)
+    return result
+
+
 def feeds(c,sources,queue,*,due=None):
     """Un titular RSS sirve para encontrar una ficha. Su publicación no fecha el acto."""
     import panorama
@@ -142,7 +205,7 @@ def feeds(c,sources,queue,*,due=None):
         home=by_id[src['owner']]
         if charlas.domain(home['url'])!=charlas.domain(doc[0]):raise ValueError('RSS de otro dominio')
         prefix=urlsplit(home['url']).path.rstrip('/')+'/'
-        for node in panorama.rss_items(doc[1]):
+        for node in feed_items(doc[1]):
             publication(c,home,doc,node)
             title=node.findtext('title') or ''
             target=descubrir.public_url(node.findtext('link'),doc[0])
@@ -174,7 +237,8 @@ def publication(c,home,doc,node):
             or not charlas.navigation(source,title)):return
     if not urlsplit(source).path.startswith(urlsplit(home['url']).path.rstrip('/')+'/'):return
     try:
-        posted=parsedate_to_datetime(stamp)
+        from datetime import datetime
+        posted=datetime.fromisoformat(stamp.replace('Z','+00:00')) if stamp[:4].isdigit() else parsedate_to_datetime(stamp)
         if not posted.tzinfo:return
         day=posted.astimezone(ZoneInfo('Europe/Madrid')).date()
     except (ValueError,TypeError,OverflowError):return

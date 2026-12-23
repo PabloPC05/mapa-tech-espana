@@ -5,9 +5,22 @@ from urllib.parse import urldefrag,urlsplit
 import agendas,campus_sources as campus,charlas,descubrir,estilos,listados
 
 # Entrada en un portal no acredita a ninguna entidad por sí sola.
-PORTAL=re.compile(r"(?:estudiantes|estudiantat|estudiants|estudantes|alumnado|alumnos|ikasleak|participación (?:de estudiantes|estudiantil)|(?:servicios y )?vida (?:universit[aáà]ria|de campus)|student life|vida no campus|campus life)",re.I)
-GROUPS=re.compile(r"participación estudiantil y asociacionismo|(?:(?:listado|registro|directorio|censo|llistat|registre|directori) (?:de |d['’]))?(?:(?:representación de estudiantes|delegación) y )?(?:asociaciones|associacions|asociacións|clubs?|colectivos|col·lectius|grupos)(?: (?:de |d['’]|del |do )?(?:alumnos|alumnado|estudiantes|estudiants|estudantes|estudiantado|estudiantils|estudiantiles|estudantís|universit[aà]rias|universit[aà]ries))?|student (?:clubs|societies|associations)|ikasle elkarteak",re.I)
-TECH=re.compile(r'\b(?:IEEE|ACM|GDG on Campus|ingenier[oa]s? inform[aá]tic[oa]s?|programación competitiva|computación|informàtica|intelixencia artificial|software libre|robótica|ciberseguridade|hackathon|emprendimiento tecnológico)\b',re.I)
+PORTAL=re.compile(
+    r'(?:estudiantado|estudantado|alumnat|estudiar en la universidad|vida estudiantil|participación universitaria|'
+    r'comunidad universitaria|vida al campus|vida de campus|comunitat universitària|participació estudiantil|'
+    r'estudiantes?|estudiantat|estudiants|estudantes|alumnado|alumnos|ikasleak|participación (?:de estudiantes|estudiantil)|'
+    r'(?:servicios y )?vida (?:universit[aáà]ria|de campus|en el campus|y cultura universitaria)|student life|vida no campus|campus life|'
+    r'(?:servicios a|portal de) estudiantes|futuros estudiantes|futurs estudiants|futuros estudantes|representación estudiantil)',re.I)
+GROUPS=re.compile(
+    r'(?:\d+[.] +)?(?:(?:listado|registro|directorio|censo|llistat|registre|directori|listaxe|relación|guía|más información sobre) (?:de |d[’\x27])?)?'
+    r'(?:(?:representación de estudiantes|delegación) y )?(?:asociaciones|associacions|asociacións|clubs?|clubes|colectivos|col·lectius|grupos)'
+    r'(?: (?:de |d[’\x27]|del |do )?(?:alumnos|alumnado|estudiantes|estudiants|estudantes|estudiantado|estudiantils|estudiantiles|'
+    r'estudantís|universit[aà]rias|universit[aà]ries|universitarios(?: estudiantiles)?))?|'
+    r'asociaciones y colectivos|asociaciones y clubes|asociaciones de la universidad|asociaciones universitarias de estudiantes|'
+    r'associacions i col·lectius|associacions d[’\x27]estudiants|asociacións de estudantes|clubs and societies|'
+    r'asociacionismo(?: estudiantil)?|participación estudiantil y asociacionismo|associacionisme|asociaciones y equipos|'
+    r'club(?:s|es) y (?:asociaciones|talleres|aulas|congresos)|student (?:clubs|societies|associations)|ikasle elkarteak',re.I)
+TECH=re.compile(r'\b(?:IEEE|ACM|GDG on Campus|ingenier[oa]s? inform[aá]tic[oa]s?|programación competitiva|computación|informàtica|intelixencia artificial|software libre|intel·?ligència artificial|inteligencia artificial|artificial intelligence|aprendizaje automático|ciencia de datos|data science|robòtica|robótica|ciberseg(?:uridad|uretat|uridade)|hackathon|emprendimiento tecnológico)\b',re.I)
 EXCLUDE=re.compile(r'\b(?:departamento|profesorado|máster|grado en|empresas|noticias|patrocinadores|egresados|inactiv[ao]|disuelt[ao])\b',re.I)
 OFFICIAL={'school_news','school_visits','premios_unav','congreso_estudiantes','filosofia','olimpiadas_us','aula_emprende','ferias_upm','stem4girls'}
 COLLEGES={'campus_home',*campus.FACULTIES,*listados.REGISTERS,'council','uc3m','uma','upm'}
@@ -23,7 +36,7 @@ def setup(c):
         PRIMARY KEY(directory,organization))""")
 
 
-REGISTRY=re.compile(r'/(?:asociacionismo|associacionisme|asociaci[oó]ns?(?:es)?|associacions|student-clubs)(?:[-/]|$)',re.I)
+REGISTRY=re.compile(r'/(?:clubes|clubs|asociacionismo|associacionisme|asociaci[oó]ns?(?:es)?|associacions|student-clubs)(?:[-/]|$)',re.I)
 
 
 def related(root,link):
@@ -81,6 +94,18 @@ def records(main):
     """Fichas o secciones consecutivas. Nunca pasar del encabezado al bloque siguiente."""
     from student import plain
     contacts=set()
+    # Fichas desplegables. La acreditación y los enlaces deben estar en la misma ficha.
+    for block in main.select('.ficha-body'):
+        headings=block.select('.ficha-titulo')
+        bodies=block.select('.ficha-detalle')
+        if len(headings)!=1 or len(bodies)!=1 or block.find_parent(['aside','nav','footer','header']):continue
+        name=plain(headings[0])
+        description=plain(bodies[0])
+        explicit=re.search(r'\b(?:asociaci[oó]n|club|equipo|colectivo) (?:estudiantil|de (?:alumnos|estudiantes))\b',description,re.I)
+        if not explicit:continue
+        contacts.add(id(block))
+        anchors=bodies[0].select('li a[href^="https://"],li a[href^="http://"]')
+        yield name,anchors,explicit[0]
     for heading in main.select('h2,h3,h4,div.h4'):
         if heading.find_parent(['aside','nav','footer','header','li','tr']):continue
         name=plain(heading)
@@ -91,7 +116,7 @@ def records(main):
             contacts.add(id(sibling))
             links=[a for a in sibling.select('a[href]') if re.fullmatch(
                 r'(?:web(?: oficial)?(?: de .+)?|página web|sitio web|https?://\S+|(?:instagram|twitter|github|linkedin)(?: .*)?|@\w+)',plain(a),re.I)]
-            yield name,links
+            yield name,links,None
             break
     for block in main.select('article,li,tr,.card'):
         if block.find_parent(['aside','nav','footer']) or block.select_one('article,li,tr,.card'):continue
@@ -101,7 +126,7 @@ def records(main):
         for_name=names[0]
         links=[a for a in block.select('a[href]') if a==for_name or for_name in a.parents or a in for_name.parents
                or re.fullmatch(r'(?:web|sitio web|página web|web oficial|instagram|github|twitter|x|linkedin|https?://\S+)',plain(a),re.I)]
-        yield plain(for_name),links
+        yield plain(for_name),links,None
 
 
 def cards(c,src,doc):
@@ -111,8 +136,8 @@ def cards(c,src,doc):
     headers=[plain(h) for h in main.select('h1,h2,h3,.h4') if GROUPS.fullmatch(plain(h))]
     if not headers:return
     # Evitar atribuir a un club todas las redes de la universidad o de una tarjeta vecina.
-    for name,anchors in records(main):
-        if (not 5<=len(name)<=130 or name not in text or not (TECH.search(name) or campus.TECH_GROUP.search(name))
+    for name,anchors,scope in records(main):
+        if (not 5<=len(name)<=130 or name not in text or not (TECH.search(name) or campus.TECH_GROUP.search(name) or scope and re.search(r'\b(?:IA|AI)\b',name))
             or campus.OUTSIDE.search(name) or EXCLUDE.search(name) or charlas.TALK.search(name)):continue
         links=[]
         for a in anchors:
@@ -135,15 +160,15 @@ def cards(c,src,doc):
             WHERE o.status='active' AND o.university_id=? AND ch.enabled AND ch.verified_at IS NOT NULL''',
             (university(c,uni),)) if estilos.norm(label) in aliases and charlas.domain(link) in hosts}
         # Guardar solo la evidencia pública útil, sin el resto de datos de contacto.
-        evidence=(url,headers[0]+' · '+name,None)
+        evidence=(url,' · '.join(filter(None,[headers[0],name,scope])),None)
         if len(matches)==1:
             oid=next(iter(matches))
             supplement(c,'organization',oid,evidence,'directoryAlias',name,name)
-        elif not matches and re.search(r'estudian|estudan|alumn[oa]|student|ikasle',headers[0]+' '+name,re.I):
+        elif not matches and (scope or re.search(r'estudian|estudan|alumn[oa]|student|ikasle',headers[0]+' '+name,re.I)):
             oid=organization(c,evidence,name,'Asociación estudiantil',name,uni)
         else:continue
         if not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(oid,)).fetchone():continue
-        supplement(c,'organization',oid,evidence,'studentDirectory',headers[0],headers[0])
+        supplement(c,'organization',oid,evidence,'studentDirectory',scope or headers[0],scope or headers[0])
         c.execute("INSERT OR REPLACE INTO campus_members VALUES(?,?,?)",(src['url'],oid,now()))
         charlas.links_in_card(c,oid,url,links)
 

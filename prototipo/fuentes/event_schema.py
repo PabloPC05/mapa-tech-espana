@@ -117,6 +117,8 @@ def registration(item):
         return 'Evento cancelado'
     if state == 'postponed':
         return 'Evento aplazado · consulta con la organización'
+    if item.get('access') == 'school':
+        return 'Actividad para centros educativos'
     data = item.get('registration') or {}
     parts = [SIGNUP.get(data.get('status'), 'Inscripción por confirmar')]
     for key, title in [('opens', 'Apertura'), ('closes', 'Cierre')]:

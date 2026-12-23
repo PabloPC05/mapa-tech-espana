@@ -324,7 +324,7 @@ def due(c,config,stamp):
             if group=='events':
                 row=c.execute("SELECT due,status FROM events WHERE id=?",(src['id'],)).fetchone()
                 if row and (row[1]!='active' or datetime.fromisoformat(row[0])>stamp):continue
-            elif src['adapter'] not in ('school_calendar','mlh','student_calendar','first','cansat','stem4girls'):continue
+            elif src['adapter'] not in ('school_calendar','mlh','student_calendar','first','cansat','stem4girls','oncef'):continue
             check=c.execute('SELECT last_attempt,failures FROM monitored WHERE url=?',(src['url'],)).fetchone()
             if check:
                 wait=min(360,30*2**min(4,check[1]-1)) if check[1] else (180 if group=='watch' else 25)
@@ -334,7 +334,8 @@ def due(c,config,stamp):
 
 def monitored_sources(c,config):
     """Conservar el historial. No alertar por índices que ya no están configurados."""
-    configured={row['url'] for row in config.get('watch',()) if row.get('adapter')=='symposium'}
+    import recuperacion
+    configured=recuperacion.indexes(c,config)
     for row in c.execute('SELECT * FROM monitored ORDER BY url'):
         current=row['kind']!='symposium' or 'watch' not in config or row['url'] in configured
         if row['kind']=='gdg-index':

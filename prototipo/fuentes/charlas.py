@@ -5,10 +5,10 @@ from http.client import HTTPSConnection, HTTPException
 from urllib.parse import urlsplit,urlencode
 import json,os,re
 
-import estilos,descubrir
+import estilos,descubrir,oncef
 from bs4 import BeautifulSoup
 
-TALK=re.compile(r"\b(?:charlas?|xerrad(?:a|es)|pon[eè]ncia(?:s)?|seminari(?:o?s?)?|seminars?|talks?|tech[ -]?talks?|hitzaldi(?:a|ak)?|solasaldi(?:a|ak)?|relatorios?|faladoiros?|palestras?|coloquios?|col·loqui|keynotes?|lectures?|webinars?|mesa redonda|taula rodona)\b",re.I)
+TALK=re.compile(r"\b(?:charlas?|confer[eèê]nci(?:as?|es)|hitzaurreak|parladoiros?|xerrad(?:a|es)|pon[eè]ncia(?:s)?|seminari(?:o?s?)?|seminars?|talks?|tech[ -]?talks?|hitzaldi(?:a|ak)?|solasaldi(?:a|ak)?|relatorios?|faladoiros?|palestras?|coloquios?|col·loqui|keynotes?|lectures?|webinars?|mesa redonda|taula rodona)\b",re.I)
 AI=re.compile(r"\b(?:ia|ai|iak|llms?|rag|genai|chatgpt|gemini|aprendizaje autom[aá]tico|machine learning|deep learning|intel(?:·l|l)?ig[eèê]ncia artificial|intelixencia artificial|artificial intelligence|adimen artifiziala|modelos? de lenguaje|agents? [di]'?ia|agentes? de ia)\b",re.I)
 AGENDA=re.compile(r'\b(?:agenda|programaci[oó]n|programaci[oó]|programa|activida(?:d|des)|activitats?|events?|eventos?|esdeveniments?|ekitaldiak|calendari[os]?|meetups?|encontros?|encuentros?|topaketak)\b',re.I)
 RESERVED={'i','share','intent','home','settings','search','hashtag','explore','notifications','login','messages'}
@@ -19,6 +19,7 @@ PLATFORMS={'luma.com','lu.ma','eventbrite.es','eventbrite.com','meetup.com'}
 def setup(c):
     import diario
     diario.setup(c)
+    oncef.setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS talk_profiles(
         channel TEXT REFERENCES organization_channels(id) ON DELETE CASCADE,
         handle TEXT,relation TEXT,url TEXT,seen TEXT,PRIMARY KEY(channel,handle))""")
@@ -104,6 +105,9 @@ def links_in_card(c,org,url,anchors,*,social_only=False):
                 (key(org,url,handle),org,handle,url,now()))
             supplement(c,'organization',org,(url,str(a),None),'xReference',handle,str(a))
             continue
+        # El censo puede almacenar el usuario como www.instagram.com/club sin protocolo.
+        if re.fullmatch(r'(?:www\.)?(?:instagram\.com|github\.com|linktr\.ee)/[\w.-]+/?',href,re.I):
+            href='https://'+href
         if not href.startswith(('https://','http://')):continue
         platform=domain(re.sub("^http:", "https:", href))
         profiles={'linkedin.com':('LinkedIn',r'/(?:company|school)/[\w.-]+/?'),
@@ -118,7 +122,12 @@ def links_in_card(c,org,url,anchors,*,social_only=False):
                 supplement(c,'organization',org,(url,str(a),None),'contact',target,str(a))
             continue
         if social_only:continue
-        for target in campus_sources.websites([a],url):
+        website=a
+        if href!=a['href'].strip():
+            from copy import copy
+            website=copy(a)
+            website['href']=href
+        for target in campus_sources.websites([website],url):
             host=domain(target)
             if not host or host in {'wa.link','linktr.ee','docs.google.com','forms.gle','tiktok.com'}:continue
             if host=='instagram.com' and not re.fullmatch('/[a-zA-Z0-9._]+/?',urlsplit(target).path):continue
@@ -285,6 +294,14 @@ def is_presentation(event):
     return bool(re.search(r'\b(?:(?:esta |la )?(?:charla|ponencia|conferencia)|this talk|talk by|session by|xerrada|faladoiro|hitzaldia)\b',body,re.I))
 
 
+def listing(href,label=''):
+    """Los archivos editoriales conducen a fichas, el archivo no es una convocatoria."""
+    name=urlsplit(href).path.rstrip('/').split('/')[-1]
+    return navigation(href,label) or bool(re.fullmatch(
+        r'noticias|notícies|novas|actualidad|actualitat|actualidade|news|berriak|blog|event-list|upcoming',
+        name,re.I))
+
+
 def navigation(href,label):
     text=re.sub('[-_/]+',' ',urlsplit(href).path+' '+label)
     return bool(TALK.search(text) or AGENDA.search(text) or AI.search(text))
@@ -315,7 +332,7 @@ def initial(c):
     c.execute('DELETE FROM observed_links')
     return dict(events={r[0]:(estilos.norm(r[1]),r[2],r[3]) for r in c.execute(
         'SELECT id,name,category,status FROM events')},
-        geography=coverage(c),
+        geography=coverage(c),concertadas=oncef.known(c),
         channels={r[0] for r in c.execute('SELECT id FROM organization_channels')},
         organizations={r[0] for r in c.execute('SELECT id FROM organizations')},
         offers={estilos.norm(r[0]) for r in c.execute('SELECT title FROM school_offers')})
@@ -389,6 +406,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
     found_offers={estilos.norm(r['title']):r for r in offers(c)}
     fresh=[r for k,r in found_offers.items() if k not in previous.get('offers',set())]
     report=dict(modo='sondeo' if periodic else 'completo',cobertura=coverage_delta(c,previous),eventos=dict(totals),altas=new,agendas_descubiertas=len(discovered),
+        concertadas=oncef.metrics(c,previous.get('concertadas',set())),
         reservas=dict(titulos=len(found_offers),nuevos=len(fresh),nuevos_ia=sum(bool(AI.search(r['title'])) for r in fresh),
                       fuentes=[r['url'] for r in fresh]),
         por_origen=dict(channel_totals),pendientes_fecha=c.execute(
@@ -405,7 +423,7 @@ def observe_results(c,previous,when,config,*,periodic=False):
 
 
 def metrics(c):
-    import descubrir,red_estudiantil,diario,indices_web,red_nacional
+    import descubrir,red_estudiantil,diario,indices_web,red_nacional,agendas_json
     groups=defaultdict(set)
     titles=set()
     cities=set()
@@ -426,7 +444,8 @@ def metrics(c):
     last=c.execute('SELECT started,report FROM discovery_runs ORDER BY id DESC LIMIT 1').fetchone()
     full=c.execute("""SELECT started,report FROM discovery_runs
         WHERE coalesce(json_extract(report,'$.modo'),'completo')='completo' ORDER BY id DESC LIMIT 1""").fetchone()
-    return dict(novedades_diarias=diario.metrics(c),red_nacional=red_nacional.metrics(c),indices_web=indices_web.metrics(c),red=red_estudiantil.metrics(c),sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
+    import destinos
+    return dict(destinos=destinos.metrics(c),agendas_json=agendas_json.metrics(c),novedades_diarias=diario.metrics(c),red_nacional=red_nacional.metrics(c),indices_web=indices_web.metrics(c),red=red_estudiantil.metrics(c),sesiones=sum(counts.values()),titulos=len(titles),titulos_ia=len(ai),ciudades=sorted(cities),
         ultimo_ciclo=dict(inicio=last[0],**json.loads(last[1])) if last else None,
         ultimo_barrido=dict(inicio=full[0],**json.loads(full[1])) if full and full!=last else None,
         oportunidades_para_centros=len(offers(c)),perfiles_x=dict(Counter(k for h,k,_ in ownership(c))),
@@ -442,7 +461,12 @@ def platform(c,src,doc,node,target,host):
     slug=estilos.norm(path.rstrip('/').split('/')[-1])
     c.execute('INSERT OR REPLACE INTO talk_links VALUES(?,?,?,?,?)',(src['id'],target,doc[0],'platform',now()))
     # Un enlace a una ficha individual de Luma se trata siempre como detalle.
-    group=(host=='meetup.com' and re.fullmatch(r'/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/?',path) or
+    profile=(host in ('lu.ma','luma.com') and not urlsplit(target).query
+             and re.fullmatch(r'/(?:user/)?[a-zA-Z0-9._-]+/?',path)
+             and not re.fullmatch(r'/[a-zA-Z0-9]{8}/?',path)
+             and re.search(r'\b(?:agenda|calendari[oa]?|calendar|próximos eventos|upcoming events)\b',plain(node),re.I)
+             and slug==owner and len(owner)>=5)
+    group=(profile or host=='meetup.com' and re.fullmatch(r'/(?:[a-z]{2}-[A-Z]{2}/)?[^/]+/?',path) or
            host.startswith('eventbrite.') and path.startswith('/o/'))
     if not group or len(owner)<3 or owner not in (slug,re.sub('[0-9]+$','',slug)):return
     channel(c,src['organization_id'],target,doc[0])
@@ -598,6 +622,47 @@ def social_links(c):
     return links
 
 
+def card_fields(page):
+    """Metadatos visibles de una única sesión. Un enlace de alta o el pie no aportan fecha."""
+    from student import plain
+    head=page.h1
+    main=head.find_parent(['article','main']) or page
+    labels={'date':r'fecha(?: y hora)?|data(?: i hora)?|día|date|eguna',
+            'where':r'lugar|lloc|lugar de celebración|localización|location|venue|lekua',
+            'by':r'organiza|organizado por|organitza|organised by|organized by|antolatzailea',
+            'speaker':r'ponente|speaker|relator|ponent|hizlaria|palestrante'}
+    fields=defaultdict(set)
+    for key,css in [('date','i.fa-calendar, i.fa-calendar-alt, i.fa-calendar-days'),
+                    ('where','i.fa-map-marker-alt, i.fa-location-dot, i.fa-map-marker')]:
+        for icon in main.select(css):
+            if not icon.find_parent(['nav','aside','footer']):fields[key].add(plain(icon.parent))
+    for node in main.select('p,li,div,dt,th'):
+        if node.find_parent(['aside','nav','footer']) or node.find(['div','li','p','dt','th']):continue
+        line=plain(node)
+        if len(line)>250:continue
+        for key,label in labels.items():
+            m=re.fullmatch(r'(?:'+label+r')\s*:\s*(.+)',line,re.I)
+            if m:fields[key].add(m[1].strip())
+            elif node.name in ('dt','th') and re.fullmatch(r'(?:'+label+r')\s*:?',line,re.I):
+                value=node.find_next_sibling()
+                if value and value.name==('dd' if node.name=='dt' else 'td'):
+                    fields[key].add(plain(value))
+    if any(len(fields[k])!=1 for k in ('date','where','speaker')) or len(fields['by'])>1:return
+    return {k:next(iter(v)) for k,v in fields.items() if v}
+
+
+def card_date(day):
+    import evidencia
+    m=re.fullmatch(r'(.+?)(?:,?\s+(?:(?:a las|a les|de|ás|at)\s+)?(\d\d?:\d\d)(?:\s*(?:[-–]|a|to)\s*(\d\d?:\d\d))?\s*h?)?',day,re.I)
+    if not m:return
+    try:
+        stamp,last=evidencia.interval(m[1])
+        start,end=[datetime.strptime(t,'%H:%M').time() if t else None for t in (m[2],m[3])]
+    except ValueError:return
+    if stamp!=last or (end and end<=start):return
+    return stamp,start,end
+
+
 def club_card(c,src,doc):
     """Tarjeta de ponencia con calendario, ponente y lugar explícitos en la propia web."""
     import descubrir,geografia,panorama,rastreo,campus_sources
@@ -608,25 +673,23 @@ def club_card(c,src,doc):
             or domain(url)!=domain(home) or domain(home) in PLATFORMS
             or campus_sources.institutional(home,src.get('source_url'))
             or len(page.select('h1'))!=1):return
-    dates=page.select('i.fa-calendar, i.fa-calendar-alt, i.fa-calendar-days')
-    places=page.select('i.fa-map-marker-alt, i.fa-location-dot, i.fa-map-marker')
-    if len(dates)!=1 or len(places)!=1:return
-    day=plain(dates[0].parent)
-    where=plain(places[0].parent)
+    parts=card_fields(page)
+    if not parts or not all(v and v in text for v in parts.values()):return
     title=plain(page.h1)
-    if not (6<len(title)<=170 and where in text and day in text and title in text):return
-    speaker=re.search(r'\b(?:ponente|speaker|relator|ponent|hizlaria)\s*:\s*[\w-]+',text,re.I)
-    if not speaker:return
-    m=re.fullmatch(r'(\d{1,2}/\d{1,2}/20\d\d) (\d\d?:\d\d) [-–] (\d\d?:\d\d)',day)
-    if not m:return
-    try:
-        stamp=datetime.strptime(m[1],'%d/%m/%Y').date()
-        start,end=[datetime.strptime(t,'%H:%M').time() for t in m.groups()[1:]]
-    except ValueError:return
-    if end<=start or re.search(r'\b(?:cancelad[ao]|ajornat|aplazad[ao]|postponed|online|suspendid[ao])\b',text,re.I):return
+    if not (6<len(title)<=170 and title in text):return
+    day,where=parts['date'],parts['where']
+    parsed=card_date(day)
+    if not parsed or not re.search(r'\w{2}',parts['speaker']):return
+    stamp,start,end=parsed
+    if re.search(r'\b(?:cancelad[ao]|cancel·lat|ajornat|aplazad[ao]|adiad[ao]|postponed|cancelled|suspendid[ao]|en línea|en liña|virtual|online)\b',
+                 re.sub(r'\binscripci[oó]n online\b','',text,flags=re.I),re.I):return
     # El dominio solo no demuestra que la asociación anuncie un acto propio.
     brand=src['name'].split(' (')[0].strip()
-    if len(brand)<4 or not re.search(r'(?<!\w)'+re.escape(brand)+r'(?!\w)',title,re.I):return
+    if len(brand)<4:return
+    if parts.get('by'):
+        if estilos.norm(parts['by']) not in {estilos.norm(brand),estilos.norm(src['name'])}:return
+        if not TALK.search(title):return
+    elif not re.search(r'(?<!\w)'+re.escape(brand)+r'(?!\w)',title,re.I):return
     if not organizer_matches(c,src,dict(url=url,organizer=src['name'])):return
     oid=src['organization_id']
     today=descubrir.today()
@@ -650,14 +713,19 @@ def club_card(c,src,doc):
         hold(c,'event',url,'venue_review',dict(title=title,quote=where,date=day))
         return True
     city,quote=next(iter(cities.items()))
+    import conectores
+    if conectores.local_city(where,city)!=city:
+        hold(c,'event',url,'venue_review',dict(title=title,quote=where,date=day))
+        return True
     if (stamp-today).days>365:return
     category=panorama.category(title)
     if category=='Conferencias':category='Charlas'
     event=dict(name=title,url=url,city=city,type=category,start=str(stamp),end=str(stamp),
-               startAt=datetime.combine(stamp,start).isoformat(),endAt=datetime.combine(stamp,end).isoformat(),
                place=dict(venue=where,source=url))
-    fields={k:(event[k],day) for k in ('start','end','startAt','endAt')}
-    fields.update(name=(title,title),city=(city,quote),eligibility=('organizer',title),
-                  **{'place.venue':(where,where),'speaker':(speaker[0],speaker[0])})
+    if start:event['startAt']=datetime.combine(stamp,start).isoformat()
+    if end:event['endAt']=datetime.combine(stamp,end).isoformat()
+    fields={k:(event[k],day) for k in ('start','end','startAt','endAt') if k in event}
+    fields.update(name=(title,title),city=(city,quote),eligibility=('organizer',parts.get('by',title)),
+                  **{'place.venue':(where,where),'speaker':(parts['speaker'],parts['speaker'])})
     rastreo.session(c,oid,event,doc,fields,single=True)
     return True

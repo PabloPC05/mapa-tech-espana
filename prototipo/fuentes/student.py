@@ -1,6 +1,6 @@
 """Ingesta estudiantil. El material original se queda en SQLite."""
 from contextvars import ContextVar
-import charlas,agendas,red_estudiantil,indices_web,red_nacional
+import charlas,agendas,red_estudiantil,indices_web,red_nacional,destinos
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -42,9 +42,12 @@ def document(url):
 
 def setup(c):
     rastreo.setup(c)
+    destinos.setup(c)
     listados.setup(c)
     charlas.setup(c)
     agendas.setup(c)
+    import agendas_json
+    agendas_json.setup(c)
     red_estudiantil.setup(c)
     red_nacional.setup(c)
     indices_web.setup(c)
@@ -272,6 +275,7 @@ def organizer_matches(c,src,item):
         return bool(exact and destination(src['url'])==destination(item['url'])==destination(src.get('final',src['url'])))
     if not row:return bool(exact and not src.get('id'))
     channel_url,kind,directory=row
+    if kind=='website' and c.execute("SELECT 1 FROM channel_destinations WHERE channel=? AND state='changed'",(src['id'],)).fetchone():return False
     if campus.generic_channel(channel_url,directory):return False
     if campus.institutional(channel_url,directory) and not exact:return False
     base,target=urlsplit(channel_url),urlsplit(item['url'])
@@ -509,7 +513,7 @@ def read(src):
     if src['adapter'] in ('ical','tribe') or src.get('kind')=='meetup' and src['adapter']!='detail':
         return None
     try:
-        if src['adapter'] in ('rss','cafe','school_calendar','symposium','fp_sitemap','club_sitemap'):
+        if src['adapter'] in ('calendar_script','public_calendar','rss','cafe','school_calendar','symposium','fp_sitemap','club_sitemap'):
             raw,url=estilos.fetch(src['url'],binary=True)
             return url,raw,None
         return document(src['url'])
@@ -524,7 +528,7 @@ def each(c,sources,process,*,nested=False):
                 token=TRACE.set(TRACE.get()+ancestry)
                 try:
                     process(c,src,doc)
-                    if doc and doc[2] and src['adapter'] not in ('chapter_profile','symposium_detail'):
+                    if doc and doc[2] and not src.get('_blocked') and src['adapter'] not in ('chapter_profile','symposium_detail'):
                         agendas.credit(c,doc)
                 except Exception as exc:
                     c.execute('ROLLBACK TO one_source')
@@ -626,7 +630,9 @@ def startup(c,src,doc):
     return ident
 
 def record_source(c,ident,feed,url,kind='event'):
-    if kind=='event':c.execute("INSERT OR IGNORE INTO observed_links VALUES(?,?)",(ident,feed))
+    if kind=='event':
+        c.execute("INSERT OR IGNORE INTO observed_links VALUES(?,?)",(ident,feed))
+        c.execute("INSERT OR IGNORE INTO discovery_sightings VALUES(?,?,?,?,NULL)",(ident,feed,url,now()))
     sid=key('student-source',feed)
     if kind not in TABLE:raise ValueError('Tipo de entidad')
     c.execute("INSERT OR IGNORE INTO sources(source_id,kind,url) VALUES(?,'student',?)",(sid,feed))
@@ -1055,6 +1061,8 @@ def structured(c,src,doc):
                 quote=next(m[0] for pat in evidencia.DATES for m in pat.finditer(original_description) if m.groupdict().get('last'))
                 supplement(c,'event',ident,(url,raw,None),field,item[field],json_quote(raw,quote))
         if ident:
+            import diario
+            diario.announcement(c,ident,url,row,raw)
             observed[ident]=True
             rastreo.signup(c,ident,url,item,signup)
         if ident and src.get('anchor'):
@@ -1116,7 +1124,7 @@ def change(c,org,target,row,state,doc,*,event_id=None):
 
 
 def channels(c,config,scheduled=False,*,due=None):
-    import conectores
+    import conectores,agendas_json
     known={e['url'] for e in config['events']}
     sources=[dict(r) for r in c.execute("""SELECT ch.*,o.name,m.name club_city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
@@ -1125,6 +1133,8 @@ def channels(c,config,scheduled=False,*,due=None):
        ORDER BY ch.next_check_at,ch.id""",(int(scheduled),)) if r['url'] not in known]
     if due is not None:
         sources=[s for s in sources if s['id'] in due]
+    shared=destinos.conflicts(c) if due is None else destinos.blocked(c)
+    sources=[s for s in sources if destinos.identity(s['url']) not in shared]
     details={}
     year=descubrir.today().year
     def queue(src,target,anchor=None):
@@ -1198,10 +1208,15 @@ def channels(c,config,scheduled=False,*,due=None):
             if src.get('_complete_calendar') and not src.get('_issues'):
                 rastreo.check_calendar_index(c,src)
         else:
-            if src.get('kind')=='website' and same_landing(src['url'],doc[0]):
+            if src.get('kind')=='website':
+                if not destinos.record(c,src,doc[0]):
+                    src['_blocked']=True
+                    destinos.revalidate(c,src,doc)
+                    return
                 charlas.observe(c,src,doc)
                 agendas.feed_links(c,src,doc)
                 indices_web.observe(c,src,doc)
+                agendas_json.discover(c,src,doc)
                 if doc[2].select_one('blockquote.twitter-tweet'):embeds.append((src,doc))
             structured(c,src,doc)
             if re.search(r'ganador|winner|premiad',doc[1],re.I):watch(c,src,doc)
@@ -1221,7 +1236,7 @@ def channels(c,config,scheduled=False,*,due=None):
                 if urlsplit(target).query=='ical=1':continue
                 if not subpage and urlsplit(target).path in ('','/'):continue
                 if re.search(r'\.(?:pdf|jpg|webp|png|svg|zip|ics|jpeg)$',urlsplit(target).path,re.I):continue
-                if not subpage and host not in campus.PLATFORMS and not (charlas.navigation(target,plain(a)) or
+                if not subpage and host not in campus.PLATFORMS and not (charlas.listing(target,plain(a)) or
                         re.search(r'/e/|hackathon|taller|inscri|workshop|CTF',target+' '+plain(a),re.I)):continue
                 if host in campus.PLATFORMS and not re.search(r'/events?/\d+|/e/[^/]+',urlsplit(target).path):
                     charlas.platform(c,src,doc,a,target,host)
@@ -1234,9 +1249,12 @@ def channels(c,config,scheduled=False,*,due=None):
         c.execute("UPDATE organization_channels SET failures=0,last_ok=?,next_check_at=datetime('now','+12 hours') WHERE id=?",(now(),src['id']))
     if due is None:
         each(c,sources,parse)
+        blocked=destinos.blocked(c)
+        sources=[s for s in sources if destinos.identity(s['url']) not in blocked]
         for src,doc in embeds:charlas.embedded(c,src,doc,queue)
         charlas.signals(c,[*sources,*chapters],queue)
         indices_web.scan(c,sources,queue)
+        agendas_json.scan(c,sources,queue)
     else:
         each(c,[s for s in sources if s['adapter']=='ical'],parse)
     agendas.feeds(c,sources,queue,due=due)
@@ -1249,7 +1267,7 @@ def channels(c,config,scheduled=False,*,due=None):
         home=src['_channel']
         if campus.institutional(home,src.get('source_url')):return
         path=urlsplit(src['url']).path.rstrip('/')
-        if not (charlas.navigation(src['url'],'') and not re.search(r'/\d+(?:/|$)',path)):return
+        if not (charlas.listing(src['url']) and not re.search(r'/\d+(?:/|$)',path)):return
         base=charlas.domain(home)
         if not base or charlas.domain(doc[0]) not in (base,'talks.'+base,'agenda.'+base,'events.'+base):return
         agendas.feed_links(c,src,doc)
@@ -1270,7 +1288,8 @@ def channels(c,config,scheduled=False,*,due=None):
 def watch(c,src,doc):
     """Resultados publicados por programas, premios y canales. La detección no acredita al ganador."""
     url,text,soup=doc
-    import programas,convocatorias,divulgacion
+    import programas,convocatorias,divulgacion,oncef
+    if src['adapter']=='oncef':return oncef.index(c,src,doc)
     if src['adapter'] in divulgacion.ROOTS or src['adapter']=='cafe':
         return divulgacion.watch(c,src,doc)
     red_estudiantil.observe(c,src,doc)

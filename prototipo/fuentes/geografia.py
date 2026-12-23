@@ -66,6 +66,10 @@ def municipality_id(city):
     return _INE.get(canonical_city(city))
 
 
+def postal_matches(city,postcode):
+    return city in _POSTAL.get(postcode,())
+
+
 def _country(value):
     if isinstance(value, dict):
         value = value.get('identifier') or value.get('name') or value.get('@id')
