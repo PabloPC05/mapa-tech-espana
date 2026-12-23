@@ -134,7 +134,7 @@ budget=ContextVar('llm_budget',default=None)
 source=ContextVar('source',default=None)
 
 
-def analyze(c,text,task):
+def analyze(c,text,task,*,submission=None):
     if task not in ('scope','event'):raise ValueError('Tarea no admitida')
     if task=='event' and source.get():
         if os.getenv('OSIX_LLM_URL') or os.getenv('OSIX_OLLAMA_MODEL'):
@@ -150,12 +150,20 @@ def analyze(c,text,task):
         limit=int(os.getenv('OSIX_LLM_DAILY_LIMIT','12'))
         if current is not None and current['llamadasLLM']>=int(os.getenv('OSIX_LLM_CYCLE_LIMIT','4')):return {}
     except ValueError:return {}
-    if c.execute("SELECT count(*) FROM extraction_cache WHERE created_at>=date('now')").fetchone()[0]>=limit:return {}
-    if not c.execute("INSERT OR IGNORE INTO extraction_cache(digest,task,version) VALUES(?,?,'1')",(digest,task)).rowcount:return {}
+    # Mismo caché por texto y tarea. La versión identifica quién gastó la consulta,
+    # incluidos errores y resultados vacíos, incluso al reiniciar el trabajador.
+    total,external=c.execute("""SELECT count(*),count(*) FILTER(WHERE version LIKE 'submit-%')
+        FROM extraction_cache WHERE created_at>=date('now')""").fetchone()
+    if total>=limit:return {}
+    if submission is not None and (not submission['remaining'] or external>=min(2,limit//2)):return {}
+    version='submit-2' if submission is not None else '2'
+    if not c.execute("INSERT OR IGNORE INTO extraction_cache(digest,task,version) VALUES(?,?,?)",(digest,task,version)).rowcount:return {}
+    if submission is not None:submission['remaining']-=1
     result={};error=None
     try:
         if current is not None:current['llamadasLLM']+=1
         answer=_request(task,clean)
+        dates={}
         for k in (('eligibility','category') if task=='scope' else ('start','end','venue','registration','status')):
             entry=answer.get(k)
             if not isinstance(entry,dict):continue
@@ -163,16 +171,27 @@ def analyze(c,text,task):
             if not isinstance(q,str) or not 1<=len(q)<=350 or q not in text:continue
             if not isinstance(val,str) or not 0<len(val)<=250:continue
             if k in ('start','end'):
-                if re.search(r'deadline|inscrip|registration|plazo',q,re.I):continue
-                try:
-                    if not supported(q,date.fromisoformat(val),date.fromisoformat(val)):continue
-                except ValueError:continue
+                # El modelo puede recortar «Inscripciones:» de la cita literal.
+                pos=text.index(q)
+                left=re.split(r'[.!?;\n]',text[max(0,pos-80):pos])[-1]
+                right=text[pos+len(q):pos+len(q)+45]
+                if re.search(r'deadline|inscri|re[xg]istro|registration|p[lr]azo|applications?|apply by|sign.up',
+                             left+q,re.I):continue
+                if re.match(r'\s*[-–·:]?\s*(?:cierre de inscrip|fin de plazo|registration deadline)',right,re.I):continue
+                try:dates[k]=(date.fromisoformat(val),q)
+                except ValueError:pass
+                continue
             elif k=='eligibility':
                 if val not in ('student','general') or not re.search(r'estudiant|alumnado|student|universitari',q,re.I):continue
             elif k=='category':
                 if val not in ('Hackathons','Meetups','CTF','Charlas','Talleres','Competiciones','Conferencias'):continue
             elif val not in q or (k=='registration' and not val.startswith('https://')):continue
             result[k]=dict(value=val,quote=q)
+        if dates:
+            first=dates.get('start') or dates['end']
+            last=dates.get('end') or first
+            if all(supported(q,first[0],last[0]) for _,q in dates.values()):
+                for k,(day,q) in dates.items():result[k]=dict(value=day.isoformat(),quote=q)
     except Exception as exc:error=type(exc).__name__
     c.execute('UPDATE extraction_cache SET result_json=?,error=? WHERE digest=? AND task=?',
               (json.dumps(result),error,digest,task))

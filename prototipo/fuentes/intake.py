@@ -1,11 +1,25 @@
 """Entrada limitada. Ninguna descarga se ejecuta en el servidor HTTP."""
 from contextlib import closing
 from datetime import datetime,timezone
+from ipaddress import ip_address
+from pathlib import Path
 import json,re,sqlite3,time,threading,os
 import hygiene,submit
 
 limits={}
 mutex=threading.Lock()
+
+
+def client_ip(handler):
+    peer=ip_address(handler.client_address[0])
+    trusted={ip_address(x.strip()) for x in os.getenv('OSIX_TRUSTED_PROXIES','').split(',') if x.strip()}
+    if peer not in trusted:return str(peer)
+    # El último proxy debe sustituir la cabecera completa por una única IP.
+    values=handler.headers.get_all('X-Forwarded-For',[])
+    if len(values)!=1 or '%' in values[0]:raise ValueError('IP del cliente')
+    client=ip_address(values[0].strip())
+    return str(getattr(client,'ipv4_mapped',None) or client)
+
 
 def receive(handler):
     if handler.path not in ('/api/submit','/api/confirm'):return 404
@@ -21,7 +35,7 @@ def receive(handler):
         handler.connection.settimeout(6)
         body=json.loads(handler.rfile.read(size))
         if not isinstance(body,dict):return 400
-        client=handler.client_address[0]
+        client=client_ip(handler)
         with mutex:
             now=time.monotonic()
             for ip in list(limits):
@@ -29,7 +43,8 @@ def receive(handler):
             entry=limits.setdefault(client,[now,0])
             entry[1]+=1
             if entry[1]>8:return 429
-        with closing(sqlite3.connect(submit.DATABASE,timeout=2)) as c:
+        uri=Path(submit.DATABASE).absolute().as_uri()+'?mode=rw'
+        with closing(sqlite3.connect(uri,uri=True,timeout=2)) as c:
             c.execute('PRAGMA foreign_keys=ON')
             c.execute('BEGIN IMMEDIATE')
             if handler.path=='/api/confirm':
