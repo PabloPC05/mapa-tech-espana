@@ -1,4 +1,5 @@
 """Extracción con citas verificadas mediante Ollama o API de chat."""
+from contextvars import ContextVar
 from datetime import date
 from hashlib import sha256
 import json
@@ -128,18 +129,32 @@ def _request(task,text):
         raw=json.loads(response.read(65536))
     return json.loads(raw['choices'][0]['message']['content'] if endpoint else raw['response'])
 
+# El trabajador comparte este presupuesto entre altas, fuentes y revisiones.
+budget=ContextVar('llm_budget',default=None)
+source=ContextVar('source',default=None)
+
+
 def analyze(c,text,task):
     if task not in ('scope','event'):raise ValueError('Tarea no admitida')
+    if task=='event' and source.get():
+        if os.getenv('OSIX_LLM_URL') or os.getenv('OSIX_OLLAMA_MODEL'):
+            c.execute('INSERT OR REPLACE INTO unresolved VALUES(?,?)',(source.get(),text[:18000]))
+        return {}
     clean=re.sub(r'\S+@\S+|(?:\+?\d[ \-.]?){9,15}', '[omitido]',text[:18000])
     digest=sha256(clean.encode()).hexdigest()
     row=c.execute('SELECT result_json FROM extraction_cache WHERE digest=? AND task=?',(digest,task)).fetchone()
     if row:return json.loads(row[0] or '{}')
     if not clean or not (os.getenv('OSIX_LLM_URL') or os.getenv('OSIX_OLLAMA_MODEL')):return {}
-    limit=int(os.getenv('OSIX_LLM_DAILY_LIMIT','12'))
+    current=budget.get()
+    try:
+        limit=int(os.getenv('OSIX_LLM_DAILY_LIMIT','12'))
+        if current is not None and current['llamadasLLM']>=int(os.getenv('OSIX_LLM_CYCLE_LIMIT','4')):return {}
+    except ValueError:return {}
     if c.execute("SELECT count(*) FROM extraction_cache WHERE created_at>=date('now')").fetchone()[0]>=limit:return {}
     if not c.execute("INSERT OR IGNORE INTO extraction_cache(digest,task,version) VALUES(?,?,'1')",(digest,task)).rowcount:return {}
     result={};error=None
     try:
+        if current is not None:current['llamadasLLM']+=1
         answer=_request(task,clean)
         for k in (('eligibility','category') if task=='scope' else ('start','end','venue','registration','status')):
             entry=answer.get(k)

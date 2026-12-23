@@ -3,8 +3,9 @@
 Guía rápida para agentes de código trabajando en `mapa-tech-espana` (OSIX Action).
 
 ## Estado actual
-- Este repositorio contiene solo la especificación inicial (`SPEC.md`).
-- No generar código de producción ni desplegar infraestructura hasta cerrar las decisiones abiertas de la sección 7 de `SPEC.md` con Pablo.
+- El catálogo estudiantil v2 está implementado en desarrollo con Python, SQLite y publicación estática. Ver `SPEC.md`, `SEGUIMIENTO.md` y `OPERACION-OSIX.md`.
+- Las pruebas y la migración local están autorizadas. No activar servicios externos ni desplegar infraestructura sin autorización expresa.
+- Ejecutar `.venv/bin/python -m unittest discover -s prototipo/fuentes` y `.venv/bin/python prototipo/fuentes/auditar.py`. Para simulaciones usar bases y árboles públicos temporales.
 
 ## Principios del proyecto
 - **Identidad visual:** estrictamente alineada con OSIX (monocromo blanco/negro de alto contraste, tokens de `OSIX-Tech/landing`, tipografía `Plus Jakarta Sans` + mono, transiciones sobrias sin *spring/bounce*).

@@ -1,9 +1,9 @@
 """Mantenimiento y reconfirmación. Ningún contacto se toma de una web."""
-from datetime import datetime,timezone,timedelta
+from datetime import date,datetime,timezone,timedelta
 from email.message import EmailMessage
 from hashlib import sha256
 import os,secrets,smtplib,ssl,re
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
 import estilos
 
 
@@ -37,12 +37,29 @@ def send(address,name,token):
         smtp.send_message(message)
 
 
+def local_day(stamp,zone='Europe/Madrid'):
+    return stamp.astimezone(ZoneInfo(zone)).date().isoformat()
+
+
+def finished(end,zone,stamp):
+    try:return bool(end and zone and date.fromisoformat(end)<stamp.astimezone(ZoneInfo(zone)).date())
+    except (ValueError,TypeError,ZoneInfoNotFoundError):return False
+
+
 def maintain(c,stamp,mail=None):
-    today=stamp.astimezone(ZoneInfo('Europe/Madrid')).date().isoformat()
-    canary=stamp.astimezone(ZoneInfo('Atlantic/Canary')).date().isoformat()
+    from operacion import STALE_DAYS
+    from student import TABLE
+    today=local_day(stamp)
     when=stamp.isoformat()
-    c.execute("""UPDATE events SET status='archived',status_reason='past',state='past'
-        WHERE state='confirmed' AND end<CASE WHEN timezone='Atlantic/Canary' THEN ? ELSE ? END""",(canary,today))
+    errors=[]
+    events=c.execute("""SELECT id,end,timezone FROM events WHERE state='confirmed'
+                        AND status='active' AND end IS NOT NULL""").fetchall()
+    c.executemany("""UPDATE events SET status='archived',status_reason='past',state='past',updated_at=?
+        WHERE id=?""",[(when,r['id']) for r in events if finished(r['end'],r['timezone'],stamp)])
+    for table in TABLE.values():
+        c.execute(f"""UPDATE {table} SET status_reason='stale_verification' WHERE status='active'
+            AND status_reason IS NULL AND julianday(verified_at)<=julianday(?)""",
+            ((stamp-timedelta(days=STALE_DAYS)).isoformat(),))
     c.execute("""UPDATE organizations SET last_activity_at=(
         SELECT max(day) FROM activity WHERE organization_id=organizations.id AND day<=?)
         WHERE EXISTS(SELECT 1 FROM activity WHERE organization_id=organizations.id
@@ -53,7 +70,8 @@ def maintain(c,stamp,mail=None):
     for row in c.execute("""SELECT s.*,a.email FROM startups s LEFT JOIN startup_contacts a ON a.startup_id=s.id
           WHERE s.status='active'""").fetchall():
         ident=row['id']
-        if row['website'] and not c.execute('SELECT 1 FROM website_checks WHERE startup_id=? AND date(checked_at)=?',(ident,today)).fetchone():
+        previous=c.execute('SELECT checked_at FROM website_checks WHERE startup_id=?',(ident,)).fetchone()
+        if row['website'] and (not previous or local_day(datetime.fromisoformat(previous[0]))!=today):
             try:
                 estilos.fetch(row['website'])
                 result='ok'
@@ -74,7 +92,11 @@ def maintain(c,stamp,mail=None):
             continue
         if row['email'] and mail:
             token=secrets.token_urlsafe(32)
-            mail(row['email'],row['name'],token)
+            try:mail(row['email'],row['name'],token)
+            except Exception as exc:
+                errors.append('SMTP '+type(exc).__name__)
+                continue
             c.execute('INSERT INTO confirmations VALUES(?,?,?,?,?,NULL)',
                       (digest(token),ident,row['email'],when,(stamp+timedelta(days=30)).isoformat()))
             c.commit()
+    return errors

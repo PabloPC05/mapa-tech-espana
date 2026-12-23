@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
-import agenda_html,auditar,publicacion,student,territorio,estilos
+import hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
 BASES={'organizations':'organizaciones','startups':'startups'}
@@ -30,6 +30,7 @@ def rows(c):
             item=dict(id=ident,name=r['name'],status='active',sourceUrl=r['source_url'],
                       checkedAt=r['checked_at'],verifiedAt=r['verified_at'],
                       sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
+            if r['status_reason']=='stale_verification':item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
                 for field in ('type','city','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
@@ -40,7 +41,7 @@ def rows(c):
                 item.update(territorio.lugar(data))
                 item.update(organizationId=r['organization_id'],organizationRoles=[],eligibility=r['eligibility'],
                     start=r['start'],end=r['end'],eventState=r['event_state'],timezone=r['timezone'],
-                    seriesId=r['series_id'],modality=r['modality'],news=dict(at=r['verified_at'],labels=['Verificado']))
+                    seriesId=r['series_id'],modality=r['modality'],news=dict(at=r['verified_at'],labels=['Pendiente de reverificación' if item.get('verification')=='stale' else 'Verificado']))
             else:
                 uni=c.execute('SELECT id,name FROM universities WHERE id=?',(r['university_id'],)).fetchone()
                 item.update(website=r['website'],university=dict(uni) if uni else None)
@@ -117,11 +118,12 @@ def directory(root,kind,records,events):
     page(root,path,title,subtitle,content,{'@type':'CollectionPage','name':title})
 
 
-def cancellations(c):
+def cancellations(c,stamp=None):
+    stamp=stamp or datetime.now(timezone.utc)
     result=[]
     for r in c.execute("""SELECT * FROM events WHERE status='archived' AND state='cancelled'
-            AND verified_at IS NOT NULL AND date(updated_at)>=date('now','-30 days')
-            AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')"""):
+            AND verified_at IS NOT NULL AND date(updated_at)>=date(?,'-30 days')
+            AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')""",(stamp.isoformat(),)):
         estilos.host(r['source_url'])
         result.append(dict(id=r['id'],name=r['name'],city=json.loads(r['payload']).get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
@@ -154,7 +156,45 @@ def generate(stage,records,meta,assets,cancelled):
     (stage/'manifest.json').write_bytes(encoded(dict(**meta,files=manifest)))
 
 
-def publish(c,root,*,migrate=False):
+def explained(c,table,old,stamp):
+    """Solo descontar bajas demostrables de la última publicación comparable."""
+    ident=old['id']
+    if table=='events' and old.get('verifiedAt') and old.get('end') and old.get('timezone'):
+        if hygiene.finished(old['end'],old['timezone'],stamp):return True
+    row=c.execute(f"""SELECT * FROM {table} WHERE id=? AND status='archived'
+                      AND trim(status_reason)!='' AND verified_at IS NOT NULL""",(ident,)).fetchone()
+    if not row:return False
+    reason=row['status_reason']
+    col={'events':'event_id','organizations':'organization_id','startups':'startup_id'}[table]
+    def proof(field,value):
+        return c.execute(f"""SELECT 1 FROM evidence e JOIN documents d ON d.digest=e.document_sha256
+            WHERE {col}=? AND field_path=? AND json_extract(value_json,'$')=? AND source_url LIKE 'https://%'
+            AND (method='structured' OR instr(d.body,quote)>0)""",(ident,field,value)).fetchone()
+    if table=='events' and row['state']=='cancelled':
+        return proof('eventState','EventCancelled') or proof('eventState','cancelled')
+    if table=='organizations' and reason=='no_activity':
+        known=row['last_activity_at']==old.get('lastActivityAt') or c.execute(
+            "SELECT 1 FROM activity WHERE organization_id=? AND day=?",(ident,row['last_activity_at'])).fetchone()
+        return row['activity_state']=='dormant' and known and c.execute(
+            "SELECT date(?)<date(?,'-18 months')",(row['last_activity_at'],hygiene.local_day(stamp))).fetchone()[0]
+    if table=='startups' and reason=='expired_and_down':
+        return row['website'] and row['http_strikes']>=3 and c.execute("""SELECT 1 FROM confirmations
+            WHERE startup_id=? AND sent_at IS NOT NULL AND consumed_at IS NULL
+            AND julianday(expires_at)<=julianday(?)""",(ident,stamp.isoformat())).fetchone()
+    return proof('status_reason',reason) or proof('statusReason',reason)
+
+
+def guard(c,kind,previous,current,stamp):
+    active={row['id'] for row in current}
+    missing=[row for row in previous if row['id'] not in active]
+    losses=[row['id'] for row in missing if not explained(c,kind,row,stamp)]
+    base=len(previous)-len(missing)+len(losses)
+    if len(losses)*10>base*3:
+        raise ValueError(f'Caída superior al 30 % en {kind}: {len(losses)}/{base} sin justificar ({", ".join(losses[:3])})')
+
+
+def publish(c,root,*,migrate=False,stamp=None):
+    stamp=stamp or datetime.now(timezone.utc)
     data=rows(c)
     counts={k:len(v) for k,v in data.items()}
     active={e['id'] for e in data['events']}
@@ -169,15 +209,15 @@ def publish(c,root,*,migrate=False):
     else:
         for kind,name in FILES.items():
             previous=json.loads((root/name).read_text())[kind]
-            if counts[kind]*10<len(previous)*7:raise ValueError('Caída superior al 30 % en '+kind)
-    cancelled=cancellations(c)
+            guard(c,kind,previous,data[kind],stamp)
+    cancelled=cancellations(c,stamp)
     revision=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},os.getenv('OSIX_PUBLIC_URL'))
     if baseline.get('revision')==revision and (root/'manifest.json').exists():
         current=json.loads((root/'manifest.json').read_text())
         if (current.get('revision')==revision and all((root/f/'index.html').is_file() for f in ('agenda',*BASES.values()))
             and all((root/'versiones'/revision/n).is_file() for n in (*FILES.values(),*assets))):
             return counts
-    meta=dict(schemaVersion=2,scope='student',updatedAt=student.now(),asOf=str(student.descubrir.today()),revision=revision)
+    meta=dict(schemaVersion=2,scope='student',updatedAt=stamp.isoformat(),asOf=hygiene.local_day(stamp),revision=revision)
     with TemporaryDirectory() as tmp:
         stage=Path(tmp)
         for name in ['index.html','historia.html']:
