@@ -126,3 +126,16 @@ Prueba a ciegas sobre los canales acreditados, con la lista de series vacía y s
 | 23 de diciembre | 0 | 2 de 2 | 2 de 2 (HackAsturIAs y HackUDC) |
 
 El ciclo completo publica 9 eventos, 77 organizaciones (41 con canal rastreable) y 3 proyectos. Los 9 eventos pertenecen a series conocidas, por lo que las altas nuevas en esta fecha son cero. 25 de los 27 eventos de octubre proceden de capítulos GDG on Campus. La cobertura fuera de esa red sigue siendo escasa.
+
+### Segunda ronda, con directorios, redes, agregadores y convocatorias en prosa
+
+| Prueba a ciegas | Resultado |
+|---|---|
+| 1 de octubre | 46 eventos de 12 organizaciones |
+| 23 de diciembre | 2 eventos (HackAsturIAs y HackUDC) |
+
+La prueba aparta las fichas que ya están en el catálogo, incluidas las descubiertas. XII JFET no se cuenta por ese motivo.
+
+Un primer ciclo completo desde la base de 47 organizaciones termina en 254 s, sin LLM, con 11 eventos (2 descubiertos), 236 organizaciones (232 activas y 148 con canal verificado) y 3 proyectos. Tras varios ciclos la copia de ensayo alcanza 13 eventos, 4 de ellos descubiertos. Los otros 9 parten de series conocidas.
+
+Límites medidos. La mayoría de los eventos de octubre procede de capítulos GDG on Campus. De 32 asociaciones revisadas, 19 no publican nada fechado en su web. Las reglas de proyectos cubren pocas redacciones y dejan el resto en revisión. De 63 propuestas internas, 32 son webs caídas que se reintentan solas.

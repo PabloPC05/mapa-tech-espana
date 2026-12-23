@@ -206,6 +206,9 @@ class Editions(TestCase):
         self.assertEqual([(r['id'],r['start']) for r in rows],[('urjchackathon2027marzo','2027-03-04'),
                                                               ('urjchackathon2027abril','2027-04-22')])
         self.assertEqual(self.ingest(html.replace('4 de marzo','6 de marzo'),src)[0]['id'],rows[0]['id'])
+        # Base anterior a las series, sin número de sesión.
+        self.c.execute("UPDATE events SET payload=json_remove(payload,'$.session')")
+        self.assertEqual([r['id'] for r in self.ingest(html.replace('4 de marzo','6 de marzo'),src)],[r['id'] for r in rows])
         partial=html.replace('<tr><td>4 de marzo de 2027</td><td>LIBRE</td></tr>','')
         self.assertEqual([x['start'] for x in self.ingest(partial,src)],['2027-03-06','2027-04-22'])
 

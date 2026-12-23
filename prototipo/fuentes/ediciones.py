@@ -529,9 +529,12 @@ def sessions(c,src,dates):
     """Una tabla puede dejar de mostrar la sesión que ya se ha celebrado."""
     if src.get('sessions')!='table':return list(enumerate(dates))
     slots={}
-    previous=c.execute("""SELECT start,json_extract(payload,'$.session') FROM events
+    # Las fichas anteriores a las series no guardaban la sesión. La da su enlace publicado.
+    slot={ident:n for ids in src.get('published',{}).values() for n,ident in enumerate(ids)}
+    previous=c.execute("""SELECT id,start,json_extract(payload,'$.session') FROM events
                           WHERE series_id=? AND start IS NOT NULL""",(src['series'],))
-    by_day=dict(previous)
+    by_day={start:n for ident,start,saved in previous
+            if (n:=slot.get(ident) if saved is None else saved) is not None}
     for d in dates:
         year=d.start[:4]
         group=slots.setdefault(year,[])
