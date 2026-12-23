@@ -1,8 +1,7 @@
 """Ciclo estudiantil. Se ejecuta dentro del bloqueo de actualizar.py."""
 from datetime import datetime,timezone,timedelta
-from pathlib import Path
 import json,os,subprocess
-import db,student,submit,hygiene,release,publicacion,estilos
+import db,student,submit,hygiene,release,estilos,evidencia,operacion,revision
 
 
 def backup(c,directory,when):
@@ -16,24 +15,64 @@ def backup(c,directory,when):
         for old in sorted(directory.glob('????-??-??.sqlite3'))[:-14]:old.unlink()
 
 
-def cycle(c,mode,root):
+def due(c,stamp):
+    run=operacion.get(c,'rastreo')
+    if run:return datetime.fromisoformat(run['proximo'])<=stamp
+    last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
+    return not last or datetime.fromisoformat(last[0])<=stamp-timedelta(hours=12)
+
+
+def cycle(c,mode,root,report=None,stamp=None):
+    if report is None:report={}
+    stamp=stamp or datetime.now(timezone.utc)
+    report['llamadasLLM']=0
+    token=evidencia.budget.set(report)
+    try:return run(c,mode,root,report,stamp)
+    finally:evidencia.budget.reset(token)
+
+
+def run(c,mode,root,report,stamp):
+    c.commit()
+    backup(c,root.parent/'datos/backups',stamp)
     student.setup(c)
     c.commit()
-    stamp=datetime.now(timezone.utc)
-    backup(c,root.parent/'datos/backups',stamp)
+    revision.clean(c,stamp)
+    c.commit()
     submit.process(c)
-    last=c.execute("SELECT last_success FROM jobs WHERE name='student_full'").fetchone()
-    if mode=='full' or mode=='tick' and (not last or datetime.fromisoformat(last[0])<stamp-timedelta(hours=12)):
-        student.refresh(c)
-        c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
+    try:
+        config=revision.approved(c,json.loads(student.CONFIG.read_text()))
+        operacion.classify(c,config)
+        c.commit()
+    except (OSError,ValueError,TypeError,KeyError):
+        config=None
+    if mode=='full' or mode=='tick' and due(c,stamp):
+        try:
+            if config is None:raise ValueError('Configuración ilegible')
+            attempt=student.refresh(c)
+        except Exception as exc:
+            c.rollback()
+            attempt=operacion.result(c,{'refresh':type(exc).__name__})
+        new=operacion.classify(c,config) if config else dict.fromkeys(student.TABLE.values(),0)
+        attempt['llamadasLLM']=report['llamadasLLM']
+        operacion.record(c,stamp,attempt,new)
         c.commit()
         estilos.prune_cache()
-    hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
+    errors=hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
     c.commit()
+    operacion.health(c,stamp,report)
+    c.commit()
+    report['alertas'].extend(sorted(set(errors)))
     db.check(c)
-    counts=release.publish(c,root)
+    try:counts=release.publish(c,root,stamp=stamp)
+    except Exception:
+        report['publicacion']='Bloqueada. Se reevalúa en el próximo tick.'
+        raise
+    report['publicacion']='Correcta'
     heartbeat=os.getenv('OSIX_HEARTBEAT_URL')
-    if heartbeat:
-        estilos.host(heartbeat)
-        subprocess.run(['curl','-q','--proto','=https','--max-time','8','-fs','-o',os.devnull,'--',heartbeat],check=True)
+    if heartbeat and report['rastreo'].get('completo'):
+        try:
+            estilos.host(heartbeat)
+            subprocess.run(['curl','-q','--proto','=https','--max-time','8','-fs','-o',os.devnull,'--',heartbeat],
+                           timeout=10,check=True)
+        except Exception as exc:report['alertas'].append('Heartbeat '+type(exc).__name__)
     return counts

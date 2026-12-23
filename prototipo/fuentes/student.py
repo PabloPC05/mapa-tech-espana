@@ -31,7 +31,6 @@ def document(url):
 def setup(c):
     for sql in [
         'CREATE TABLE IF NOT EXISTS documents(digest TEXT PRIMARY KEY,body TEXT NOT NULL)',
-        'CREATE TABLE IF NOT EXISTS monitored(url TEXT PRIMARY KEY,kind TEXT,last_attempt TEXT,last_ok TEXT,error TEXT,failures INTEGER DEFAULT 0)',
         'CREATE TABLE IF NOT EXISTS activity(organization_id TEXT REFERENCES organizations, event_id TEXT REFERENCES events, day TEXT, PRIMARY KEY(organization_id,event_id))',
         'CREATE TABLE IF NOT EXISTS review_queue(id TEXT PRIMARY KEY, kind TEXT, source TEXT, reason TEXT, draft TEXT, created TEXT)',
         'CREATE TABLE IF NOT EXISTS startup_contacts(startup_id TEXT PRIMARY KEY REFERENCES startups,email TEXT NOT NULL,authorized_at TEXT NOT NULL)',
@@ -40,9 +39,13 @@ def setup(c):
         'CREATE TABLE IF NOT EXISTS student_runs(revision TEXT PRIMARY KEY, published_at TEXT,counts TEXT)']:
         c.execute(sql)
 
+    import operacion,revision
+    operacion.setup(c)
+    revision.setup(c)
+
 def hold(c,kind,source,reason,row):
-    c.execute('INSERT OR IGNORE INTO review_queue VALUES(?,?,?,?,?,?)',
-              (key(kind,source,reason,row),kind,source,reason,json.dumps(row,ensure_ascii=False),now()))
+    import revision
+    revision.hold(c,kind,source,reason,row)
 
 def proof(c,kind,ident,doc,field,value,quote):
     url,text,selector=doc
@@ -148,9 +151,12 @@ def directories(c,src,doc):
         organization(c,doc,src['name'],src['kind'],src['quote'],src.get('university'),src.get('city'),links,src['id'])
 
 def monitored(c,src,doc):
+    url,adapter=src['url'],src['adapter']
+    c.execute('INSERT INTO attempts VALUES(?,?,?)',(url,adapter,type(doc).__name__ if isinstance(doc,Exception) else None))
+    c.execute('UPDATE observations SET url=?,adapter=? WHERE adapter IS NULL',(url,adapter))
     if isinstance(doc,Exception):
         err=type(doc).__name__+(' '+str(doc)[:90] if isinstance(doc,ValueError) else '')
-        c.execute('''INSERT INTO monitored VALUES(?,?,?,NULL,?,1) ON CONFLICT(url) DO UPDATE SET
+        c.execute('''INSERT INTO monitored VALUES(?,?,?,NULL,?,1) ON CONFLICT(url,kind) DO UPDATE SET
             failures=failures+1,last_attempt=excluded.last_attempt,error=excluded.error''',(src['url'],src['adapter'],now(),err))
         return
     c.execute('INSERT OR REPLACE INTO monitored VALUES(?,?,?,?,NULL,0)',(src['url'],src['adapter'],now(),now()))
@@ -160,17 +166,25 @@ def read(src):
     except Exception as exc:return exc
 
 def each(c,sources,process):
+    import revision,evidencia
+    sources=list(sources)
     with ThreadPoolExecutor(5) as pool:
         for src,doc in zip(sources,pool.map(read,sources)):
+            origin=dict(url=src['url'],adapter=src['adapter'])
             if not isinstance(doc,Exception):
                 c.execute('SAVEPOINT one_source')
-                try:process(c,src,doc)
+                token=evidencia.source.set(doc[0])
+                try:
+                    process(c,src,doc)
+                    revision.recovered(c,origin)
                 except Exception as exc:
                     c.execute('ROLLBACK TO one_source')
                     doc=exc
-                    hold(c,'source',src['url'],type(exc).__name__,{'adapter':src['adapter']})
-                finally:c.execute('RELEASE one_source')
-            monitored(c,src,doc)
+                    hold(c,'source',origin['url'],type(exc).__name__,{'adapter':origin['adapter']})
+                finally:
+                    evidencia.source.reset(token)
+                    c.execute('RELEASE one_source')
+            monitored(c,origin,doc)
             c.commit()
             if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
 
@@ -377,27 +391,37 @@ def watch(c,src,doc):
         from defusedxml import ElementTree
         xml=estilos.fetch(url,binary=True)[0]
         links=[(n.findtext('title') or '',n.findtext('link') or '') for n in ElementTree.fromstring(xml).findall('.//item')]
-    else:links=[(plain(a),a['href']) for a in soup.select('a[href]')]
-    count=0
+    else:
+        links=[(plain(a),a['href']) for a in soup.select('a[href]')
+               if not a.find_parent(['nav','header','footer','aside']) and not a.find_parent(attrs={'role':'navigation'})]
+    import revision
+    seen=set()
     for title,href in links:
-        if not re.search(r'(?:ganador|premiad|premio|emprend|startup|start-up|hackathon|hackudc|guanyador|premi\b|emprèn|winner|finalista)',title,re.I):continue
         target=descubrir.public_url(href,url)
-        if target and 8<len(title)<240:
-            hold(c,'startup' if 'mlh.io' not in url and 'mlh.com' not in url and 'gpul.org' not in url else 'event',target,'candidate',dict(source=url,quote=title))
-            count+=1
-        if count>=15:break
+        if not target or target in seen or revision.noise(title,target,url,descubrir.today()):continue
+        kind='event' if re.search(r'hackath[oó]n|hackudc|\bctf\b',title,re.I) else 'startup'
+        hold(c,kind,target,'candidate',dict(source=url,quote=title,organization_id=src.get('organization_id')))
+        seen.add(target)
+        if len(seen)>=15:break
 
 def refresh(c):
-    config=json.loads(CONFIG.read_text())
+    import operacion,revision
+    operacion.begin(c)
+    c.commit()
+    config=revision.approved(c,json.loads(CONFIG.read_text()))
     for source in config['watch']:
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
-    for name,handler in [('directories',directories),('events',event),('startups',startup),('watch',watch)]:
-        each(c,config[name],handler)
-        c.commit()
-    channels(c,config)
+    errors={}
+    for name,handler in [('directories',directories),('events',event),('startups',startup),
+                         ('watch',watch),('channels',channels),('review',revision.revisit)]:
+        try:
+            if name in ('channels','review'):handler(c,config)
+            else:each(c,config[name],handler)
+            c.commit()
+        except Exception as exc:
+            c.rollback()
+            errors[name]=type(exc).__name__
+    operacion.suggestions(c)
     c.commit()
-    for group in ('directories','events','startups'):
-        if not any(c.execute('SELECT 1 FROM monitored WHERE url=? AND failures=0',(src['url'],)).fetchone()
-                   for src in config[group]):
-            raise RuntimeError('No se pudo actualizar '+group)
+    return operacion.result(c,errors)

@@ -22,6 +22,9 @@ def validate(url):
 def enqueue(c,url,kind):
     if kind not in ('organization','event','startup','auto'):raise ValueError('Tipo')
     url=validate(url)
+    existing=c.execute("""SELECT id FROM submissions WHERE url=? AND kind=? AND status IN ('queued','quarantine')
+                          ORDER BY created_at LIMIT 1""",(url,kind)).fetchone()
+    if existing:return existing[0]
     if c.execute("SELECT count(*) FROM submissions WHERE status='queued'").fetchone()[0]>=100:raise ValueError('Cola llena')
     ident=secrets.token_urlsafe(20)
     c.execute("INSERT INTO submissions(id,url,kind,status) VALUES(?,?,?,'queued')",(ident,url,kind))

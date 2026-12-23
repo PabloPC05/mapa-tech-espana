@@ -22,14 +22,16 @@ def migrate(apply=False):
             shutil.copy2(ROOT/filename,work/filename)
         with closing(db.connect(work/'catalog.sqlite3')) as c:
             student.setup(c)
-            student.refresh(c)
+            attempt=student.refresh(c)
+            if not attempt['completo']:print('Rastreo incompleto',attempt['gruposFallidos'])
             hygiene.maintain(c,datetime.now(timezone.utc))
             c.commit()
             db.check(c)
             counts=release.publish(c,work,migrate=True)
             print('Antes',len(json.loads((ROOT/'agenda.json').read_text())['events']),'Después',counts)
             if not apply:return
-            c.executemany('INSERT OR REPLACE INTO jobs VALUES(?,?)',[(k,student.now()) for k in ('student_enabled','student_full')])
+            c.execute("INSERT OR REPLACE INTO jobs VALUES('student_enabled',?)",(student.now(),))
+            if attempt['completo']:c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(student.now(),))
             c.commit()
             with closing(sqlite3.connect(live)) as dest:
                 c.backup(dest)

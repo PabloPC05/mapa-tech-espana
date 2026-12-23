@@ -1,0 +1,259 @@
+"""Revisión privada de propuestas. Ejecutar bajo el bloqueo del actualizador."""
+from contextlib import closing
+from hashlib import sha256
+from urllib.parse import urldefrag
+import argparse,json,re
+import db,student,submit
+
+
+def identity(kind,source,reason,row):
+    # La cita, publicidad y demás metadatos volátiles no identifican una sesión.
+    subject=row.get('sourceId') or row.get('id') or row.get('name')
+    if reason in ('candidate','model_review'):subject=row.get('organization_id')
+    if kind=='source':reason,subject='source',row.get('adapter')
+    return student.key(kind,urldefrag(source)[0].rstrip('/'),reason,subject)
+
+
+def setup(c):
+    c.execute('''CREATE TABLE IF NOT EXISTS decisions(ticket TEXT PRIMARY KEY,decision TEXT NOT NULL,
+        actor TEXT NOT NULL,reason TEXT NOT NULL,decided_at TEXT NOT NULL,entity TEXT,snapshot TEXT NOT NULL)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS approved_sources(kind TEXT,id TEXT,source TEXT NOT NULL,
+        PRIMARY KEY(kind,id))''')
+    c.execute('CREATE INDEX IF NOT EXISTS submissions_lookup ON submissions(url,kind,status)')
+    if 'identity_key' in {r[1] for r in c.execute('PRAGMA table_info(review_queue)')}:return
+    c.execute('SAVEPOINT queue_schema')
+    try:
+        c.execute('ALTER TABLE review_queue ADD COLUMN identity_key TEXT')
+        for name in ('last_check','digest','title'):
+            c.execute(f'ALTER TABLE review_queue ADD COLUMN {name} TEXT')
+        c.execute('CREATE UNIQUE INDEX review_identity ON review_queue(identity_key)')
+        for q in c.execute('SELECT * FROM review_queue ORDER BY created DESC,rowid DESC').fetchall():
+            key=identity(q['kind'],q['source'],q['reason'],json.loads(q['draft']))
+            if not c.execute('UPDATE OR IGNORE review_queue SET identity_key=? WHERE id=?',(key,q['id'])).rowcount:
+                close(c,'cola:'+q['id'],'rejected','sistema','duplicado')
+    except Exception:
+        c.execute('ROLLBACK TO queue_schema')
+        raise
+    finally:c.execute('RELEASE queue_schema')
+
+
+def hold(c,kind,source,reason,row):
+    key=identity(kind,source,reason,row)
+    draft=json.dumps(row,ensure_ascii=False,sort_keys=True)
+    old=c.execute('SELECT * FROM review_queue WHERE identity_key=?',(key,)).fetchone()
+    if old:
+        done=c.execute("SELECT decision FROM decisions WHERE ticket=?",('cola:'+old['id'],)).fetchone()
+        if not done:
+            c.execute('UPDATE review_queue SET draft=?,reason=?,source=? WHERE id=?',(draft,reason,source,old['id']))
+            return
+        if done[0]!='recovered' and json.loads(old['draft'])==row:return
+        c.execute('UPDATE review_queue SET identity_key=NULL WHERE id=?',(old['id'],))
+    ident=student.key(key,old['id'] if old else None,draft)
+    c.execute('INSERT INTO review_queue(id,kind,source,reason,draft,created,identity_key) VALUES(?,?,?,?,?,?,?)',
+              (ident,kind,source,reason,draft,student.now(),key))
+
+
+PENDING="""SELECT 'cola:'||id ticket,kind,source,reason,draft,created FROM review_queue
+    UNION ALL SELECT 'alta:'||id,kind,url,'external',draft_json,created_at FROM submissions WHERE status='quarantine'
+    UNION ALL SELECT 'revision:'||r.id,CASE WHEN r.event_id IS NOT NULL THEN 'event'
+        WHEN r.organization_id IS NOT NULL THEN 'organization' ELSE 'startup' END,
+        coalesce(json_extract(r.payload,'$.url'),e.source_url,o.source_url,s.source_url),
+        r.reason,r.payload,r.changed_at FROM revisions r
+        LEFT JOIN events e ON r.event_id=e.id LEFT JOIN organizations o ON r.organization_id=o.id
+        LEFT JOIN startups s ON r.startup_id=s.id WHERE r.status='quarantine'"""
+OPEN=f"SELECT * FROM ({PENDING}) p WHERE NOT EXISTS(SELECT 1 FROM decisions d WHERE d.ticket=p.ticket)"
+
+
+def sizes(c):
+    counts=dict(cola=0,alta=0,revision=0)
+    counts.update(c.execute(f"SELECT substr(ticket,1,instr(ticket,':')-1),count(*) FROM ({OPEN}) GROUP BY 1"))
+    counts['descarga']=c.execute("SELECT count(*) FROM submissions WHERE status='queued'").fetchone()[0]
+    return counts
+
+
+def view(c,ticket):
+    row=c.execute(OPEN+' AND ticket=?',(ticket,)).fetchone()
+    if not row:raise ValueError('Propuesta inexistente o ya resuelta')
+    item=dict(row)
+    item['draft']=json.loads(item['draft'] or '{}')
+    if ticket.startswith('cola:'):
+        item['page']=dict(c.execute('SELECT title,digest,last_check FROM review_queue WHERE id=?',
+                                    (ticket.split(':')[1],)).fetchone())
+    return item
+
+
+def close(c,ticket,decision,actor,reason,entity=None):
+    item=view(c,ticket)
+    if item['reason']=='changed_session':raise ValueError('Cambio de sesión reservado al adaptador de ediciones')
+    if not actor.strip() or not reason.strip():raise ValueError('Faltan responsable o motivo')
+    c.execute('INSERT INTO decisions VALUES(?,?,?,?,?,?,?)',
+              (ticket,decision,actor,reason,student.now(),entity,json.dumps(item,ensure_ascii=False)))
+    if ticket.startswith('alta:'):
+        c.execute("UPDATE submissions SET status=? WHERE id=?",(decision,ticket.split(':',1)[1]))
+
+
+def recovered(c,src):
+    for r in c.execute("""SELECT id FROM review_queue q WHERE kind='source' AND source=?
+           AND json_extract(draft,'$.adapter')=? AND NOT EXISTS
+           (SELECT 1 FROM decisions WHERE ticket='cola:'||q.id)""",(src['url'],src['adapter'])).fetchall():
+        close(c,'cola:'+r[0],'recovered','sistema','lectura correcta')
+
+
+def noise(title,target,source,today):
+    if not 8<len(title)<240 or urldefrag(target)[0].rstrip('/')==urldefrag(source)[0].rstrip('/'):return True
+    if not re.search(r'hackath[oó]n|hackudc|\bctf\b|start[- ]?up|emprendimiento universitario|spin.off',title,re.I):return True
+    if re.search(r'ganador|winner|premiad|guanyador|finalista|crónica|ediciones anteriores|past editions|'
+                 r'resultados|recap|celebrouse|se celebró|pasada fin de semana|took place',title+' '+target,re.I):return True
+    years=re.findall(r'(?<!\d)20\d\d(?!\d)',title+' '+target)
+    return bool(years and max(map(int,years))<today.year)
+
+
+def clean(c,stamp):
+    for q in c.execute(OPEN+" AND reason!='changed_session'").fetchall():
+        ticket=q['ticket']
+        if q['reason']=='candidate':
+            draft=json.loads(q['draft'])
+            if noise(draft.get('quote',''),q['source'],draft.get('source',''),stamp.date()):
+                close(c,ticket,'rejected','sistema','índice, premio o edición pasada')
+                continue
+        if c.execute("SELECT julianday(?)-julianday(?)>=90",(stamp.isoformat(),q['created'])).fetchone()[0]:
+            close(c,ticket,'expired','sistema','90 días en revisión')
+
+
+def inspect_candidate(c,src,doc):
+    """Actualizar un borrador de un índice sin otorgar autoridad al enlace."""
+    digest=sha256(str(doc[2]).encode()).hexdigest()
+    if digest==src['digest']:return
+    title=doc[2].find('h1') or doc[2].title
+    name=student.plain(title)[:170] if title else None
+    c.execute("UPDATE review_queue SET digest=?,title=? WHERE id=?",(digest,name,src['ticket']))
+
+
+def revisit(c,config):
+    """Los enlaces de canales acreditados pasan por el mismo adaptador que el canal."""
+    links=[]
+    drafts=[]
+    for q in c.execute("""SELECT q.* FROM review_queue q WHERE reason='candidate'
+            AND NOT EXISTS(SELECT 1 FROM decisions WHERE ticket='cola:'||q.id)
+            AND NOT EXISTS(SELECT 1 FROM attempts WHERE url=q.source) ORDER BY last_check,created LIMIT 10""").fetchall():
+        draft=json.loads(q['draft'])
+        sources=c.execute("""SELECT ch.*,o.name FROM organization_channels ch
+            JOIN organizations o ON o.id=ch.organization_id WHERE ch.enabled AND ch.verified_at IS NOT NULL
+            AND o.status='active' AND ch.url=? AND (? IS NULL OR ch.organization_id=?)""",
+            (draft.get('source'),draft.get('organization_id'),draft.get('organization_id'))).fetchall()
+        if q['kind']=='event' and len(sources)==1:
+            links.append(dict(sources[0],url=q['source'],adapter='detail'))
+        else:
+            drafts.append(dict(url=q['source'],adapter='candidate',digest=q['digest'],ticket=q['id']))
+        c.execute('UPDATE review_queue SET last_check=? WHERE id=?',(student.now(),q['id']))
+    if links:student.each(c,links,student.structured)
+    if drafts:student.each(c,drafts,inspect_candidate)
+    # La prueba procede de esta pasada y de los adaptadores, nunca del borrador.
+    for q in c.execute(OPEN+""" AND ticket LIKE 'cola:%' AND reason IN
+            ('candidate','chapter_mismatch','organizer_mismatch','calendar_organizer')""").fetchall():
+        table=student.TABLE.get(q['kind'])
+        if not table:continue
+        matches=c.execute(f"""SELECT DISTINCT e.id,e.name FROM {table} e JOIN observations o ON
+            o.collection=? AND e.id=o.id WHERE e.status='active' AND e.source_url=? AND EXISTS(
+            SELECT 1 FROM evidence WHERE {q['kind']}_id=e.id AND field_path='eligibility')""",
+            (table,q['source'])).fetchall()
+        draft=json.loads(q['draft'])
+        if len(matches)==1 and (not draft.get('name') or draft['name']==matches[0]['name']):
+            close(c,q['ticket'],'verified','sistema','verificado por el adaptador',matches[0]['id'])
+
+
+def approved(c,config):
+    for kind,raw in c.execute('SELECT kind,source FROM approved_sources'):
+        group='directories' if kind=='organization' else student.TABLE[kind]
+        src=json.loads(raw)
+        if not any(r.get('id')==src['id'] for r in config[group]):config[group].append(src)
+    return config
+
+
+def approve(c,ticket,actor,reason,fields):
+    """El revisor aporta citas de la convocatoria. No se copian campos de un modelo."""
+    q=view(c,ticket)
+    if q['reason']=='changed_session' or q['kind']=='source':raise ValueError('Propuesta no aprobable')
+    kind=fields.get('tipo') or (q['draft'].get('type') if q['kind']=='auto' else q['kind'])
+    if kind not in student.TABLE or q['kind'] not in ('auto',kind):raise ValueError('Falta el tipo correcto')
+    url=submit.validate(q['source'])
+    doc=student.document(url)
+    submit.validate(doc[0])
+    name=fields.get('nombre')
+    quote=fields.get('cita')
+    if not name or not quote or name not in doc[1] or quote not in doc[1]:raise ValueError('Faltan nombre y cita literales')
+    if not re.search(r'estudiant|alumn|student|estudant|universitari|on campus|bachillerato|ciclos formativos',quote,re.I):
+        raise ValueError('Cita sin vínculo estudiantil explícito')
+    table=student.TABLE[kind]
+    targets=c.execute(f'SELECT id FROM {table} WHERE source_url=? AND name=?',(doc[0],name)).fetchall()
+    if len(targets)>1:raise ValueError('Identidad ambigua')
+    ident=targets[0][0] if targets else student.key(kind,doc[0],name)
+    src=dict(url=url,id=ident,name=name,quote=quote,adapter='reviewed')
+    if kind=='event':
+        if not fields.get('ciudad') or not fields.get('fechas'):raise ValueError('Faltan ciudad y fechas literales')
+        import panorama
+        src.update(city=fields['ciudad'],dates=fields['fechas'],type=panorama.category(name),adapter='event')
+        handler=student.event
+    elif kind=='organization':
+        if not fields.get('clase'):raise ValueError('Falta la clase de organización')
+        src.update(kind=fields['clase'],university=fields.get('universidad'),city=fields.get('ciudad'),links=[doc[0]])
+        handler=student.directories
+    else:
+        if not all(fields.get(k) for k in ('universidad','programa','etapa','cita_etapa')):raise ValueError('Faltan datos de origen y etapa')
+        if fields['etapa'] not in ('proyecto','pre-seed','constituida'):raise ValueError('Etapa no válida')
+        src.update(university=fields['universidad'],program=fields['programa'],stage=fields['etapa'],stageQuote=fields['cita_etapa'])
+        ident=src['id']=student.key('startup',name,src['university'])
+        handler=student.startup
+    if any(v and v not in doc[1] for v in (src.get('city'),src.get('university'))):raise ValueError('Ciudad o universidad sin cita')
+    if ticket.startswith('revision:'):
+        original=c.execute(f"SELECT {kind}_id FROM revisions WHERE id=?",(ticket.split(':')[1],)).fetchone()
+        if original[0]!=ident:raise ValueError('La ficha no coincide con la revisión')
+    c.execute('SAVEPOINT approval')
+    try:
+        c.execute('DELETE FROM observations')
+        handler(c,src,doc)
+        if not c.execute('SELECT 1 FROM observations WHERE collection=? AND id=?',(table,ident)).fetchone():
+            raise ValueError('Sin verificación nueva de esta ficha')
+        c.execute('INSERT OR REPLACE INTO approved_sources VALUES(?,?,?)',(kind,ident,json.dumps(src)))
+        c.execute("INSERT OR IGNORE INTO origins VALUES(?,?,'manual')",(table,ident))
+        close(c,ticket,'approved',actor,reason,ident)
+    except Exception:
+        c.execute('ROLLBACK TO approval')
+        raise
+    finally:c.execute('RELEASE approval')
+
+
+def main():
+    import actualizar
+    parser=argparse.ArgumentParser(description=__doc__)
+    commands=parser.add_subparsers(dest='action',required=True)
+    commands.add_parser('listar')
+    for action in ('ver','aprobar','rechazar'):
+        cmd=commands.add_parser(action)
+        cmd.add_argument('ticket')
+        if action!='ver':
+            cmd.add_argument('--responsable',required=True)
+            cmd.add_argument('--motivo',required=True)
+        if action=='aprobar':
+            for field in ('tipo','nombre','cita','clase','ciudad','fechas','universidad','programa','etapa','cita-etapa'):
+                cmd.add_argument('--'+field)
+    args=parser.parse_args()
+    with actualizar.lock(),closing(db.connect(submit.DATABASE)) as c:
+        student.setup(c)
+        try:
+            if args.action=='listar':
+                out=[dict(r) for r in c.execute(f'SELECT ticket,kind,source,reason,created FROM ({OPEN}) ORDER BY created')]
+            elif args.action=='ver':
+                done=c.execute('SELECT * FROM decisions WHERE ticket=?',(args.ticket,)).fetchone()
+                out=dict(done) if done else view(c,args.ticket)
+                if done:out['snapshot']=json.loads(out['snapshot'])
+            else:
+                if args.action=='aprobar':approve(c,args.ticket,args.responsable,args.motivo,vars(args))
+                else:close(c,args.ticket,'rejected',args.responsable,args.motivo)
+                out=dict(c.execute('SELECT * FROM decisions WHERE ticket=?',(args.ticket,)).fetchone())
+            c.commit()
+            print(json.dumps(out,ensure_ascii=False,indent=2))
+        except ValueError as exc:parser.error(str(exc))
+
+
+if __name__=='__main__':main()
