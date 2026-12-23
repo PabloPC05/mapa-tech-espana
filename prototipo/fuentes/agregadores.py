@@ -26,8 +26,8 @@ import student
 ROOTS = 16
 LIMIT = 28
 DOMAIN = 5
-AGENDA_ROOTS = 4
-AGENDA_DETAILS = 6
+AGENDA_ROOTS = 10
+AGENDA_DETAILS = 18
 AGENDA_TIMEOUT = 23
 HACK = re.compile(r'\b(?:hack(?!er\b)\w*|datath[oó]n|game ?jam|femhack|ctfs?)\b',re.I)
 MEETING = re.compile(r'\b(?:taller\w*|workshop|encuentro|jornadas?|meetup|concurso|competici[oó]n|'
@@ -76,7 +76,7 @@ CAMPUS_PUBLIC = re.compile(
     r'\b(?:(?:destinad[ao]s? a|orientad[ao]s? hacia|dirigid[oa]s? principalmente al?|'
     r'destinatarios?:|dirigid[ao]:) (?:los |el )?(?:estudiantes|alumnado|alumnos)|'
     r'actividad adecuada para público:? (?:bachillerato, |general y )?universitario|'
-    r'dirigid[ao]s? al personal investigador, estudiantado|hemos invitado a estudiantes|'
+    r'dirigid[ao]s? al personal investigador, estudiantado|'
     r'reuniremos a (?:\w+, ){1,3}estudiantes|'
     r'reúne a participantes con perfiles diversos, desde estudiantes|'
     r'(?:equipos de estudiantes deberán|\d+ alumnos competirán))\b',re.I)
@@ -99,6 +99,7 @@ def campus_scope(name,text,row,mark,organizations):
         for sentence in re.split(r'(?<=[.!?])\s+',part):
             if re.search(r'créditos?|\bECTS\b|tarifa|descuent|becas?|\bno\b|pasad[ao]',sentence,re.I):continue
             if re.search('anterior',sentence,re.I) and not re.match('en esta edición,',sentence,re.I):continue
+            if re.search(r'\b(?:primaria|infantil)\b',sentence,re.I):continue
             quote = ediciones.audience(sentence)
             if not quote and (match:=CAMPUS_PUBLIC.search(sentence)):quote = match[0]
             if quote:
@@ -540,7 +541,7 @@ def read_batch(sources,agenda):
             yield from zip(sources,pool.map(canales.read,sources))
         return
     # Dos tandas por ciclo. Los hilos tardíos solo descargan, nunca acceden a SQLite.
-    pool = ThreadPoolExecutor(AGENDA_DETAILS)
+    pool = ThreadPoolExecutor(6)
     try:
         tasks = [pool.submit(read_agenda,src) for src in sources]
         done,_ = wait(tasks,timeout=AGENDA_TIMEOUT)

@@ -6,7 +6,9 @@ Prueba de lectura sin sesión ni modelo sobre una copia de la base de la segunda
 
 En siete llamadas seguidas a `agregadores.refresh`, con solo las 28 raíces nuevas y la cola de agregadores vacía, el catálogo activo de la copia pasó de **13 a 14**. La olimpiada de Sevilla entró en la sexta llamada. La datathon de UCLM quedó en revisión por sus tres sedes. Se leyeron 28 índices y 41 fichas, sin fallos. Las 187 pistas restantes se quedaron en cola. Solo se midió el coste añadido, sin repetir el rastreo de canales.
 
-Cada ciclo admite cuatro índices y seis fichas, como máximo dos fichas por dominio. Los índices más antiguos tienen prioridad. Los lotes de red tienen 23 s de espera cada uno. Una descarga tardía puede acabar en segundo plano, sin escribir en SQLite. El tiempo no incluye un límite estricto para el análisis local o el cierre del intérprete.
+> Al integrar se subió el cupo a diez índices y 18 fichas por ciclo y se excluyó la enseñanza primaria. El encuentro de robótica de la UCLM ya no entra, así que quedan 13 de las 14 altas descritas.
+
+La medición admitía por ciclo cuatro índices y seis fichas, como máximo dos fichas por dominio. Los índices más antiguos tienen prioridad. Los lotes de red tienen 23 s de espera cada uno. Una descarga tardía puede acabar en segundo plano, sin escribir en SQLite. El tiempo no incluye un límite estricto para el análisis local o el cierre del intérprete.
 
 | Ciclo | Lecturas lógicas | Solicitudes HTTP incluidas redirecciones y robots | Segundos |
 |---|---:|---:|---:|

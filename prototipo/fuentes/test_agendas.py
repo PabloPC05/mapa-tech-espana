@@ -119,6 +119,11 @@ class Agendas(TestCase):
             with self.subTest(text=text):self.assertEqual(self.ingest(description=text),'discarded')
         self.assertEqual(self.ingest(description='Competición CTF organizada por alumnos y egresados de la EPSC'),'review')
 
+    def test_primary_school_is_not_student_scene(self):
+        for text,ok in [('Dirigido a estudiantes de Educación Primaria.',False),('Dirigido a estudiantes del grado.',True)]:
+            scope = agg.campus_scope('Taller de robótica',text,{},agg.ediciones.Markup('',''),{})
+            self.assertEqual(bool(scope),ok,text)
+
     def test_excluded_even_with_audience(self):
         for title in ['Tesis doctoral de informática','Seminario de investigación en IA',
                       'Jornada de puertas abiertas de informática','Taller de teatro con IA',
