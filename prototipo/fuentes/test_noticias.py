@@ -91,14 +91,15 @@ class News(TestCase):
         event, = release.rows(self.c)['events']
         self.assertEqual((event['city'],event['start']),('Gandia','2026-11-24'))
 
-    def test_article_chooses_site_even_when_article_has_all_fields(self):
+    def test_article_keeps_site_and_can_be_the_call(self):
         self.assertEqual(self.visit(NEWS,ARTICLE),'lead')
         self.assertEqual(tuple(self.c.execute("SELECT url,parent FROM news_pages WHERE kind='series'").fetchone()),
                          (HACK,NEWS))
         self.assertEqual(self.c.execute("SELECT published FROM news_pages WHERE url=?",(NEWS,)).fetchone()[0],
                          '2026-10-15')
-        self.assertEqual(self.visit(CTF,PAGE.replace('</article>','<a href="'+HACK+'">Web oficial</a></article>')),'lead')
         self.assertFalse(release.rows(self.c)['events'])
+        # Una convocatoria completa se publica aunque enlace además su web.
+        self.assertEqual(self.visit(CTF,PAGE.replace('</article>','<a href="'+HACK+'">Web oficial</a></article>')),'verified')
 
     def test_report_and_edition_link_do_not_publish(self):
         report = """<h1>Dos equipos de la ETSII, primero y segundo en la competición nacional de ciberseguridad Al-Zahira CTF</h1>
@@ -139,9 +140,9 @@ class News(TestCase):
             raise ValueError()
         with patch.object(n,'read',side_effect=read):
             stats = n.refresh(self.c,cfg)
-        self.assertEqual((stats['reads'],stats['lead'],stats['failed']),(4,1,3))
+        self.assertEqual((stats['reads'],stats['lead'],stats['failed']),(n.PER_DOMAIN+2,1,n.PER_DOMAIN+1))
         rows = list(n.select(self.c,set()))
-        self.assertEqual(sum(r['url'].startswith(FIB) for r in rows),2)
+        self.assertEqual(sum(r['url'].startswith(FIB) for r in rows),n.PER_DOMAIN)
         self.assertTrue(all(not r['last_read'] for r in rows))
         self.assertFalse(self.c.execute('PRAGMA foreign_key_check').fetchall())
 

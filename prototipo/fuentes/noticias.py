@@ -23,8 +23,8 @@ import panorama
 import student
 
 # Una sola tanda. Cada etapa conserva su cupo aunque se llene otra cola.
-QUOTAS = {'home': 5, 'index': 10, 'article': 7, 'series': 3}
-PER_DOMAIN = 2
+QUOTAS = {'home': 8, 'index': 24, 'article': 32, 'series': 8}
+PER_DOMAIN = 3
 TIMEOUT = 35
 INDEX = re.compile(r'\b(?:not[ií]ci[ae]s|actuali[dt]a[dt]e?|novas|news|agenda|eventos|'
                    r'sala de pre[nm]sa|rss|novedades|novetats)\b',re.I)
@@ -329,8 +329,9 @@ def detail(c,row,doc,blocked):
         sites = list(dict.fromkeys(targets(url,body,title)))[:3]
         if sites:
             for target in sites:enqueue(c,target,'series',url,0,title)
-            return 'lead'
-        return save(c,doc,notice(doc,day),blocked)
+        # La noticia puede ser también la convocatoria. El enlace no la sustituye.
+        result = save(c,doc,notice(doc,day),blocked)
+        return 'lead' if sites and result=='discarded' else result
 
     # Una pista privada no ocupa turno en event_series. La promoción la hace
     # ediciones.learn solo cuando la ficha tiene evidencia y pasa el deduplicador.
@@ -366,9 +367,11 @@ def select(c,blocked):
     counts = Counter()
     budget = QUOTAS.copy()
     # Las revisiones activas van primero. Después, el turno más antiguo, incluidos
-    # intentos fallidos. Una página nueva no adelanta indefinidamente a las viejas.
+    # intentos fallidos. Entre las noticias sin leer va delante la más reciente, porque
+    # es la que puede convocar algo futuro. Las leídas ya no compiten hasta su plazo.
     for row in c.execute("""SELECT * FROM news_pages WHERE next_read IS NULL OR next_read<=?
-        ORDER BY coalesce(result IN ('verified','doubt'),0) DESC, next_read,key""",(student.now(),)):
+        ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,
+        CASE WHEN last_read IS NULL AND kind='article' THEN published END DESC,next_read,key""",(student.now(),)):
         k = row['kind'] if row['kind'] in budget else 'index'
         if not budget[k] or row['key'] in blocked:continue
         host = domain(row['url'])
@@ -414,7 +417,7 @@ def refresh(c,config):
     blocked.update(canales.canonical(url) for url, in c.execute('SELECT url FROM attempts'))
     rows = list(select(c,blocked))
     stats = Counter(reads=len(rows))
-    pool = ThreadPoolExecutor(7)
+    pool = ThreadPoolExecutor(12)
     try:
         tasks = [pool.submit(read,row) for row in rows]
         done,_ = wait(tasks,timeout=TIMEOUT)
