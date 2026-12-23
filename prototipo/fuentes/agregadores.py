@@ -244,7 +244,7 @@ def extract(doc):
     if not isinstance(name,str) or len(name)>170:return
     if row and title and estilos.norm(name)!=estilos.norm(title):return
     if not row and (len(body.select('h1'))>1 or body.select_one('article + article')):return
-    if not relevant(name or text[:130]) or ediciones.WITHDRAWN.search(text) or conectores.EXCLUDE.search(name):return
+    if not relevant(name or text[:130]) or ediciones.withdrawn({'name':name},text) or conectores.EXCLUDE.search(name):return
     if CANCELLED.search(student.plain(soup)):return
     ld = (row,mark) if row else None
     scope = ediciones.eligibility({},text,ld,name)
@@ -288,7 +288,8 @@ def ingest(c,doc,blocked=()):
     key = canales.canonical(item['url'])
     if key in blocked:return 'duplicate'
     matches = []
-    for old in c.execute("""SELECT id,name,start,source_url,status,status_reason,organization_id,series_id,
+    for old in c.execute("""SELECT id,name,start,source_url,status,status_reason,organization_id,
+                         json_extract(payload,'$.seriesId') series_id,
                          json_extract(payload,'$.city') city FROM events
                          WHERE status!='archived' OR start=?""",(item.get('start'),)):
         same = canales.canonical(old['source_url'])==key
@@ -318,7 +319,7 @@ def doubt(c,src,doc,result):
     """Una página que ya no respalda su ficha la retira. Sin cancelación expresa, a la segunda lectura."""
     keys = {canales.canonical(src['url']),canales.canonical(doc[0])}
     rows = [r['id'] for r in c.execute("""SELECT id,source_url FROM events WHERE status='active'
-            AND organization_id IS NULL AND series_id IS NULL AND end>=?""",(str(descubrir.today()),))
+            AND organization_id IS NULL AND json_extract(payload,'$.seriesId') IS NULL AND end>=?""",(str(descubrir.today()),))
             if canales.canonical(r['source_url']) in keys]
     if not rows:return result
     states = {str(row.get('eventStatus')).split('/')[-1] for row in panorama.structured(str(doc[2]))}
@@ -394,7 +395,7 @@ def refresh(c,config):
     blocked = set(roots)
     blocked.update(canales.canonical(e['url']) for e in config.get('events',[]) if e.get('url'))
     blocked.update(canales.canonical(r[0]) for r in c.execute("""SELECT source_url FROM events
-        WHERE status='active' AND (organization_id IS NOT NULL OR series_id IS NOT NULL)"""))
+        WHERE status='active' AND (organization_id IS NOT NULL OR json_extract(payload,'$.seriesId') IS NOT NULL)"""))
     stats = Counter()
     seen = set()
     due = c.execute("""SELECT * FROM aggregate_pages WHERE next_read IS NULL OR next_read<=?

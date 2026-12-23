@@ -115,14 +115,26 @@ class Indexes(TestCase):
         self.assertFalse(self.events())
         self.assertEqual(len(self.c.execute('SELECT 1 FROM events').fetchall()),1)
 
+    def test_learned_series_defers_to_the_adapter_that_reads_it(self):
+        import ediciones
+        self.crawl({ULL:ld(dict(EVENT,name='Hackathon FP UP',url=FP)),FP:DUALIZA})
+        def track(page):
+            self.clock += timedelta(days=1)
+            for src in ediciones.sources(self.c,{'events':[]}):ediciones.follow(self.c,src,doc(FP,page))
+            return self.c.execute('SELECT status,state,start FROM events').fetchone()
+        # El extractor de series no entiende el municipio de esta ficha. No la retira.
+        self.assertEqual(tuple(track(DUALIZA)),('active','confirmed','2027-01-19'))
+        self.assertEqual(self.c.execute('SELECT origin FROM event_series').fetchone()[0],'discovered')
+        self.assertEqual(track(DUALIZA.replace('<p>19','<p>El evento ha sido cancelado.</p><p>19'))['state'],'cancelled')
+
     def test_series_and_channels(self):
         self.assertEqual(self.crawl({ULL:ld(EVENT)},events=[{'url':OITF}]),[ULL])
         agg.ingest(self.c,doc(FP,DUALIZA))
-        self.c.execute("UPDATE events SET series_id='fpup'")
+        self.c.execute("UPDATE events SET series_id='fpup',payload=json_set(payload,'$.seriesId','fpup')")
         self.assertEqual(agg.ingest(self.c,doc(FP,DUALIZA.replace('19 de enero','26 de enero'))),'duplicate')
         self.assertEqual(self.events()[0]['start'],'2027-01-19')
         org = student.organization(self.c,(ULL,'Club de estudiantes',None),'Club','Club','Club de estudiantes')
-        self.c.execute('UPDATE events SET series_id=NULL,organization_id=?',(org,))
+        self.c.execute('UPDATE events SET series_id=NULL,organization_id=?,payload=json_remove(payload,"$.seriesId")',(org,))
         self.assertEqual(agg.ingest(self.c,doc(ULL+'otra',DUALIZA)),'duplicate')
         self.assertEqual(self.events()[0]['organizationId'],org)
 

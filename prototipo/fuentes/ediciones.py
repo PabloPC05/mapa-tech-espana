@@ -863,6 +863,20 @@ def edition_link(src,doc):
     return next(iter(links.items()),None)
 
 
+def delegated(c,src):
+    """La edición vigente la mantiene el canal o agregador que la verificó.
+
+    Sus reglas leen datos que este extractor puede no reconocer. Hasta que acabe,
+    la serie solo atiende a una cancelación expresa. Después busca la siguiente.
+    Si nadie la ha verificado en una semana, la serie se hace cargo.
+    """
+    import student
+    return src['_tracked']=='discovered' and c.execute("""SELECT 1 FROM events WHERE series_id=?
+        AND status='active' AND end>=? AND json_extract(payload,'$.seriesId') IS NULL
+        AND julianday(verified_at)>julianday(?)-7""",
+        (src['series'],str(descubrir.today()),student.now())).fetchone()
+
+
 def follow(c,src,doc):
     import student
     if not official(src,doc,src['url']):
@@ -878,8 +892,16 @@ def follow(c,src,doc):
         doc=doc[0],doc[1],BeautifulSoup(doc[1],'html.parser')
     try:
         # Una cancelación en la página de referencia tiene prioridad sobre los enlaces.
-        ld=structured(src,doc[2]) if doc[2] else None
-        dates=schedule(src,doc[1],doc[2],ld) if doc[2] else []
+        try:
+            ld=structured(src,doc[2]) if doc[2] else None
+            dates=schedule(src,doc[1],doc[2],ld) if doc[2] else []
+        except Cancelled:raise
+        except Conflict:
+            if delegated(c,src):return
+            raise
+        if delegated(c,src):
+            src['_status']='active'
+            return
         if not any(d.end and d.end>=str(descubrir.today()) for d in dates):
             link=edition_link(src,doc)
             current=src.get('_edition')
