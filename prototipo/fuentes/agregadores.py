@@ -1,6 +1,6 @@
 """Índices públicos → enlaces → convocatoria. Solo el último paso puede acreditar."""
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -26,6 +26,9 @@ import student
 ROOTS = 16
 LIMIT = 28
 DOMAIN = 5
+AGENDA_ROOTS = 4
+AGENDA_DETAILS = 6
+AGENDA_TIMEOUT = 23
 HACK = re.compile(r'\b(?:hack(?!er\b)\w*|datath[oó]n|game ?jam|femhack|ctfs?)\b',re.I)
 MEETING = re.compile(r'\b(?:taller\w*|workshop|encuentro|jornadas?|meetup|concurso|competici[oó]n|'
                      r'olimp[ií]ad\w*|charla|conferencia|seminario|curso|feria|reto)\b',re.I)
@@ -43,10 +46,145 @@ def relevant(label):
            or MEETING.search(label) and (TOPIC.search(label) or descubrir.COMPUTING_TITLE.search(label)))
 
 
+# Symposium publica los eventos de cada universidad en /sitemap.xml. El índice
+# mezcla años y enlaza también a webs ajenas. Solo la ficha Event puede acreditar.
+CAMPUS_EXCLUDE = re.compile(
+    r'\b(?:tesis|doctoral(?:es)?|doctorado|graduaci[oó]n|procedimiento|tr[aá]mites?|matr[ií]cula|examen|convocatoria de becas|'
+    r'puertas abiertas|portes obertes|open day|congreso|congress|seminari\w*|investigadores|'
+    r'inscripci[oó]n (?:de |para )?(?:empresas|patrocinadores|expositores)|'
+    r'exposici[oó]n|teatro|concierto|deportiv\w*|ajedrez|innovaci[oó]n educativa|formaci[oó]n docente)\b',re.I)
+CAMPUS_TECH = re.compile(
+    r'\b(?:hackath?[oó]n\w*|datath[oó]n|ctfs?|game ?jam|cyberchallenge|install party|'
+    r'cibersegur\w+|rob[oó]tica|videojuegos?|inteligencia artificial|mlops|python|'
+    r'ia|emprend\w+|start ?ups?|inform[aáà]tica|telecomunicaciones|impresi[oó]n 3d|dise[nñ]o 3d|'
+    r'programaci[oó]n (?:con|en|de robots)|(?:concurso|competici[oó]n|olimpiada) de programaci[oó]n|'
+    r'olimpiada.*industriales?)\b',re.I)
+CAMPUS_MEETING = re.compile(
+    r'\b(?:jornadas?|conferencias?|charlas?|taller\w*|workshop|encuentro|concurso|feria|'
+    r'caf[eé] con|olimp[ií]ad\w*|competici[oó]n|reto|curso|ponencia|hackath?[oó]n\w*|'
+    r'datath[oó]n|ctfs?|game ?jam|cyberchallenge|install party)\b',re.I)
+
+
+def campus_topic(label):
+    return (not REPORT.search(label) and not CAMPUS_EXCLUDE.search(label)
+            and CAMPUS_TECH.search(label) and (CAMPUS_MEETING.search(label)
+            or re.search(r'\b(?:estudiant\w+|alumn\w+|mlops|agentes ia|robots?|datos|algoritmos?)\b',label,re.I)))
+
+
+# La mención en una tarifa, en créditos o en la biografía del ponente no vale.
+CAMPUS_PUBLIC = re.compile(
+    r'\b(?:(?:destinad[ao]s? a|orientad[ao]s? hacia|dirigid[oa]s? principalmente al?|'
+    r'destinatarios?:|dirigid[ao]:) (?:los |el )?(?:estudiantes|alumnado|alumnos)|'
+    r'actividad adecuada para público:? (?:bachillerato, |general y )?universitario|'
+    r'dirigid[ao]s? al personal investigador, estudiantado|hemos invitado a estudiantes|'
+    r'reuniremos a (?:\w+, ){1,3}estudiantes|'
+    r'reúne a participantes con perfiles diversos, desde estudiantes|'
+    r'(?:equipos de estudiantes deberán|\d+ alumnos competirán))\b',re.I)
+STUDENT_ORGANIZER = re.compile(
+    r'\borganiza(?:d[ao]s? por|n?:) (?:los |las |la |una )?(?:estudiantes|alumnos|'
+    r'(?:asociación|delegación) de (?:estudiantes|alumnos)|asociación estudiantil)\b',re.I)
+
+
+def campus_scope(name,text,row,mark,organizations):
+    description = conectores.clean(row.get('description'))
+    organizer = row.get('organizer')
+    if isinstance(organizer,dict) and isinstance(organizer.get('url'),str):
+        key = (estilos.norm(str(organizer.get('name'))),canales.canonical(organizer['url']))
+        if organizations.get(key):
+            return ('organizer',ediciones.Markup(mark.raw,mark.selector+'.organizer')),organizations[key]
+    if row.get('audience'):
+        scope = ediciones.eligibility({},'',({'audience':row['audience']},mark),name)
+        if scope and not ediciones.OPEN.search(description):return scope,None
+    for part,citation in [(description,'description'),(text,None)]:
+        for sentence in re.split(r'(?<=[.!?])\s+',part):
+            if re.search(r'créditos?|\bECTS\b|tarifa|descuent|becas?|\bno\b|pasad[ao]',sentence,re.I):continue
+            if re.search('anterior',sentence,re.I) and not re.match('en esta edición,',sentence,re.I):continue
+            quote = ediciones.audience(sentence)
+            if not quote and (match:=CAMPUS_PUBLIC.search(sentence)):quote = match[0]
+            if quote:
+                proof = ediciones.Markup(mark.raw,mark.selector+'.description') if citation else quote
+                return ('audience',proof),None
+    # Un organizador sin identidad verificable no puede acreditar un alta por sí solo.
+    if STUDENT_ORGANIZER.search(' '.join((name,description,text))):return None,None
+
+
+def symposium_html(c,doc):
+    """Ficha breve de Symposium. El calendario sin año solo sirve para contrastar la fecha."""
+    url,_,soup = doc
+    blocks = soup.select('ul.ag_event')
+    if len(blocks)!=1 or not re.fullmatch(r'/agenda/show_event/\d+/[^/]+\.html',urlsplit(url).path):return
+    block = blocks[0]
+    title = block.select_one('.ag_title h1')
+    description = block.select_one('.ag_description')
+    venue = block.select_one('.ag_place')
+    dates_node = block.select_one('.ag_date')
+    if not all((title,description,venue,dates_node)):return
+    name = student.plain(title)
+    text = student.plain(description)
+    if not campus_topic(name) or CANCELLED.search(student.plain(block)) or ONLINE.search(text):return
+    if re.search(r'\bcurso\b|\d+\s*(?:€|euros\b)',name+' '+text,re.I):return
+    day = dates(text,description,None,None)
+    if not day or day.start!=day.end or not isinstance(day.citation,str):return
+    checks = re.findall(r'\b(\d{1,2}) (?:de )?('+evidencia.MONTH+r')',student.plain(dates_node),re.I)
+    if len(checks)!=2 or any(not re.match(r'0?'+str(int(d))+r' de '+re.escape(month)+r'\b',day.citation,re.I)
+                             for d,month in checks):return
+    place_label = student.plain(venue)
+    campus = re.search(r'\bCampus de ([\w -]+)$',place_label,re.I)
+    city = geografia.CITY_KEYS.get(estilos.norm(campus[1])) if campus else None
+    if not city or campus[0] not in text:return
+    # La atribución y un enlace al dominio exclusivo del colectivo deben coincidir.
+    labels = [student.plain(p) for p in description.select('p') if student.plain(p).startswith('Organiza:')]
+    if len(labels)!=1:return
+    label = labels[0].partition(':')[2].strip()
+    owners = canales.own_domains(c)
+    found = {}
+    for anchor in description.select('a[href]'):
+        href = descubrir.public_url(anchor['href'],url)
+        ident = owners.get(canales.normalized_host(href)) if href else None
+        if not ident:continue
+        org = c.execute("SELECT name FROM organizations WHERE id=? AND status='active' AND verified_at IS NOT NULL",
+                        (ident,)).fetchone()
+        if not org:continue
+        names = [org[0],*re.findall(r'\(([^()]+)\)',org[0])]
+        aliases = names+[re.sub('Artificial Intelligence','AI',n,flags=re.I) for n in names]
+        if estilos.norm(label) in {estilos.norm(n) for n in aliases}:
+            found[ident] = org[0],ediciones.Markup(str(anchor),'.ag_description a[href]')
+    if len(found)!=1:return
+    ident,(organizer,proof) = found.popitem()
+    item = dict(name=name,url=url,start=day.start,end=day.end,city=city,type=panorama.category(name))
+    fields = dict(name=(name,name),url=(url,ediciones.Markup(url,'URL final')),type=(item['type'],name),
+                  eligibility=('organizer',labels[0]),organizer=(organizer,labels[0]),organizationId=(ident,proof),
+                  city=(city,place_label),start=(day.start,day.citation),end=(day.end,day.citation))
+    return item,fields,[]
+
+
+def campus_location(row,mark):
+    loc = row.get('location')
+    if not isinstance(loc,dict) or not isinstance(loc.get('address'),dict):return
+    address = loc['address']
+    if geografia._country(address.get('addressCountry')) not in geografia._COUNTRIES:return
+    venue = str(loc.get('name') or '')
+    locality = str(address.get('addressLocality') or '')
+    if re.search(r'\bonline\b|virtual|simultáneamente|multicampus|vía zoom',venue+' '+locality,re.I):return
+    # Hay salas en addressLocality y direcciones completas en name. No escoger
+    # una sede si el campus y el municipio estructurado se contradicen.
+    city,_ = geografia.event_place(row)
+    towns = set()
+    for part in re.split(r'[,()]',venue):
+        label = re.sub(r'^(?:\d{5} |campus (?:de )?)| (?-i:[A-Z]{3,6})$','',part.strip(),flags=re.I)
+        if town:=geografia.CITY_KEYS.get(estilos.norm(label)):towns.add(town)
+    if city:towns.add(city)
+    if len(towns)!=1:return
+    if not city and not re.search(r'^(?:sala|salón|aula|facultad|escuela|laboratorio|edificio)\b',locality,re.I):return
+    city = towns.pop()
+    return city,dict(city=(city,ediciones.Markup(mark.raw,mark.selector+'.location')))
+
+
 def links(src,doc):
     """Los títulos, fechas y lugares del listado solo sirven para seleccionar enlaces."""
     _,raw,soup = doc
     kind = src['adapter']
+    matches = campus_topic if src.get('agenda') else relevant
     if kind=='mlh':
         node = soup.select_one('script[type="application/json"][data-page]')
         props = json.loads(node.string)['props'] if node else {}
@@ -83,7 +221,7 @@ def links(src,doc):
                 yield str(row.get('URL',''))
     elif kind=='tribe':
         for row in json.loads(raw)['events']:
-            if row.get('status','publish')=='publish' and not row.get('hide_from_listings') and relevant(conectores.clean(row.get('title'))):
+            if row.get('status','publish')=='publish' and not row.get('hide_from_listings') and matches(conectores.clean(row.get('title'))):
                 yield row.get('url')
     elif kind=='rss':
         for row in panorama.rss_items(raw):
@@ -92,18 +230,21 @@ def links(src,doc):
         root = ElementTree.fromstring(raw)
         if not root.tag.endswith('urlset'):raise ValueError('Sitemap no reconocido')
         cutoff = str(descubrir.today()-timedelta(days=120))
-        for row in reversed(root.findall('{*}url')):
+        rows = root.findall('{*}url')
+        for row in (rows[:500] if src.get('agenda') else reversed(rows)):
             href = row.findtext('{*}loc') or ''
             stamp = descubrir.iso_day(row.findtext('{*}lastmod'))
             if stamp and stamp<cutoff:continue
             label = unquote(href.rstrip('/').split('/')[-1]).replace('-',' ')
-            if relevant(label):yield href
+            if src.get('agenda') and not re.fullmatch(r'/\d+/detail/[^/]+\.html',urlsplit(href).path):continue
+            if matches(label):yield href
     else:raise ValueError('Índice desconocido')
 
 
 def candidates(src,doc):
     kind = src['adapter']
     child = 'news' if src.get('news') else 'mirror' if kind=='hackathonspain' else 'official'
+    if src.get('agenda'):child = 'campus'
     for href in links(src,doc):
         url = descubrir.public_url(href,doc[0])
         if not url or len(url)>1024:continue
@@ -111,7 +252,7 @@ def candidates(src,doc):
         if host in ('docs.google.com','forms.gle','forms.office.com') or host.endswith('.typeform.com'):continue
         if '/forms/' in urlsplit(url).path:continue
         if host in ('mlh.com','mlh.io','hackathonspain.com') and child!='mirror':continue
-        if kind in ('sitemap','rss','hackathonspain') and estilos.host(url)!=estilos.host(doc[0]):continue
+        if (src.get('agenda') or kind in ('sitemap','rss','hackathonspain')) and estilos.host(url)!=estilos.host(doc[0]):continue
         if re.search(r'\.(?:pdf|jpg|zip|ics)$',urlsplit(url).path,re.I):continue
         yield url.split('#')[0],child
 
@@ -222,13 +363,13 @@ def place(text,body,ld):
     return city,dict(city=(city,quote))
 
 
-def extract(doc):
+def extract(doc,*,campus=False,organizations=None):
     """Construir la ficha y sus citas sin recibir ningún dato del índice."""
     url,_,soup = doc
     link = ediciones.Markup(url,'URL final')
     if tag:=soup.select_one('link[rel~=canonical][href]'):
         target = descubrir.public_url(tag['href'],url)
-        if target and estilos.host(target)==estilos.host(url):
+        if target and estilos.host(target)==estilos.host(url) and not campus:
             url,link = target,ediciones.Markup(str(tag),'link[rel=canonical][href]')
     row,mark = structured(soup,url)
     if row and str(row.get('eventStatus','EventScheduled')).split('/')[-1] not in ('EventScheduled','EventRescheduled'):
@@ -242,13 +383,39 @@ def extract(doc):
     title = student.plain(heading) if heading else ''
     name = (row.get('name') if row else '') or title
     if not isinstance(name,str) or len(name)>170:return
+    if campus:
+        if not row or not row.get('name') or not row.get('startDate') or not row.get('url'):return
+        name = conectores.clean(name)
+        if not campus_topic(name):return
+        if not row.get('endDate') or row.get('eventAttendanceMode','').split('/')[-1] not in (
+                'OfflineEventAttendanceMode','OnlineEventAttendanceMode'):return
+        if block:=soup.select_one('.tribe-events-single .type-tribe_events'):
+            text = student.plain(block)
+        elif not soup.select_one('.tribe-events-single-event-description'):
+            # Symposium solo renderiza el cuerpo con JS. Descartar menús y otras fichas.
+            text = ''
+        description = conectores.clean(row.get('description'))
+        if (CANCELLED.search(description) or ediciones.withdrawn({'name':name},description)
+                or re.search(r'fechas disponibles|dos sesiones|modalidad mixta|exposición|'
+                             r'seminario de investigación|curso de pago|(?:precio|coste|matrícula|tarifa|inscripción)'
+                             r'[^.]{0,20}\b[1-9]\d*(?:[.,]\d+)?\s*(?:€|euros\b)',description+' '+text,re.I)):return
+        if 'OfflineEventAttendanceMode' in row['eventAttendanceMode'] and ONLINE.search(description+' '+text):return
+        offers = row.get('offers',[])
+        if isinstance(offers,dict):offers = [offers]
+        if any(isinstance(o,dict) and o.get('price') not in (None,0,'0','0.00') for o in offers):return
+        if re.search(r'\bcursos?\b',name,re.I) and not re.search(r'gratuit[ao]|sin coste',name+' '+description,re.I):return
     if row and title and estilos.norm(name)!=estilos.norm(title):return
     if not row and (len(body.select('h1'))>1 or body.select_one('article + article')):return
-    if not relevant(name or text[:130]) or ediciones.withdrawn({'name':name},text) or conectores.EXCLUDE.search(name):return
+    if (not campus and not relevant(name or text[:130])) or ediciones.withdrawn({'name':name},text) or conectores.EXCLUDE.search(name):return
     if CANCELLED.search(student.plain(soup)):return
     ld = (row,mark) if row else None
-    scope = ediciones.eligibility({},text,ld,name)
-    if not scope:
+    if campus:
+        result = campus_scope(name,text,row,mark,organizations or {})
+        if not result:return
+        scope,org = result
+        text = description+' '+text
+    else:scope = ediciones.eligibility({},text,ld,name)
+    if not scope and not campus:
         if ediciones.OPEN.search(text) or (row and ediciones.OPEN.search(str(row.get('description')))):return
         if re.search(r'descuento|discount|tarifa|beca para|no (?:es |está )?dirigid',text,re.I):return
         # Equivalente a audienceType en una ficha con pregunta y respuesta literales.
@@ -256,17 +423,28 @@ def extract(doc):
         if target:scope = 'audience',target[0]
         elif not re.search(r'\b'+ediciones.STUDENTS+r'\b',text,re.I):return
     d = dates(text,body,row,mark)
-    try:location = place(text,body,ld)
-    except ediciones.Conflict as exc:
-        if str(exc)!='unverified_location':raise
-        location = None
+    if campus and d:
+        for other in ediciones.prose(description):
+            if other.expected or (other.start and (other.start,other.end)!=(d.start,d.end)):return
+    if campus and 'OfflineEventAttendanceMode' in str(row.get('eventAttendanceMode')):
+        location = campus_location(row,mark)
+    else:
+        try:location = place(text,body,ld)
+        except ediciones.Conflict as exc:
+            if str(exc)!='unverified_location':raise
+            location = None
     category = 'Hackathons' if HACK.search(name) and not panorama.CTF.search(name) else panorama.category(name)
+    if campus and re.search(r'\bjornadas?\b',name,re.I):category = 'Conferencias'
     item = dict(name=name,url=url,type=category)
     name_quote = mark if row and row.get('name') else name
     fields = dict(name=(name,name_quote),url=(url,link),type=(category,name_quote))
     missing = [] if name else ['name']
     if scope:fields['eligibility'] = scope
+    elif campus:missing.append('organizer')
     else:missing.append('audience')
+    if campus and org:
+        fields['organizer'] = (org[1],scope[1])
+        fields['organizationId'] = (org[0],scope[1])
     if d:
         item.update(start=d.start,end=d.end)
         fields.update(start=(d.start,d.citation),end=(d.end,d.citation))
@@ -280,11 +458,20 @@ def extract(doc):
     return item,fields,missing
 
 
-def ingest(c,doc,blocked=()):
-    try:result = extract(doc)
+def ingest(c,doc,blocked=(),*,campus=False):
+    organizations = {}
+    if campus:
+        for ident,name,website in c.execute("""SELECT id,name,website FROM organizations
+                WHERE status='active' AND verified_at IS NOT NULL AND website IS NOT NULL"""):
+            key = estilos.norm(name),canales.canonical(website)
+            organizations[key] = None if key in organizations else (ident,name)
+    try:
+        if campus and doc[2].select_one('ul.ag_event'):result = symposium_html(c,doc)
+        else:result = extract(doc,campus=campus,organizations=organizations)
     except ediciones.Conflict:return 'discarded'
     if not result:return 'discarded'
     item,fields,missing = result
+    org = fields.get('organizationId',(None,))[0]
     key = canales.canonical(item['url'])
     if key in blocked:return 'duplicate'
     matches = []
@@ -294,6 +481,7 @@ def ingest(c,doc,blocked=()):
                          WHERE status!='archived' OR start=?""",(item.get('start'),)):
         same = canales.canonical(old['source_url'])==key
         similar = estilos.norm(old['name'])==estilos.norm(item['name'])
+        if campus:similar = canales.title_key(old['name'])==canales.title_key(item['name'])
         exact = similar and old['start']==item.get('start') and old['city']==item.get('city')
         if exact and not same:return 'duplicate'
         if same and (old['status']!='archived' or exact):matches.append(old)
@@ -301,14 +489,19 @@ def ingest(c,doc,blocked=()):
         if len(matches)>1:return 'duplicate'
         old = matches[0]
         withdrawn = old['status']=='quarantine' and str(old['status_reason']).startswith('aggregate_')
-        if old['organization_id'] or old['series_id'] or not (old['status']=='active' or withdrawn):return 'duplicate'
+        if old['organization_id']!=org or old['series_id'] or not (old['status']=='active' or withdrawn):return 'duplicate'
         if estilos.norm(old['name'])!=estilos.norm(item['name']):return 'discarded'
         ident = old['id']
     else:ident = uuid4().hex
     if missing:
         student.hold(c,'event',item['url'],'aggregate_missing_'+missing[0],item)
         return 'review'
-    student.save_event(c,ident,item,None,doc,fields)
+    if campus:
+        # La URL de la convocatoria identifica una sola sesión en estas agendas.
+        # No convertirla en raíz de serie y volver a sondearla por dos vías.
+        item['occurrence'] = item['url']
+        fields['occurrence'] = fields['url']
+    student.save_event(c,ident,item,org,doc,fields)
     for ticket, in c.execute(f"SELECT ticket FROM ({revision.OPEN}) WHERE reason GLOB 'aggregate_missing_*' AND source=?",
                              (item['url'],)).fetchall():
         revision.close(c,ticket,'verified','sistema','convocatoria completa',ident)
@@ -319,7 +512,9 @@ def doubt(c,src,doc,result):
     """Una página que ya no respalda su ficha la retira. Sin cancelación expresa, a la segunda lectura."""
     keys = {canales.canonical(src['url']),canales.canonical(doc[0])}
     rows = [r['id'] for r in c.execute("""SELECT id,source_url FROM events WHERE status='active'
-            AND organization_id IS NULL AND json_extract(payload,'$.seriesId') IS NULL AND end>=?""",(str(descubrir.today()),))
+            AND (organization_id IS NULL OR EXISTS (SELECT 1 FROM evidence WHERE event_id=events.id
+                AND field_path='organizationId' AND source_url=events.source_url))
+            AND json_extract(payload,'$.seriesId') IS NULL AND end>=?""",(str(descubrir.today()),))
             if canales.canonical(r['source_url']) in keys]
     if not rows:return result
     states = {str(row.get('eventStatus')).split('/')[-1] for row in panorama.structured(str(doc[2]))}
@@ -331,52 +526,84 @@ def doubt(c,src,doc,result):
     return 'withdrawn'
 
 
-def run(c,sources,stats,blocked,seen):
-    with ThreadPoolExecutor(4) as pool:
-        for src,doc in zip(sources,pool.map(canales.read,sources)):
-            url,kind = src['url'],src['adapter']
-            result = 'index'
-            if not isinstance(doc,Exception):
-                c.execute('SAVEPOINT aggregate')
-                try:
-                    if kind=='official':
-                        if canales.canonical(doc[0]) in blocked:
-                            result = 'duplicate'
-                        else:
-                            # La extracción limpia el árbol. Conservar la página para la comprobación.
-                            page = doc[0],doc[1],BeautifulSoup(str(doc[2]),'html.parser')
-                            result = ingest(c,doc,blocked)
-                            if result in ('discarded','review'):result = doubt(c,src,page,result)
+def read_agenda(src):
+    if src['adapter']!='campus':return canales.read(src)
+    # student.document descarta XML, pero la plantilla breve es XHTML con prólogo XML.
+    raw,url = estilos.fetch(src['url'])
+    soup = BeautifulSoup(raw,'html.parser')
+    return url,student.plain(soup),soup
+
+
+def read_batch(sources,agenda):
+    if not agenda:
+        with ThreadPoolExecutor(4) as pool:
+            yield from zip(sources,pool.map(canales.read,sources))
+        return
+    # Dos tandas por ciclo. Los hilos tardíos solo descargan, nunca acceden a SQLite.
+    pool = ThreadPoolExecutor(AGENDA_DETAILS)
+    try:
+        tasks = [pool.submit(read_agenda,src) for src in sources]
+        done,_ = wait(tasks,timeout=AGENDA_TIMEOUT)
+        for src,task in zip(sources,tasks):
+            try:doc = task.result() if task in done else TimeoutError('agenda')
+            except Exception as exc:doc = exc
+            yield src,doc
+    finally:
+        pool.shutdown(wait=False,cancel_futures=True)
+
+
+def run(c,sources,stats,blocked,seen,*,agenda=False):
+    for src,doc in read_batch(sources,agenda):
+        url,kind = src['url'],src['adapter']
+        result = 'index'
+        if not isinstance(doc,Exception):
+            c.execute('SAVEPOINT aggregate')
+            try:
+                if kind in ('official','campus'):
+                    if agenda and estilos.host(doc[0])!=estilos.host(url):
+                        result = 'discarded'
+                    elif canales.canonical(doc[0]) in blocked:
+                        result = 'duplicate'
                     else:
-                        for href,child in candidates(src,doc):
-                            key = canales.canonical(href)
-                            if key in blocked or key==canales.canonical(doc[0]):continue
-                            if child=='official':seen.add(key)
-                            priority = 0 if kind in ('mlh','tribe','ical','jsonld','news','mirror') else 1 if HACK.search(href) else 2
-                            c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen,priority) VALUES(?,?,?,?,?)
-                                ON CONFLICT(key) DO UPDATE SET seen=excluded.seen,
-                                priority=min(priority,excluded.priority)""",(key,href,child,student.now(),priority))
-                except Exception as exc:
-                    c.execute('ROLLBACK TO aggregate')
-                    doc = exc
-                finally:c.execute('RELEASE aggregate')
-            if isinstance(doc,Exception):result = 'failed'
-            stats[result] += 1
-            student.monitored(c,dict(url=url,adapter='aggregate_'+kind),doc)
-            failures = src.get('failures',0)+1 if result=='failed' else 0
-            hours = 12 if kind not in ('official','news','mirror') else 24 if result in ('verified','doubt','withdrawn') else 168
-            if failures:hours = min(24*14,6*2**min(failures,6))
-            now = datetime.fromisoformat(student.now())
-            c.execute("""UPDATE aggregate_pages SET last_read=?,next_read=?,failures=?,result=?
-                         WHERE key=?""",(now.isoformat(),(now+timedelta(hours=hours)).isoformat(),
-                         failures,result,canales.canonical(url)))
-            c.commit()
+                        # La extracción limpia el árbol. Conservar la página para la comprobación.
+                        page = doc[0],doc[1],BeautifulSoup(str(doc[2]),'html.parser')
+                        result = ingest(c,doc,blocked,campus=agenda)
+                        if result in ('discarded','review'):result = doubt(c,src,page,result)
+                else:
+                    for position,(href,child) in enumerate(candidates(src,doc)):
+                        key = canales.canonical(href)
+                        if key in blocked or key==canales.canonical(doc[0]):continue
+                        if child in ('official','campus'):seen.add(key)
+                        priority = 0 if kind in ('mlh','tribe','ical','jsonld','news','mirror') else 1 if HACK.search(href) else 2
+                        if agenda:
+                            # El orden editorial solo decide la prioridad. Nunca fecha ni acredita.
+                            priority = position + (0 if HACK.search(href) or re.search(
+                                'olimpiad|estudiant|alumn|emprend',href,re.I) else 100)
+                        c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen,priority) VALUES(?,?,?,?,?)
+                            ON CONFLICT(key) DO UPDATE SET seen=excluded.seen,
+                            priority=min(priority,excluded.priority)""",(key,href,child,student.now(),priority))
+            except Exception as exc:
+                c.execute('ROLLBACK TO aggregate')
+                doc = exc
+            finally:c.execute('RELEASE aggregate')
+        if isinstance(doc,Exception):result = 'failed'
+        stats[result] += 1
+        student.monitored(c,dict(url=url,adapter='aggregate_'+kind),doc)
+        failures = src.get('failures',0)+1 if result=='failed' else 0
+        hours = 12 if kind not in ('official','news','mirror','campus') else 24 if result in ('verified','doubt','withdrawn') else 168
+        if kind=='campus' and result in ('discarded','duplicate'):hours = 24*60
+        if failures:hours = min(24*14,6*2**min(failures,6))
+        now = datetime.fromisoformat(student.now())
+        c.execute("""UPDATE aggregate_pages SET last_read=?,next_read=?,failures=?,result=?
+                     WHERE key=?""",(now.isoformat(),(now+timedelta(hours=hours)).isoformat(),
+                     failures,result,canales.canonical(url)))
+        c.commit()
 
 
 def refresh(c,config):
     """La ausencia en un listado solo envejece la pista. Nunca cambia una ficha."""
     import operacion
-    if not config.get('agregadores'):return
+    if not (config.get('agregadores') or config.get('agendas')):return
     c.execute("""CREATE TABLE IF NOT EXISTS aggregate_pages(key TEXT PRIMARY KEY,url TEXT NOT NULL,
         kind TEXT NOT NULL,seen TEXT NOT NULL,last_read TEXT,next_read TEXT,
         failures INTEGER NOT NULL DEFAULT 0,result TEXT,priority INTEGER NOT NULL DEFAULT 0)""")
@@ -385,9 +612,10 @@ def refresh(c,config):
         (SELECT 1 FROM events WHERE status='active' AND source_url=aggregate_pages.url)""",(now,))
     day = descubrir.today()
     roots = {}
-    for src in config['agregadores']:
+    for src in [*config.get('agregadores',[]),*(dict(s,agenda=True) for s in config.get('agendas',[]))]:
         url = src['url'].format(season=day.year+int(day.month>=7))
         key = canales.canonical(url)
+        if key in roots:continue
         roots[key] = dict(src,url=url)
         c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen) VALUES(?,?,?,?)
             ON CONFLICT(key) DO UPDATE SET seen=excluded.seen,kind=excluded.kind""",(key,url,src['adapter'],now))
@@ -395,12 +623,15 @@ def refresh(c,config):
     blocked = set(roots)
     blocked.update(canales.canonical(e['url']) for e in config.get('events',[]) if e.get('url'))
     blocked.update(canales.canonical(r[0]) for r in c.execute("""SELECT source_url FROM events
-        WHERE status='active' AND (organization_id IS NOT NULL OR json_extract(payload,'$.seriesId') IS NOT NULL)"""))
+        WHERE status='active' AND (json_extract(payload,'$.seriesId') IS NOT NULL OR
+            (organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM evidence WHERE event_id=events.id
+                AND field_path='organizationId' AND source_url=events.source_url)))"""))
     stats = Counter()
     seen = set()
     due = c.execute("""SELECT * FROM aggregate_pages WHERE next_read IS NULL OR next_read<=?
                        ORDER BY last_read,key""",(now,))
-    selected = [dict(roots[r['key']],failures=r['failures']) for r in due if r['key'] in roots][:ROOTS]
+    pending = [dict(roots[r['key']],failures=r['failures']) for r in due if r['key'] in roots]
+    selected = [src for src in pending if not src.get('agenda')][:ROOTS]
     run(c,selected,stats,blocked,seen)
     # La cola persistente permite avanzar aunque ya no esté el enlace o falle el índice.
     counts = Counter()
@@ -420,6 +651,21 @@ def refresh(c,config):
         if not selected:break
         remaining -= len(selected)
         run(c,selected,stats,blocked,seen)
+    if config.get('agendas'):
+        indices = [src for src in pending if src.get('agenda')][:AGENDA_ROOTS]
+        run(c,indices,stats,blocked,seen,agenda=True)
+        details = []
+        hosts = Counter()
+        for row in c.execute("""SELECT * FROM aggregate_pages WHERE kind='campus'
+                AND (next_read IS NULL OR next_read<=?)
+                ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,)):
+            host = estilos.host(row['url'])
+            if row['key'] in blocked or hosts[host]>=2:continue
+            hosts[host] += 1
+            details.append(dict(url=row['url'],adapter='campus',failures=row['failures'],result=row['result']))
+            if len(details)>=AGENDA_DETAILS:break
+        run(c,details,stats,blocked,seen,agenda=True)
+        stats['agenda_reads'] = len(indices)+len(details)
     stats['candidates'] = len(seen)
     operacion.store(c,'agregadores',stats)
     return dict(stats)
