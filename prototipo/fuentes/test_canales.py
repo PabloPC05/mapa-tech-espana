@@ -253,6 +253,9 @@ END:VCALENDAR'''
         self.assertEqual(urls.count(BASE+'agenda.ics'),1)
         self.assertEqual([r['name'] for r in self.events()],['Primer encuentro','Otra'])
         self.c.execute("UPDATE organization_channels SET next_check_at=NULL")
+        self.assertEqual(self.crawl(pages),[BASE])  # Lo recién leído espera al ciclo siguiente.
+        self.c.execute("UPDATE organization_channels SET next_check_at=NULL")
+        self.c.execute("UPDATE channel_visits SET next_check_at='2020-01-01T00:00:00+00:00'")
         pages[BASE+'agenda.ics']=ical.replace('20990101','20990107')
         self.crawl(pages)
         self.assertEqual([r['start'] for r in self.events()],['2099-01-02','2099-01-07'])
@@ -273,6 +276,22 @@ END:VCALENDAR'''
         with patch.object(student,'now',return_value=t.isoformat()):self.crawl({BASE:'<html/>'})
         row=self.c.execute('SELECT * FROM organization_channels').fetchone()
         self.assertEqual((row['failures'],row['last_ok'],row['next_check_at']),(0,t.isoformat(),(t+timedelta(hours=12)).isoformat()))
+
+    def test_convocatorias_antes_que_indices(self):
+        detail = [dict(organization_id='a',url=GDG+str(i),adapter='detail',priority=0) for i in range(9)]
+        probes = [dict(organization_id=str(i),url=f'https://web{i}.example/feed',adapter='feed',priority=1) for i in range(30)]
+        self.assertEqual([s['adapter'] for s in canales.fair(probes+detail,12)],['detail']*9+['feed']*3)
+
+    def test_el_cupo_avanza_entre_ciclos(self):
+        student.channel(self.c,self.org,BASE,BASE)
+        pages = {BASE:''.join(f'<a href="/eventos/{i}">Taller {i}</a>' for i in range(6))}
+        pages.update({BASE+f'eventos/{i}':'<html><body>Taller pasado</body></html>' for i in range(6)})
+        read = set()
+        with patch.object(canales,'LIMIT',2):
+            for _ in range(4):
+                self.c.execute("UPDATE organization_channels SET next_check_at=NULL")
+                read.update(u for u in self.crawl(pages) if '/eventos/' in u)
+        self.assertEqual(len(read),6)
 
     def test_cupo_y_url_compartida(self):
         urls = [dict(organization_id='a',url=BASE+str(i)) for i in range(100)]

@@ -115,3 +115,14 @@ En la demo de Vercel la agenda es una instantánea y el contacto abre la aplicac
 La agenda anterior contenía 108 eventos de todo tipo. Tras aplicar el criterio de organización comunitaria, revisar los calendarios de Luma y RadarTech y recorrer los grupos adicionales se publicaron 79 fichas en 25 municipios, 20 provincias y 12 comunidades autónomas. Una ficha carece de municipio confirmado. Se publicaron también 13 titulares de tres canales independientes de la agenda. El número de fichas no mide el número de organizadores distintos.
 
 De 159 entradas activas del directorio con ubicación y referencias a Meetup se probaron 115 calendarios adicionales distintos en dos tandas de 28 y 87. 108 se leyeron sin error y siete fallaron. Tras cruzar con los eventos existentes y limitar las series recurrentes quedaron seis sesiones adicionales, en Málaga y Madrid. El informe local distingue el catálogo interno de la cobertura publicada en el campo `alcance`.
+
+## Descubrimiento sin fichas manuales · 23 de diciembre de 2026
+
+Prueba a ciegas sobre los canales acreditados, con la lista de series vacía y sin LLM. Para medir en temporada se repite con el reloj en el 1 de octubre y las mismas webs, tratando como futuras las citas que GDG ya da por celebradas. Es una estimación, porque las páginas son las de diciembre.
+
+| Fecha simulada | Antes | Cupo de 40 lecturas | Cupo de 120 con prioridad y memoria |
+|---|---|---|---|
+| 1 de octubre | — | 4 eventos de 4 organizaciones | 27 eventos de 11 organizaciones |
+| 23 de diciembre | 0 | 2 de 2 | 2 de 2 (HackAsturIAs y HackUDC) |
+
+El ciclo completo publica 9 eventos, 77 organizaciones (41 con canal rastreable) y 3 proyectos. Los 9 eventos pertenecen a series conocidas, por lo que las altas nuevas en esta fecha son cero. 25 de los 27 eventos de octubre proceden de capítulos GDG on Campus. La cobertura fuera de esa red sigue siendo escasa.

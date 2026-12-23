@@ -22,7 +22,7 @@ def link(path, label):
 def details(e, data):
     place = e.get('place') or {}
     city = e.get('city')
-    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending','active') else escape(city or e.get('region') or 'Pendiente')
+    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending','active') else escape(city or e.get('region') or ('Online' if e.get('modality')=='online' else 'Pendiente'))
     address = place.get('address') or ''
     postal = str(place.get('postalCode') or '')
     venue = ' · '.join(v for v in (place.get('venue'), address, postal if postal not in address else '') if v)

@@ -86,8 +86,11 @@ def result(c,errors):
         SELECT url,adapter,count(*) intentos,count(error) fallos FROM attempts GROUP BY url,adapter)
         SELECT reads.*,count(DISTINCT collection||':'||id) verificadas
         FROM reads LEFT JOIN observations USING(url,adapter) GROUP BY url,adapter ORDER BY url,adapter""")]
-    failed=sum(bool(s['fallos']) for s in sources)
-    return dict(completo=bool(sources) and not errors and failed<=len(sources)*FAILED_SHARE,fuentesFallidas=failed,
+    # Probar si una web tiene feed o sitemap y recibir un 404 no es una incidencia.
+    from canales import SPECULATIVE
+    firm=[s for s in sources if s['adapter'] not in SPECULATIVE]
+    failed=sum(bool(s['fallos']) for s in firm)
+    return dict(completo=bool(sources) and not errors and failed<=len(firm)*FAILED_SHARE,fuentesFallidas=failed,
                 gruposFallidos=errors,rendimiento=sources)
 
 

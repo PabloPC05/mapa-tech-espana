@@ -20,7 +20,9 @@ PLATFORMS = {'luma.com':'luma', 'lu.ma':'luma', 'meetup.com':'meetup',
              'eventbrite.es':'eventbrite', 'eventbrite.com':'eventbrite'}
 EVENT = re.compile(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|ctf|meetup|convocatoria', re.I)
 TRIBE = '/wp-json/tribe/events/v1/events'
-LIMIT = 40
+# Lecturas por ciclo además de las raíces. Las fichas de convocatorias pasan primero.
+LIMIT = 120
+SPECULATIVE = ('feed','rss','atom','sitemap','tribe')
 
 
 def canonical(url):
@@ -190,6 +192,8 @@ def batch(c,src,items):
     accepted = []
     for item,doc in items:
         if not party(src,item):
+            # Eventbrite y Meetup recomiendan actos ajenos en sus páginas. No son dudas.
+            if PLATFORMS.get(estilos.host(doc[0]).removeprefix('www.')) in ('eventbrite','meetup'):continue
             student.hold(c,'event',item['url'],'organizer_mismatch',item)
             continue
         key = canonical(item['url']), estilos.norm(item['name'])
@@ -413,7 +417,9 @@ def fair(sources,limit,counts=None):
     for _ in range(min(limit,len(pending))):
         def rank(s):
             a,b = orgs[s['organization_id']],domains[estilos.host(s['url'])]
-            return (a+b, s.get('priority',0))
+            # Una convocatoria localizada no compite con índices por explorar.
+            direct = s.get('priority',0)<=1 and s.get('adapter') not in SPECULATIVE
+            return (not direct, a+b, s.get('last_read',''), s.get('priority',0))
         src = min(pending,key=rank)
         pending.remove(src)
         orgs[src['organization_id']] += 1
@@ -430,6 +436,24 @@ def schedule(c,src,ok):
               (failures,(t+timedelta(hours=hours)).isoformat(),ok,t.isoformat(),src['id']))
 
 
+def visits(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS channel_visits(url TEXT,adapter TEXT,last_read TEXT NOT NULL,
+        next_check_at TEXT NOT NULL,failures INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(url,adapter))""")
+
+
+def visited(c,src,ok,useful):
+    """Recordar lo leído para que el cupo avance de un ciclo al siguiente."""
+    key = canonical(src['url']),src['adapter']
+    old = c.execute('SELECT failures FROM channel_visits WHERE url=? AND adapter=?',key).fetchone()
+    failures = 0 if ok else (old[0] if old else 0)+1
+    t = datetime.fromisoformat(student.now())
+    if not ok:wait = timedelta(days=min(30,2**min(failures,5)))
+    elif useful:wait = timedelta(hours=11)
+    else:wait = timedelta(days=3)
+    c.execute('INSERT OR REPLACE INTO channel_visits VALUES(?,?,?,?,?)',
+              (*key,t.isoformat(),(t+wait).isoformat(),failures))
+
+
 def crawl(c,sources,past,seen):
     groups = defaultdict(list)
     for src in sources:
@@ -439,8 +463,11 @@ def crawl(c,sources,past,seen):
     links = []
     with ThreadPoolExecutor(5) as pool:
         for group,doc in zip(groups.values(),pool.map(read,[v[0] for v in groups.values()])):
+            useful = False
             for src in group:
                 result = doc
+                before = c.execute('SELECT count(*) FROM observations').fetchone()[0]
+                children = []
                 if not isinstance(doc,Exception):
                     c.execute('SAVEPOINT one_channel')
                     try:
@@ -451,7 +478,9 @@ def crawl(c,sources,past,seen):
                         result = exc
                     finally:c.execute('RELEASE one_channel')
                 ok = not isinstance(result,Exception)
+                useful |= bool(children) or c.execute('SELECT count(*) FROM observations').fetchone()[0]>before
                 if not src['depth']:schedule(c,src,ok)
+                elif src is group[-1]:visited(c,src,ok,useful)
                 student.monitored(c,src,result)
                 c.commit()
     return links
@@ -488,6 +517,8 @@ def channels(c,config):
         past.update(canonical(r[0]) for r in c.execute("""SELECT source_url FROM events
                     WHERE source_url LIKE 'https://gdg.community.dev/%' AND (state='past' OR end<?)""",
                     (str(descubrir.today()),)))
+    visits(c)
+    history = {(r['url'],r['adapter']):r for r in c.execute('SELECT * FROM channel_visits')}
     links = crawl(c,roots,past,seen)
     links.extend(gdg_links(chapters,past))
     remaining = LIMIT
@@ -497,6 +528,9 @@ def channels(c,config):
         for src in links:
             key = (src['organization_id'],canonical(src['url']))
             if key in seen or key[1] in past or src['depth']>5:continue
+            last = history.get((key[1],src['adapter']))
+            if last and last['next_check_at']>student.now():continue
+            if last:src['last_read'] = last['last_read']
             if key not in queue or src['priority']<queue[key]['priority']:queue[key]=src
         if not queue:break
         # Los índices de esta tanda pueden devolver fichas más prioritarias.
