@@ -442,8 +442,34 @@ def sessions(c,src,dates):
     return result
 
 
+def reviewed(src,doc):
+    """Citas que aportó una persona cuando las reglas no bastan. Deben seguir en la página."""
+    url,text,_=doc
+    if not all(src[k] in text for k in ('name','quote','city','dates')):raise Conflict('review_outdated')
+    a,b=evidencia.interval(src['dates'])
+    item=dict(name=src['name'],url=url,city=src['city'],type=src['type'])
+    fields=dict(name=(src['name'],src['name']),city=(src['city'],src['city']),url=(url,Markup(url,'URL final')),
+                eligibility=('audience',src['quote']))
+    return item,fields,[Dates(str(a),str(b),src['dates'])]
+
+
 def ingest(c,src,doc):
     import student
+    if src.get('reviewed'):
+        try:
+            _,found,automatic=extract(src,doc)
+            usable='eligibility' in found and any(d.start for d in automatic)
+        except ValueError:usable=False
+        if not usable:
+            try:item,fields,(d,)=reviewed(src,doc)
+            except Conflict as exc:
+                suspend(c,src,doc,str(exc))
+                return
+            if d.end<str(descubrir.today()):return
+            item.update(start=d.start,end=d.end)
+            fields.update(start=(d.start,d.citation),end=(d.end,d.citation))
+            student.save_event(c,src['id'],item,None,doc,fields)
+            return
     try:
         base,proofs,dates=extract(src,doc)
         readings=sessions(c,src,dates)

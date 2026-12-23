@@ -184,10 +184,20 @@ def explained(c,table,old,stamp):
     return proof('status_reason',reason) or proof('statusReason',reason)
 
 
+def contradicted(c,ident):
+    """Fichas que la propia fuente desmiente. Ediciones las retira al leerla con éxito."""
+    return bool(c.execute("""SELECT 1 FROM events WHERE id=? AND status='quarantine'
+        AND trim(status_reason)!='' AND verified_at IS NOT NULL AND checked>=verified_at""",(ident,)).fetchone())
+
+
 def guard(c,kind,previous,current,stamp):
     active={row['id'] for row in current}
     missing=[row for row in previous if row['id'] not in active]
     losses=[row['id'] for row in missing if not explained(c,kind,row,stamp)]
+    if kind=='events':
+        # Una o dos retiradas son normales. Muchas a la vez apuntan a un fallo del extractor.
+        withdrawn=[i for i in losses if contradicted(c,i)]
+        if len(withdrawn)<=2:losses=[i for i in losses if i not in withdrawn]
     base=len(previous)-len(missing)+len(losses)
     if len(losses)*10>base*3:
         raise ValueError(f'Caída superior al 30 % en {kind}: {len(losses)}/{base} sin justificar ({", ".join(losses[:3])})')

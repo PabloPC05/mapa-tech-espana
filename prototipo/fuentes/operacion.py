@@ -4,6 +4,8 @@ import json
 import student
 
 STALE_DAYS=30
+# Con decenas de webs ajenas siempre falla alguna. Sus fallos se siguen en «monitored».
+FAILED_SHARE=.2
 
 
 def setup(c):
@@ -46,13 +48,16 @@ def store(c,key,value):
 
 def classify(c,config):
     manual={'organizations':{i.get('id') for i in config['directories']},
-            'events':{i.get('id') for i in config['events']},
+            'events':{i.get('id') for i in config['events']}|{ident for i in config['events']
+                      for group in i.get('published',{}).values() for ident in group},
             'startups':{student.key('startup',i.get('name'),i.get('university')) for i in config['startups']}}
+    known={i['series'] for i in config['events'] if i.get('series')}
+    series={r[0] for r in c.execute('SELECT id,series_id FROM events') if r[1] in known}
     new={table:0 for table in manual}
     for table,ids in manual.items():
         for r in c.execute(f"""SELECT id FROM {table} WHERE verified_at IS NOT NULL AND NOT EXISTS
                 (SELECT 1 FROM origins WHERE collection=? AND id={table}.id)""",(table,)).fetchall():
-            origin='manual' if r[0] in ids else 'discovered'
+            origin='manual' if r[0] in ids else 'series' if table=='events' and r[0] in series else 'discovered'
             c.execute('INSERT INTO origins VALUES(?,?,?)',(table,r[0],origin))
             if origin=='discovered':new[table]+=1
     return new
@@ -81,7 +86,8 @@ def result(c,errors):
         SELECT url,adapter,count(*) intentos,count(error) fallos FROM attempts GROUP BY url,adapter)
         SELECT reads.*,count(DISTINCT collection||':'||id) verificadas
         FROM reads LEFT JOIN observations USING(url,adapter) GROUP BY url,adapter ORDER BY url,adapter""")]
-    return dict(completo=bool(sources) and not errors and not any(s['fallos'] for s in sources),
+    failed=sum(bool(s['fallos']) for s in sources)
+    return dict(completo=bool(sources) and not errors and failed<=len(sources)*FAILED_SHARE,fuentesFallidas=failed,
                 gruposFallidos=errors,rendimiento=sources)
 
 

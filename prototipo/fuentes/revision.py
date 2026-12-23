@@ -192,7 +192,7 @@ def approve(c,ticket,actor,reason,fields):
     if kind=='event':
         if not fields.get('ciudad') or not fields.get('fechas'):raise ValueError('Faltan ciudad y fechas literales')
         import panorama
-        src.update(city=fields['ciudad'],dates=fields['fechas'],type=panorama.category(name),adapter='event')
+        src.update(city=fields['ciudad'],dates=fields['fechas'],type=panorama.category(name),adapter='event',reviewed=True)
         handler=student.event
     elif kind=='organization':
         if not fields.get('clase'):raise ValueError('Falta la clase de organización')
