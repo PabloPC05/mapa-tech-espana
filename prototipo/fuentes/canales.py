@@ -232,6 +232,8 @@ def linked_events(data):
 
 
 def structured(c,src,doc):
+    import redes
+    redes.sessions(c,src,doc)
     url,text,soup = doc
     if estilos.host(url)==GDG and '/events/details/' in url:
         node = soup.find('script',id='__NEXT_DATA__')
@@ -414,6 +416,14 @@ def fair(sources,limit,counts=None):
     """Alternar organizaciones y dominios antes de repetir una misma fuente."""
     pending = list(sources)
     orgs,domains = counts or (Counter(),Counter())
+    if counts is None:
+        # Con muchas webs, un dominio compartido como GDG se quedaría con una
+        # sola plaza. Reservar hasta un cuarto del cupo de raíces estructuradas.
+        agendas = [s for s in pending if s.get('depth')==0 and (s.get('slug') or s.get('adapter')=='ical')]
+        for src in fair(agendas,limit//4,(orgs,domains)):
+            pending.remove(src)
+            limit -= 1
+            yield src
     for _ in range(min(limit,len(pending))):
         def rank(s):
             a,b = orgs[s['organization_id']],domains[estilos.host(s['url'])]

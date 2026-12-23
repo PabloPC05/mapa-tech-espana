@@ -23,7 +23,7 @@ PROFILES = {'instagram.com':'instagram','github.com':'github','meetup.com':'meet
 OTHER = re.compile(r'(?:^|\.)(?:facebook|twitter|x|youtube|linkedin|tiktok|twitch|pinterest|'
                    r'discord|whatsapp|threads|telegram|google|bsky|linktr|forms|goo|youtu|t)\.[a-z]+$')
 CALENDAR = re.compile(r'^(?:(?:nuestro[s]?|pr[oó]ximos?) )?(?:eventos?|actividades|agenda|'
-                      r'calendario|calendar|events|activitats|esdeveniments|talleres|asambleas|congresos|jornadas de formaci[oó]n)$',re.I)
+                      r'calendario(?: de eventos)?|eventos propios|calendar|events|activitats|esdeveniments|talleres|asambleas|congresos|jornadas de formaci[oó]n)$',re.I)
 WEB = re.compile(r'^(?:(?:p[aá]gina|sitio|nuestra|visita(?:r)?(?: la)?|acceso a la) )?web(?:site)?(?: oficial)?$',re.I)
 
 
@@ -59,17 +59,38 @@ def identity(c,name,uid,city,site,default):
     if existing:
         if not (city and existing[0] and existing[0]!=city):return default
         default=student.key(default,city)
+    import redes
+    def branch(label):
+        if not label.startswith('IEEE · '):return
+        campus=label.removeprefix('IEEE · ')
+        if '. ' not in campus:return estilos.norm(redes.institution(campus))
+    unit=branch(name)
     matches=[]
     for row in c.execute('SELECT id,name,website,university_id,municipality_id FROM organizations'):
         if uid and row['university_id'] and uid!=row['university_id']:continue
         if city and row['municipality_id'] and city!=row['municipality_id']:continue
-        same=estilos.norm(name)==estilos.norm(row['name'])
+        same=estilos.norm(name)==estilos.norm(row['name']) or (unit and unit==branch(row['name']))
         shared=site and row['website'] and canonical(site)==canonical(row['website'])
         # Evitar fusiones por el portal de la universidad o una federación.
         alias=estilos.norm(name.replace('@','at'))==estilos.norm(row['name'].replace('@','at'))
         if (same and uid and uid==row['university_id']) or (shared and (same or alias)):
             matches.append(row['id'])
     return matches[0] if len(matches)==1 else default
+
+
+def heading(root,scope):
+    """Solo varía la calificación estudiantil de un índice de colectivos."""
+    def label(value):
+        return ' '.join(value.lower().split()).rstrip(' :.')
+    def equivalent(value):
+        return re.sub(r'^(asociaciones|clubes|colectivos|grupos) (?:estudiantiles|de (?:alumnos|estudiantes)|del alumnado)$',
+                      r'\1',label(value))
+    heads=[h for h in root.find_all(HEAD) if not h.find_parent(['nav','aside','footer'])
+           and not h.find(['nav','aside','footer']) and not h.has_attr('hidden') and equivalent(student.plain(h))==equivalent(scope)]
+    exact=[h for h in heads if label(student.plain(h))==label(scope)]
+    if exact:return exact[0] if len(exact)==1 else None
+    if len(heads)==1 and label(student.plain(heads[0])) not in ('clubes','colectivos','grupos'):
+        return heads[0]
 
 
 def excluded(node,stop=None):
@@ -81,11 +102,10 @@ def excluded(node,stop=None):
     return False
 
 
-def blocks(src,soup):
+def blocks(src,soup,header=None):
     """Acotar la sección y agrupar por contenedor y tipo de título repetido."""
     root=soup.find('main') or soup
-    header=next((h for h in root.find_all(HEAD) if student.plain(h)==src['scope']
-                 and not h.find_parent(['nav','aside','footer'])),None)
+    header=header or heading(root,src['scope'])
     if not header:raise ValueError('Ámbito de directorio ausente')
     groups=defaultdict(list)
     skip=None
@@ -115,7 +135,7 @@ def blocks(src,soup):
         if (not 2<=len(name)<=170 or EXCLUDE.search(name) or WEB.fullmatch(name) or '://' in name
             or name.lower() in ('instagram','github','twitter','facebook','linkedin','ver más','más información','ficha')):continue
         # Un índice mixto de asociaciones puede incluir alumni y entidades externas.
-        if src['scope']=='Asociaciones' and not re.search(
+        if 'asociaciones' in (estilos.norm(src['scope']),estilos.norm(student.plain(header))) and not re.search(
                 r'ser estudiante|asociaci[oó]n (?:internacional )?de estudiantes|delegaci[oó]n de estudiantes|'
                 r'club de (?:rob[oó]tica|programaci[oó]n)|equipo estudiantil|student branch',
                 student.plain(block),re.I):continue
@@ -169,7 +189,8 @@ def linked(block,base,name,mode):
         host=estilos.host(url).removeprefix('www.')
         platform=kind(url)
         context=student.plain(a.parent) if a.name=='a' and len(a.parent.find_all('a',limit=2))==1 else ''
-        if (SKIP.search(' '.join(a.get('class',[]))) or
+        classes=' '.join(a.get('class',[]))
+        if (SKIP.search(classes.replace('menu-link','') if mode=='web' and CALENDAR.fullmatch(label) else classes) or
             re.search('compartir|share|patrocin|sponsor|autor|ponente|presidente|profesor|contacto personal',label,re.I) or
             (len(context)<160 and re.search(r'presidente|autor:|ponente|profesor|patrocin|compartir|share',context,re.I))):
             continue
@@ -193,6 +214,7 @@ def linked(block,base,name,mode):
                     len(account)>=4 and account in estilos.norm(name)):continue
         elif platform=='website':
             if mode=='web':
+                if urlsplit(url).path.strip('/').split('/')[0]==host:continue
                 if re.search(r'/(?:services?|servicios?|contacto?|tags?)(?:/|$)',urlsplit(url).path,re.I):continue
                 if not CALENDAR.fullmatch(label) or not (host==domain or host.endswith('.'+domain)):continue
             elif host==domain:
@@ -219,7 +241,7 @@ def attest(c,ident,url,base,a):
     student.channel(c,ident,url,base)
 
 
-def enrich(c,doc,entries,mode='card'):
+def enrich(c,doc,entries,mode='card',*,official=(),owner=None):
     """Una ficha y una web por entidad, sin recurrir a búsquedas ni a enlaces de terceros."""
     counts=Counter()
     tracked={r[0] for r in c.execute("""SELECT DISTINCT organization_id FROM organization_channels
@@ -246,7 +268,7 @@ def enrich(c,doc,entries,mode='card'):
                 else:yield item,result
 
     details={}
-    websites={}
+    websites={item[0]:item for item in official}
     def collect(ident,name,block,base,mode):
         for platform,url,a in linked(block,base,name,mode):
             if platform=='detail':details.setdefault(ident,(ident,url,name,a,base))
@@ -267,17 +289,57 @@ def enrich(c,doc,entries,mode='card'):
         student.proof(c,'organization',ident,(base,str(a),'a[href]'),'detail',url,str(a))
         collect(ident,name,main,final,'detail')
     for (ident,url,name,a,base),(final,text,soup) in read(websites.values()):
-        if (not text or estilos.host(final).removeprefix('www.')!=estilos.host(url).removeprefix('www.')
+        if (not text or (owner and not owner(name,soup)) or estilos.host(final).removeprefix('www.')!=estilos.host(url).removeprefix('www.')
                 or (soup.body and not student.plain(soup.body) and not soup.body.find('a',href=True))
                 or re.search('fora de servei|service unavailable|fuera de servicio',text[:120],re.I)):
             student.hold(c,'organization',url,'directory_mismatch',{'organization':ident})
             continue
-        if a['href'].startswith('http:') and not any(estilos.norm(t) in estilos.norm(text)
+        if not owner and a['href'].startswith('http:') and not any(estilos.norm(t) in estilos.norm(text)
                 for t in re.findall(r'\w{4,}',name) if estilos.norm(t) not in
                 ('club','grupo','universidad','asociacion','estudiantil','estudiantes')):continue
+        if owner and canonical(url)!=canonical(final) and c.execute(
+                'SELECT 1 FROM organization_channels WHERE organization_id=? AND url=?',(ident,final)).fetchone():
+            continue
         attest(c,ident,url,base,a)
         c.execute('UPDATE organizations SET website=coalesce(website,?) WHERE id=?',(url,ident))
         collect(ident,name,soup,final,'web')
+
+
+def unsupported(node,title,peers):
+    """El índice mixto de la UPM también incluye ONG externas y meros contactos."""
+    text=student.plain(node)
+    if text==title and not node.select_one('a[href]'):return True
+    if re.search(r'\b(?:ONG|ONGD|organización sin ánimo de lucro)\b',text,re.I) and not re.search(
+            r'(?:asociación|equipo) (?:estudiantil|de (?:estudiantes|alumnos))|'
+            r'(?:liderad[ao]|gestionad[ao]|formad[ao]) por (?:estudiantes|alumnos)',text,re.I):
+        return True
+    # El club remite a la asociación que lo integra y comparte su canal.
+    for name,other in peers.items():
+        if name!=title and re.search(r'por medio de '+re.escape(name)+r'\b',text,re.I):
+            links={a['href'] for a in other.select('a[href^="http"]')}
+            if any(a['href'] in links for a in node.select('a[href]')):return True
+    return False
+
+
+def withdraw(c,url,name):
+    # Corregir también bases ya rastreadas. Otra acreditación conserva la ficha.
+    row=c.execute("""SELECT id FROM organizations o WHERE source_url=? AND name=? AND status='active'
+        AND NOT EXISTS (SELECT 1 FROM evidence WHERE organization_id=o.id
+                        AND field_path='eligibility' AND source_url!=?)""",(url,name,url)).fetchone()
+    if not row:return
+    ident=row[0]
+    if c.execute("SELECT 1 FROM events WHERE organization_id=? AND status='active'",(ident,)).fetchone():
+        student.hold(c,'organization',url,'directory_mismatch',{'organization':ident,'name':name})
+        return
+    c.execute("""UPDATE organizations SET status='quarantine',status_reason='directory_mismatch',
+                 updated_at=? WHERE id=?""",(student.now(),ident))
+    c.execute("""INSERT INTO revisions(organization_id,status,reason,actor,payload)
+                 VALUES(?,'quarantine','directory_mismatch','student',json_object('name',?))""",(ident,name))
+
+
+# Un patrocinio, una sección o un grupo de afinidad no identifican una rama.
+IEEE_OTHER=re.compile(r'\b(?:cap[ií]tulo|chapter|secci[oó]n|section|afinidad|affinity|professional|'
+                      r'profesional|women in engineering|wie|young professionals)\b',re.I)
 
 
 def ingest(c,src,doc):
@@ -290,29 +352,33 @@ def ingest(c,src,doc):
         if 'Ramas de Estudiantes' not in text:raise ValueError('Índice IEEE desconocido')
         for node in soup.select('.tmm_member .tmm_names'):
             name=student.plain(node)
-            if not name.startswith(('Universidad','Universitat','Universidade')):continue
+            if IEEE_OTHER.search(name) or not name.startswith(('Universidad','Universitat','Universidade')):continue
             ident=student.organization(c,doc,'IEEE · '+name,'IEEE Student Branch',name,name)
             rows.append((ident,name,node.find_parent(class_='tmm_member')))
     elif adapter=='upm':
         if 'Asociaciones de estudiantes' not in text:raise ValueError('Índice UPM desconocido')
-        for node in soup.select('.jet-listing-grid__item'):
-            title=node.select_one('h3.jet-listing-dynamic-field__content')
-            if not title:continue
-            name=student.plain(title)
+        peers={student.plain(title):node for node in soup.select('.jet-listing-grid__item')
+               if (title:=node.select_one('h3.jet-listing-dynamic-field__content'))}
+        for name,node in peers.items():
             if EXCLUDE.search(name):continue
+            if unsupported(node,name,peers):
+                withdraw(c,url,name)
+                continue
             ident=student.organization(c,doc,name,'Asociación estudiantil',name,'Universidad Politécnica de Madrid','Madrid')
             rows.append((ident,name,node))
     else:
-        for name,block in blocks(src,soup):
+        header=heading(soup.find('main') or soup,src['scope'])
+        for name,block in blocks(src,soup,header):
             uni=src['university']
             if re.search(r'\bIEEE\b',name,re.I):
+                if IEEE_OTHER.search(name):continue
                 ident=student.organization(c,doc,'IEEE · '+uni,'IEEE Student Branch',name,uni,src.get('city'))
             else:
                 site=next((u for k,u,a in linked(block,url,name,'card') if k=='website'),None)
                 ident=identity(c,name,student.university(c,uni),student.town(c,src.get('city')),site,
                                student.key(src['kind'],uni,estilos.norm(name)))
                 student.organization(c,doc,name,src['kind'],name,uni,src.get('city'),ident=ident)
-            student.proof(c,'organization',ident,doc,'scope',src['scope'],src['scope'])
+            student.proof(c,'organization',ident,doc,'scope',student.plain(header),student.plain(header))
             rows.append((ident,name,block))
     if not rows or len(rows)*2<previous:raise ValueError('Índice sin organizaciones reconocibles o incompleto')
     enrich(c,doc,rows,'upm' if adapter=='upm' else 'card')
@@ -322,20 +388,3 @@ def own(c,ident,name,doc):
     if not c.execute("SELECT 1 FROM organizations WHERE id=? AND status='active'",(ident,)).fetchone():return
     for _,url,a in linked(doc[2],doc[0],name,'web'):
         attest(c,ident,url,doc[0],a)
-
-
-def members(c,doc):
-    # RITSI también enumera centros no socios. Solo una representación identificada
-    # como tal puede aportar un colectivo, nunca la universidad ni su coordinador.
-    rows=[]
-    for block in doc[2].select('article,li,tr'):
-        if excluded(block):continue
-        title=block.find(['h2','h3','h4','strong','a'])
-        if not title:continue
-        name=student.plain(title)
-        if not re.match(r'delegaci[oó]n (?:de |del )(?:estudiantes|alumnos|alumnado)\b',name,re.I):continue
-        if not re.search(r'\b(?:universidad|universitat|universidade|facultad|escuela)\b',name,re.I):continue
-        if not block.find('a',href=True):continue
-        ident=student.organization(c,doc,name,'Representación estudiantil',name)
-        rows.append((ident,name,block))
-    if rows:enrich(c,doc,rows)
