@@ -2,7 +2,7 @@
 from contextlib import closing
 from hashlib import sha256
 from urllib.parse import urldefrag
-import argparse,json,re
+import argparse,json,re,shlex
 import db,student,submit
 
 
@@ -42,6 +42,11 @@ def hold(c,kind,source,reason,row):
     key=identity(kind,source,reason,row)
     draft=json.dumps(row,ensure_ascii=False,sort_keys=True)
     old=c.execute('SELECT * FROM review_queue WHERE identity_key=?',(key,)).fetchone()
+    if not old and kind=='event' and row.get('series'):
+        # La web de una serie puede redirigir a otra URL durante la incidencia.
+        old=c.execute("""SELECT * FROM review_queue q WHERE kind='event' AND reason=?
+            AND json_extract(draft,'$.series')=? AND NOT EXISTS(
+            SELECT 1 FROM decisions WHERE ticket='cola:'||q.id)""",(reason,row['series'])).fetchone()
     if old:
         done=c.execute("SELECT decision FROM decisions WHERE ticket=?",('cola:'+old['id'],)).fetchone()
         if not done:
@@ -62,7 +67,21 @@ PENDING="""SELECT 'cola:'||id ticket,kind,source,reason,draft,created FROM revie
         r.reason,r.payload,r.changed_at FROM revisions r
         LEFT JOIN events e ON r.event_id=e.id LEFT JOIN organizations o ON r.organization_id=o.id
         LEFT JOIN startups s ON r.startup_id=s.id WHERE r.status='quarantine'"""
-OPEN=f"SELECT * FROM ({PENDING}) p WHERE NOT EXISTS(SELECT 1 FROM decisions d WHERE d.ticket=p.ticket)"
+UNDECIDED=f"SELECT * FROM ({PENDING}) p WHERE NOT EXISTS(SELECT 1 FROM decisions d WHERE d.ticket=p.ticket)"
+# suspend() deja un aviso por convocatoria y el trigger una revisión por sesión.
+# La serie es estable aunque cambie la URL pública. Sin serie exigimos nombre y fuente.
+SUSPENSIONS="""SELECT 'cola:'||q.id ticket,'revision:'||r.id child,r.event_id
+    FROM review_queue q JOIN revisions r ON r.reason=q.reason
+    JOIN events e ON e.id=r.event_id
+    WHERE q.kind='event' AND json_type(q.draft,'$.series') IS NOT NULL
+    AND r.actor='catalog' AND r.status='quarantine'
+    AND (json_extract(q.draft,'$.series')=e.series_id OR
+        (json_extract(q.draft,'$.series') IS NULL AND json_extract(q.draft,'$.name')=json_extract(r.payload,'$.name')
+         AND (q.source=json_extract(r.payload,'$.url') OR EXISTS(
+             SELECT 1 FROM evidence WHERE event_id=e.id AND field_path='eligibility' AND source_url=q.source))))
+    AND NOT EXISTS(SELECT 1 FROM decisions WHERE ticket='cola:'||q.id)
+    AND NOT EXISTS(SELECT 1 FROM decisions WHERE ticket='revision:'||r.id)"""
+OPEN=UNDECIDED+f" AND ticket NOT IN (SELECT child FROM ({SUSPENSIONS}))"
 
 
 def sizes(c):
@@ -73,7 +92,7 @@ def sizes(c):
 
 
 def view(c,ticket):
-    row=c.execute(OPEN+' AND ticket=?',(ticket,)).fetchone()
+    row=c.execute(UNDECIDED+' AND ticket=?',(ticket,)).fetchone()
     if not row:raise ValueError('Propuesta inexistente o ya resuelta')
     item=dict(row)
     item['draft']=json.loads(item['draft'] or '{}')
@@ -85,12 +104,38 @@ def view(c,ticket):
 
 def close(c,ticket,decision,actor,reason,entity=None):
     item=view(c,ticket)
-    if item['reason']=='changed_session':raise ValueError('Cambio de sesión reservado al adaptador de ediciones')
+    if item['reason']=='changed_session' and decision not in ('rejected','expired','verified','archived'):
+        raise ValueError('Cambio de sesión reservado al adaptador de ediciones')
     if not actor.strip() or not reason.strip():raise ValueError('Faltan responsable o motivo')
+    if ticket.startswith('cola:') and 'series' in item['draft']:
+        for r in c.execute(f'SELECT * FROM ({SUSPENSIONS}) WHERE ticket=?',(ticket,)).fetchall():
+            close(c,r['child'],decision,actor,reason,r['event_id'])
     c.execute('INSERT INTO decisions VALUES(?,?,?,?,?,?,?)',
               (ticket,decision,actor,reason,student.now(),entity,json.dumps(item,ensure_ascii=False)))
     if ticket.startswith('alta:'):
         c.execute("UPDATE submissions SET status=? WHERE id=?",(decision,ticket.split(':',1)[1]))
+
+
+def resolve_events(c):
+    """Una lectura anterior al conflicto, incluso en el mismo segundo, no lo resuelve."""
+    parents={r[0] for r in c.execute(f'SELECT DISTINCT ticket FROM ({SUSPENSIONS})')}
+    for r in c.execute("""SELECT 'revision:'||r.id child,e.id,e.status
+        FROM revisions r JOIN events e ON e.id=r.event_id
+        WHERE r.status='quarantine' AND (r.reason='changed_session' OR r.actor='catalog')
+        AND NOT EXISTS(SELECT 1 FROM decisions WHERE ticket='revision:'||r.id)
+        AND (e.status='archived' OR (e.status='active' AND EXISTS(
+            SELECT 1 FROM revisions v WHERE v.event_id=e.id AND v.id>r.id AND v.status='active'
+            AND ((v.actor='student' AND EXISTS(SELECT 1 FROM revision_evidence re
+                JOIN evidence p ON p.id=re.evidence_id WHERE re.revision_id=v.id AND p.event_id=e.id
+                AND p.field_path='eligibility')) OR (r.actor='catalog' AND v.actor='catalog'
+                AND EXISTS(SELECT 1 FROM evidence WHERE event_id=e.id AND field_path='eligibility')))
+        )))""").fetchall():
+        archived=r['status']=='archived'
+        close(c,r['child'],'archived' if archived else 'verified','sistema',
+              'Ficha archivada' if archived else 'Sesión verificada de nuevo por el adaptador',r['id'])
+    for ticket in parents:
+        if not c.execute(f'SELECT 1 FROM ({SUSPENSIONS}) WHERE ticket=?',(ticket,)).fetchone():
+            close(c,ticket,'recovered','sistema','Todas las sesiones afectadas se verificaron o archivaron')
 
 
 def recovered(c,src):
@@ -111,7 +156,8 @@ def noise(title,target,source,today):
 
 
 def clean(c,stamp):
-    for q in c.execute(OPEN+" AND reason!='changed_session'").fetchall():
+    resolve_events(c)
+    for q in c.execute(OPEN).fetchall():
         ticket=q['ticket']
         if q['reason']=='candidate':
             draft=json.loads(q['draft'])
@@ -150,9 +196,12 @@ def revisit(c,config):
         c.execute('UPDATE review_queue SET last_check=? WHERE id=?',(student.now(),q['id']))
     if links:student.each(c,links,student.structured)
     if drafts:student.each(c,drafts,inspect_candidate)
+    resolve_events(c)
     # La prueba procede de esta pasada y de los adaptadores, nunca del borrador.
-    for q in c.execute(OPEN+""" AND ticket LIKE 'cola:%' AND reason IN
-            ('candidate','chapter_mismatch','organizer_mismatch','calendar_organizer')""").fetchall():
+    for q in c.execute(OPEN+f""" AND ticket LIKE 'cola:%' AND (reason IN
+            ('candidate','chapter_mismatch','organizer_mismatch','calendar_organizer')
+            OR (kind='event' AND json_type(draft,'$.series') IS NOT NULL
+                AND ticket NOT IN (SELECT ticket FROM ({SUSPENSIONS}))))""").fetchall():
         table=student.TABLE.get(q['kind'])
         if not table:continue
         matches=c.execute(f"""SELECT DISTINCT e.id,e.name FROM {table} e JOIN observations o ON
@@ -161,7 +210,8 @@ def revisit(c,config):
             (table,q['source'])).fetchall()
         draft=json.loads(q['draft'])
         if len(matches)==1 and (not draft.get('name') or draft['name']==matches[0]['name']):
-            close(c,q['ticket'],'verified','sistema','verificado por el adaptador',matches[0]['id'])
+            decision='recovered' if 'series' in draft else 'verified'
+            close(c,q['ticket'],decision,'sistema','verificado por el adaptador',matches[0]['id'])
 
 
 def approved(c,config):
@@ -197,6 +247,9 @@ def approve(c,ticket,actor,reason,fields):
     targets=c.execute(f'SELECT id FROM {table} WHERE source_url=? AND name=?',(doc[0],name)).fetchall()
     if len(targets)>1:raise ValueError('Identidad ambigua')
     ident=targets[0][0] if targets else student.key(kind,doc[0],name)
+    if ticket.startswith('cola:') and 'series' in q['draft']:
+        affected={r[0] for r in c.execute(f'SELECT event_id FROM ({SUSPENSIONS}) WHERE ticket=?',(ticket,))}
+        if affected and affected!={ident}:raise ValueError('La ficha no coincide con las sesiones suspendidas')
     src=dict(url=url,id=ident,name=name,quote=quote,adapter='reviewed')
     if kind=='event':
         if not fields.get('ciudad') or not fields.get('fechas'):raise ValueError('Faltan ciudad y fechas literales')
@@ -234,12 +287,159 @@ def approve(c,ticket,actor,reason,fields):
     finally:c.execute('RELEASE approval')
 
 
+REASONS={
+    'changed_session':'Otra fuente propone cambiar la sesión. Contrasta la ficha original o rechaza el cambio.',
+    'unverified_change':'Hay cambios sin verificar en la ficha.',
+    'external':'Alta externa. Comprueba identidad, ámbito y citas en la página original.',
+    'model_review':'Sugerencia del modelo. Contrasta las citas con la convocatoria.',
+    'channel_unavailable':'No se pudo leer el canal de la organización.',
+    'directory_mismatch':'La web enlazada no confirma la identidad del colectivo del directorio.',
+    'directory_limit':'Quedan enlaces del directorio por consultar.',
+    'chapter_mismatch':'El capítulo anunciado no coincide con el canal.',
+    'organizer_mismatch':'El organizador anunciado no coincide con el del canal.',
+    'calendar_organizer':'Falta confirmar quién organiza la sesión del calendario.',
+    'change_without_match':'El cambio anunciado no identifica una única sesión.',
+    'gdg_incomplete':'El capítulo publicó una convocatoria incompleta. Revisa fechas y lugar.',
+    'ambiguous_dates':'La convocatoria contiene fechas contradictorias.',
+    'ambiguous_edition':'Hay varias ediciones posibles.',
+    'ambiguous_event':'La página describe varios eventos posibles.',
+    'ambiguous_session':'No se puede identificar una única sesión.',
+    'ambiguous_location':'Hay varias localidades posibles.',
+    'ambiguous_venue':'Hay varias sedes posibles.',
+    'unverified_location':'Falta confirmar el municipio.',
+    'audience_unverified':'La convocatoria ya no acredita el vínculo estudiantil.',
+    'invalid_dates':'Las fechas no forman un intervalo válido.',
+    'tentative_dates':'La convocatoria mezcla fechas provisionales y confirmadas.',
+    'event_unconfirmed':'La fecha dejó de estar confirmada. Comprueba si hay cancelación o aplazamiento.',
+    'invalid_url':'No se pudo validar la URL de la convocatoria.',
+    'review_outdated':'Las citas aprobadas ya no aparecen en la página.',
+}
+
+
+MISSING={'university':'universidad','program':'programa de origen','eligibility':'vínculo estudiantil de los fundadores',
+         'stage':'etapa','development':'desarrollo en el programa','audience':'público estudiantil','date':'fecha con año',
+         'location':'municipio o modalidad','name':'nombre'}
+
+
+def commands(ticket,kind,draft,reason):
+    base=['.venv/bin/python','prototipo/fuentes/revision.py']
+    def command(action):
+        return shlex.join([*base,action,ticket])+' --responsable "$REVISOR" --motivo "$MOTIVO"'
+    out=dict(rechazar=command('rechazar'))
+    if kind=='auto':kind=draft.get('type')
+    if kind not in student.TABLE or reason not in ('candidate','external','model_review','project') or draft.get('error'):
+        return out
+    fields={'event':['ciudad','fechas'],'organization':['clase'],
+            'startup':['universidad','programa','etapa','cita-etapa']}
+    # Solo precargar literales del HTML. Las sugerencias del modelo requieren transcripción humana.
+    literals=draft.get('fields',{}) if reason=='external' else {}
+    if reason=='project':
+        # approve() ya toma del borrador lo encontrado. Pedir solo lo que falta.
+        missing=draft.get('missing',[])
+        need=[f for f,k in [('universidad','university'),('programa','program'),('etapa','stage'),
+                            ('cita','eligibility'),('cita-etapa','stage')] if k in missing]
+        out['aprobar']=' '.join([command('aprobar'),*('--'+k+'="$'+k.upper().replace('-','_')+'"' for k in need)])
+        return out
+    args=[command('aprobar'),'--tipo='+kind]
+    for key in ['nombre','cita',*fields[kind]]:
+        field={'nombre':'name','cita':'audience','universidad':'university'}.get(key)
+        value=literals.get(field,{}).get('quote')
+        arg=shlex.quote(value) if value and value.isprintable() else '"$'+key.upper().replace('-','_')+'"'
+        args.append('--'+key+'='+arg)
+    out['aprobar']=' '.join(args)
+    return out
+
+
+def guide(c,item):
+    """Ayuda de lectura. Ninguna cita del borrador sustituye la descarga de approve()."""
+    ticket,kind,reason=item['ticket'],item['kind'],item['reason']
+    draft=item['draft']
+    url=item['source']
+    title=draft.get('name') or draft.get('title')
+    quotes=[]
+    def add(field,text,source):
+        if isinstance(text,str) and text and not any(q['texto']==text and q['fuente']==source for q in quotes):
+            quotes.append(dict(campo=field,texto=text,fuente=source))
+    add('enlace' if reason=='candidate' else 'convocatoria',draft.get('quote'),draft.get('source') or url)
+    if reason=='gdg_incomplete':add('título',title,url)
+    if reason=='project':
+        for field,text in draft.get('quotes',{}).items():
+            if field!='name':add(MISSING.get(field,field),text,url)
+        add('contexto',draft.get('context'),url)
+    if reason=='external':
+        for group in ('fields','scope','suggestions'):
+            for field,value in draft.get(group,{}).items():
+                if isinstance(value,dict):
+                    add(field,value.get('quote') or (value.get('value') if value.get('selector') else None),
+                        draft.get('source') or url)
+    if reason=='model_review':
+        for field,value in draft.items():
+            if isinstance(value,dict):add(field,value.get('quote'),url)
+    if kind=='organization' and isinstance(draft.get('organization'),str):
+        for q in c.execute("""SELECT quote,source_url FROM evidence WHERE organization_id=?
+                AND field_path='eligibility' AND quote IS NOT NULL ORDER BY id DESC LIMIT 2""",(draft['organization'],)):
+            add('directorio',q[0],q[1])
+    if ticket.startswith('revision:') or 'series' in draft:
+        for q in c.execute(f"""SELECT field_path,quote,source_url FROM evidence
+                WHERE event_id IN (SELECT event_id FROM revisions WHERE 'revision:'||id=?
+                    UNION SELECT event_id FROM ({SUSPENSIONS}) WHERE ticket=?)
+                AND field_path IN ('eligibility','start','end') AND quote IS NOT NULL ORDER BY id DESC LIMIT 6""",
+                (ticket,ticket)):
+            add('ficha anterior · '+q[0],q[1],q[2])
+    if reason=='candidate':
+        why=('Falta confirmar origen y vínculo estudiantil de los fundadores.' if kind=='startup'
+             else 'El enlace no acredita por sí solo convocatoria, fechas y público.')
+    elif reason=='project':
+        why='Proyecto sin acreditar. Pendiente: '+', '.join(MISSING.get(k,k) for k in draft.get('missing',[]))+'.'
+    elif reason.startswith('aggregate_missing_'):
+        why='Convocatoria de un organizador no fichado. Falta: '+MISSING.get(reason[18:],reason[18:])+'.'
+    elif reason in ('aggregate_cancelled','aggregate_unsupported'):
+        why=('La web oficial anuncia una cancelación o aplazamiento.' if reason=='aggregate_cancelled'
+             else 'La web oficial ya no respalda la ficha en dos lecturas seguidas.')
+    elif reason=='gdg_date_conflict':
+        why=f"El calendario indica {draft.get('start')}. La descripción da otra fecha."
+    elif kind=='source' or reason=='external' and draft.get('error'):
+        why='No se pudo leer la fuente. Comprueba el acceso y el formato.'
+    else:why=REASONS.get(reason,'Revisa el origen y los datos que faltan para acreditar la ficha.')
+    if draft.get('error'):why+=' ('+str(draft['error'])+')'
+    return dict(motivo=why,citas=quotes,**({'nombre':title} if title else {}),
+                **commands(ticket,kind,draft,reason))
+
+
+def listing(c):
+    # Primero fichas afectadas y discrepancias concretas. Después altas, enlaces y fallos de lectura.
+    rows=c.execute(OPEN+""" ORDER BY CASE
+        WHEN ticket LIKE 'revision:%' OR kind='event' AND json_type(draft,'$.series') IS NOT NULL THEN 0
+        WHEN kind='event' AND reason NOT IN ('candidate','external','model_review') THEN 1
+        WHEN reason IN ('external','model_review') AND json_extract(draft,'$.error') IS NULL THEN 2
+        WHEN reason='directory_mismatch' OR kind='event' AND reason='candidate' THEN 3
+        WHEN reason='candidate' THEN 4 ELSE 5 END,created,ticket""")
+    for row in rows:
+        item=dict(row)
+        item['draft']=json.loads(item['draft'] or '{}')
+        item.update(guide(c,item))
+        del item['draft']
+        yield item
+
+
+def show(items):
+    def plain(text):
+        return ''.join(ch if ch.isprintable() else ' ' for ch in str(text))
+    for item in items:
+        print(item['ticket'],plain(item.get('nombre','')),plain(item['source']))
+        print(' ',plain(item['motivo']))
+        for q in item['citas']:print(' ',plain(q['campo']),'·',plain(q['texto']),'·',plain(q['fuente']))
+        if not item['citas']:print('  Sin cita disponible.')
+        if 'aprobar' in item:print(' ',item['aprobar'])
+        print(' ',item['rechazar'],end='\n\n')
+
+
 def main():
     import actualizar
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='action',required=True)
-    commands.add_parser('listar')
-    commands.add_parser('proyectos',help='Ver citas y campos pendientes de cada proyecto detectado')
+    for action,text in [('listar','Todas las propuestas abiertas'),('proyectos','Citas y campos pendientes de cada proyecto detectado')]:
+        commands.add_parser(action,help=text).add_argument('--texto',action='store_true',help='Comandos para copiar en la terminal')
     for action in ('ver','aprobar','rechazar'):
         cmd=commands.add_parser(action)
         cmd.add_argument('ticket')
@@ -254,19 +454,21 @@ def main():
         student.setup(c)
         try:
             if args.action=='listar':
-                out=[dict(r) for r in c.execute(f'SELECT ticket,kind,source,reason,created FROM ({OPEN}) ORDER BY created')]
+                out=list(listing(c))
             elif args.action=='proyectos':
-                out=[view(c,r['ticket']) for r in c.execute(OPEN+" AND kind='startup' AND reason='project' ORDER BY created")]
+                out=[r for r in listing(c) if r['kind']=='startup' and r['reason']=='project']
             elif args.action=='ver':
                 done=c.execute('SELECT * FROM decisions WHERE ticket=?',(args.ticket,)).fetchone()
                 out=dict(done) if done else view(c,args.ticket)
                 if done:out['snapshot']=json.loads(out['snapshot'])
+                else:out.update(guide(c,out))
             else:
                 if args.action=='aprobar':approve(c,args.ticket,args.responsable,args.motivo,vars(args))
                 else:close(c,args.ticket,'rejected',args.responsable,args.motivo)
                 out=dict(c.execute('SELECT * FROM decisions WHERE ticket=?',(args.ticket,)).fetchone())
             c.commit()
-            print(json.dumps(out,ensure_ascii=False,indent=2))
+            if getattr(args,'texto',False):show(out)
+            else:print(json.dumps(out,ensure_ascii=False,indent=2))
         except ValueError as exc:parser.error(str(exc))
 
 
