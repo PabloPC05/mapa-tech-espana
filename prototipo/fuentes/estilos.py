@@ -137,7 +137,7 @@ def request(url,binary=False,*,clean=False,robots=False,volatile=False):
     redirect=redirect.decode('utf-8','replace')
     return text,int(status),redirect
 
-def policy(domain):
+def policy(domain,*,allow=None):
     # No mantener el candado de red de un host al seguir un salto a otro.
     with policy_locks[domain]:
         expires, rules = policies.get(domain, (0, None))
@@ -148,6 +148,7 @@ def policy(domain):
         target = 'https://'+domain+'/robots.txt'
         try:
             for _ in range(6):
+                if allow and not allow(target):raise ValueError("Destino restringido")
                 destination = host(target)
                 with locks[destination]:
                     text, code, redirect = request(target,robots=True)
@@ -166,10 +167,11 @@ def policy(domain):
             policies[domain] = (time.monotonic()+900, None)
             raise
 
-def fetch(url,binary=False,*,volatile=False):
+def fetch(url,binary=False,*,volatile=False,allow=None):
     for _ in range(5):
+        if allow and not allow(url):raise ValueError("Destino restringido")
         domain=host(url)
-        rules=policy(domain)
+        rules=policy(domain,allow=allow) if allow else policy(domain)
         with locks[domain]:
             if not rules.can_fetch(AGENT,url):raise ValueError('robots')
             expires, body = cache.get(url, (0, None))

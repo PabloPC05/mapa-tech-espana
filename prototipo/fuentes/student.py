@@ -305,7 +305,7 @@ def watch(c,src,doc):
 
 
 def refresh(c):
-    import operacion,revision,agregadores
+    import operacion,revision,agregadores,noticias
     operacion.begin(c)
     c.commit()
     config=revision.approved(c,load())
@@ -316,9 +316,10 @@ def refresh(c):
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
     errors={}
     for name,handler in [('directories',directories),('events',event),('startups',startup),
-                         ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit)]:
+                         ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit),
+                         ('noticias',noticias.refresh)]:
         try:
-            if name in ('channels','agregadores','review'):handler(c,config)
+            if name in ('channels','agregadores','review','noticias'):handler(c,config)
             elif name=='events':each(c,ediciones.sources(c,config),handler)
             else:each(c,config[name],handler)
             c.commit()
