@@ -31,9 +31,65 @@ def canonical(url):
     return urlunsplit((u.scheme, u.netloc.lower(), u.path.rstrip('/') or '/', query, ''))
 
 
-def party(src, item):
+def normalized_host(url):
+    return estilos.host(url).removeprefix('www.')
+
+
+def own_domains(c):
+    """Solo una portada verificada y de uso exclusivo acredita el dominio."""
+    owners = defaultdict(set)
+    roots = set()
+    for org,url,kind in c.execute("""SELECT organization_id,url,kind FROM organization_channels
+                                WHERE enabled=1 AND verified_at IS NOT NULL"""):
+        try:host=normalized_host(url)
+        except ValueError:continue
+        owners[host].add(org)
+        if (kind=='website' and host not in (GDG,'sites.google.com')
+                and not any(host==site or host.endswith('.'+site) for site in PLATFORMS)
+                and urlsplit(url).path in ('','/') and not urlsplit(url).query):
+            roots.add(host)
+    return {host:next(iter(owners[host])) for host in roots if len(owners[host])==1}
+
+
+def aliases(name,host):
+    # Las siglas entre paréntesis y el dominio del capítulo son verificables.
+    values = {estilos.norm(s) for s in re.findall(r'\(([^()]{3,30})\)',name)}
+    words = re.findall(r'\w+',name)
+    initials = ''.join(w[0] for w in words if w.lower() not in ('de','del','la','los','y'))
+    if len(initials)>=3:values.add(estilos.norm(initials))
+    values.add(estilos.norm(re.sub(r'^asociaci[oó]n (?:estudiantil |de estudiantes )?','',name,flags=re.I)))
+    stem = estilos.norm(host.split('.')[0])
+    if len(stem)>=4:values.add(stem)
+    return values
+
+
+def party(src, item, source=None):
     names = [item.get('organizer'), *item.get('coOrganizers', [])]
-    return any(isinstance(n,str) and estilos.norm(n) == estilos.norm(src['name']) for n in names)
+    if any(isinstance(n,str) and estilos.norm(n)==estilos.norm(src['name']) for n in names):return True
+    own = src.get('own_domain')
+    if not own or normalized_host(source or src['url'])!=own or normalized_host(item['url'])!=own:return False
+    if not any(names):return not item.get('_unresolved')
+    known=aliases(src['name'],own)
+    return any(estilos.norm(re.sub(r'\bstudent branch\b','sb',n,flags=re.I)) in known
+               for n in names if isinstance(n,str))
+
+
+def title_key(name):
+    # El año editorial no identifica una sesión. Los números de edición sí.
+    return estilos.norm(re.sub(r'\b(?:(?:edici[oó]n|edition)\s+)?20\d\d\b','',name,flags=re.I)) or estilos.norm(name)
+
+
+def json_uid(row,base,target):
+    uid = row.get('identifier') or row.get('uid') or (row.get('@id') if row.get('@type')!='EventSeries' else None)
+    if isinstance(uid,dict):uid = uid.get('value')
+    if isinstance(uid,(str,int)) and uid and str(uid)!=target:
+        return 'ld-'+urljoin(base,str(uid))
+
+
+def same_time(a,b):
+    if not a or not b or a==b:return True
+    try:return datetime.fromisoformat(a.replace('Z','+00:00'))==datetime.fromisoformat(b.replace('Z','+00:00'))
+    except ValueError:return False
 
 
 def identity(c, org, item, count):
@@ -58,13 +114,14 @@ def identity(c, org, item, count):
             if uid.partition('-')[0] == str(payload['sourceId']).partition('-')[0]:continue
         if canonical(old['source_url']) == target:
             candidates.append(old)
-    by_name = [o for o in candidates if estilos.norm(o['name']) == estilos.norm(item['name'])]
+    by_name = [o for o in candidates if title_key(o['name']) == title_key(item['name'])]
     exact = [o for o in by_name if o['start'] == item['start'] and
-             (not o['start_at'] or not item.get('startAt') or o['start_at'] == item['startAt'])]
+             same_time(o['start_at'],item.get('startAt'))]
     if len(exact) == 1:return exact[0]['id'], exact[0]
-    if count==1 and len(by_name)==1:
+    if count==1 and len(by_name)==1 and (estilos.norm(by_name[0]['name'])==estilos.norm(item['name'])
+                                         or by_name[0]['state']=='postponed'):
         return by_name[0]['id'], by_name[0]
-    if len(exact)>1 or len(by_name)>=count:
+    if len(exact)>1 or len(by_name)>=max(2,count):
         return None, None
     if uid:return ident, None
     ident = student.key(org, target)
@@ -79,15 +136,16 @@ def save(c, src, item, doc, count=1):
     if not ident:
         student.hold(c,'event',item['url'],'ambiguous_session',item)
         return
-    if old and (old['organization_id']!=org or old['status']!='active'):return
+    if old and (old['organization_id']!=org or
+                (old['status']!='active' and old['status_reason']!='gdg_date_conflict')):return
     if old and canonical(old['source_url']) == canonical(item['url']):
         item['url'] = old['source_url']
     fields = {k:(v,doc[1]) for k,v in dict(eligibility='organizer', **item).items()
-              if k in ('eligibility','name','start','end','startAt','endAt','city','modality',
+              if k in ('eligibility','name','start','end','startAt','endAt','timezone','city','modality',
                        'place','registration','sourceId','occurrence','organizer') and v is not None}
     if old:
         before = json.loads(old['payload'])
-        same = old['source_url']==item['url'] and before.get('city')==item.get('city')
+        same = old['source_url']==item['url'] and (not item.get('city') or before.get('city')==item['city'])
         changed = (old['start'],old['end']) != (item['start'],item['end'])
         other_uid = before.get('sourceId') and before['sourceId']!=item.get('sourceId')
         if same and not changed and (ident in src.get('manual',()) or other_uid):
@@ -103,7 +161,7 @@ def save(c, src, item, doc, count=1):
             # La sesión ya está identificada y la evidencia estructurada se valida
             # en la misma transacción. No cambiar una sede o fuente contradictoria.
             c.execute("UPDATE events SET status='pending' WHERE id=?", (ident,))
-        student.save_event(c, ident, item, org, doc, fields)
+        student.save_event(c, ident, item, org, doc, fields, from_channel=True)
     except Exception:
         c.execute('ROLLBACK TO channel_event')
         raise
@@ -111,19 +169,33 @@ def save(c, src, item, doc, count=1):
     return ident
 
 
-def change(c,org,target,row,state,doc):
-    rows = c.execute("""SELECT * FROM events WHERE organization_id=? AND status='active'
-                       AND start=?""", (org,descubrir.iso_day(row.get('startDate')))).fetchall()
-    rows = [r for r in rows if canonical(r['source_url'])==canonical(target) and
-            estilos.norm(r['name'])==estilos.norm(row.get('name') or '')]
+def change(c,org,target,row,state,doc,uid=None):
+    rows = c.execute("""SELECT * FROM events WHERE organization_id=?
+                         AND (status='active' OR (status='archived' AND state='cancelled'))""",(org,)).fetchall()
+    rows = [r for r in rows if canonical(r['source_url'])==canonical(target)]
+    if uid:
+        rows = [r for r in rows if json.loads(r['payload']).get('sourceId')==uid]
+    else:
+        rows = [r for r in rows if title_key(r['name'])==title_key(row.get('name') or '')]
+    if row.get('startDate'):
+        matches=[]
+        for r in rows:
+            data=json.loads(r['payload'])
+            dates=descubrir.channel_dates(row['startDate'],None,data.get('city'),r['timezone'])
+            if dates and dates['start']==data.get('start') and same_time(r['start_at'],dates.get('startAt')):
+                matches.append(r)
+        rows=matches
     if len(rows)!=1:
         student.hold(c,'event',target,'change_without_match',row)
         return
     ident = rows[0]['id']
+    if rows[0]['state']=='cancelled':return
     cancelled = state=='EventCancelled'
     student.proof(c,'event',ident,doc,'eventState',state,doc[1])
     t = student.now()
-    c.execute("""UPDATE events SET state=?,start=CASE WHEN ? THEN start END,end=CASE WHEN ? THEN end END,
+    c.execute("""UPDATE events SET state=?,
+              start=CASE WHEN ? THEN json_extract(payload,'$.start') END,
+              end=CASE WHEN ? THEN json_extract(payload,'$.end') END,
               checked=?,verified_at=?,updated_at=? WHERE id=?""",
               ('cancelled' if cancelled else 'postponed',cancelled,cancelled,t,t,t,ident))
     c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
@@ -139,6 +211,20 @@ def chapter_matches(src, event):
     return estilos.norm(event.get('chapter_title') or '') == estilos.norm(src['name'])
 
 
+def conflicting_date(event,row):
+    # Algunos capítulos aplazan en Bevy y conservan la fecha anterior en la
+    # convocatoria. Solo contrastar fechas etiquetadas, nunca las de inscripción.
+    description = conectores.clean(event.get('description')).lower()
+    for match in re.finditer(r'\b(?:fecha(?: del evento)?|día)\s*:\s*(?:[a-záéíóú]+,?\s+)?'
+                             r'(\d{1,2})(?: de |/| )(\w+)(?: de |/| )(20\d\d)\b', description):
+        try:
+            month = int(match[2]) if match[2].isdigit() else descubrir.MONTHS.index(match[2])+1
+            day = date(int(match[3]),month,int(match[1]))
+        except ValueError:continue
+        if not row['start']<=str(day)<=row['end']:
+            return match[0]
+
+
 def gdg(c, src, url, node):
     raw = str(node.string or '')
     props = json.loads(raw)['props']['pageProps']
@@ -146,14 +232,15 @@ def gdg(c, src, url, node):
     end = descubrir.iso_day(event.get('end_date_iso'))
     target = descubrir.public_url(event.get('url'),url)
     if not target or canonical(descubrir.gdg_url(target))!=canonical(descubrir.gdg_url(url)):return
-    if end and end < str(descubrir.today()):
-        c.execute('CREATE TABLE IF NOT EXISTS gdg_past(url TEXT PRIMARY KEY, end TEXT NOT NULL)')
-        c.execute('INSERT OR REPLACE INTO gdg_past VALUES(?,?)',(canonical(descubrir.gdg_url(target)),end))
-        return
     row = descubrir.gdg_event(str(node),url,allow_online=True)
     if not row:
         if event.get('status')=='Published' and not event.get('is_hidden'):
             student.hold(c,'event',url,'gdg_incomplete',{'title':event.get('title'),'end':end})
+        return
+    conflict = conflicting_date(event,row)
+    if not conflict and row['end'] < descubrir.channel_day(row.get('timezone')):
+        c.execute('CREATE TABLE IF NOT EXISTS gdg_past(url TEXT PRIMARY KEY, end TEXT NOT NULL)')
+        c.execute('INSERT OR REPLACE INTO gdg_past VALUES(?,?)',(canonical(row['url']),row['end']))
         return
     own = chapter_matches(src,event)
     cohost = src.get('cohost') if canonical(src.get('url',url))==canonical(row['url']) else None
@@ -164,15 +251,12 @@ def gdg(c, src, url, node):
         if not listed and not cohost:
             student.hold(c,'event',url,'chapter_mismatch',row)
             return
-    # Algunos capítulos aplazan en Bevy y conservan la fecha anterior en la
-    # convocatoria. Solo contrastar fechas etiquetadas, nunca las de inscripción.
-    description = conectores.clean(event.get('description')).lower()
-    for match in re.finditer(r'\bfecha(?: del evento)?\s*:\s*(?:[a-záéíóú]+,?\s+)?(\d{1,2}) de ([a-z]+) de (20\d\d)', description):
-        if match[2] not in descubrir.MONTHS:continue
-        day = date(int(match[3]),descubrir.MONTHS.index(match[2])+1,int(match[1]))
-        if not row['start']<=str(day)<=row['end']:
-            student.hold(c,'event',url,'gdg_date_conflict',dict(row,quote=match[0]))
-            return
+    if conflict:
+        student.hold(c,'event',url,'gdg_date_conflict',dict(row,quote=conflict))
+        c.execute("""UPDATE events SET status='quarantine',status_reason='gdg_date_conflict',checked=?
+                     WHERE status='active' AND json_extract(payload,'$.sourceId')=?""",
+                  (student.now(),row['sourceId']))
+        return
     doc = (url,raw,'__NEXT_DATA__.props.pageProps.eventData')
     existing = c.execute("""SELECT id,organization_id FROM events WHERE status='active'
                          AND json_extract(payload,'$.sourceId')=?""",(row['sourceId'],)).fetchone()
@@ -185,22 +269,35 @@ def gdg(c, src, url, node):
         ident = save(c,src,row,doc)
     if ident and not own and cohost:
         student.proof(c,'event',ident,cohost,'cohost',src['organization_id'],cohost[1])
+    if ident:
+        import revision
+        for pending in c.execute(revision.OPEN+""" AND kind='event' AND source IN (?,?)
+                    AND reason IN ('gdg_date_conflict','gdg_incomplete')""",(url,row['url'])).fetchall():
+            revision.close(c,pending['ticket'],'recovered','sistema','Ficha GDG verificada',ident)
 
 
 def batch(c,src,items):
     sessions = defaultdict(set)
+    dates = defaultdict(set)
     accepted = []
     for item,doc in items:
-        if not party(src,item):
+        if not party(src,item,doc[0]):
             # Eventbrite y Meetup recomiendan actos ajenos en sus páginas. No son dudas.
             if PLATFORMS.get(estilos.host(doc[0]).removeprefix('www.')) in ('eventbrite','meetup'):continue
             student.hold(c,'event',item['url'],'organizer_mismatch',item)
             continue
-        key = canonical(item['url']), estilos.norm(item['name'])
+        key = canonical(item['url']), title_key(item['name'])
         sessions[key].add((item.get('sourceId'),item.get('startAt') or item['start']))
+        if item.get('sourceId'):
+            dates[item['sourceId'],item.get('occurrence')].add((item.get('startAt') or item['start'],
+                                                                item.get('endAt') or item['end']))
         accepted.append((item,doc,key))
     for item,doc,key in accepted:
+        item.pop('_unresolved',None)
         interval = item.pop('_interval',None)
+        if len(dates[item.get('sourceId'),item.get('occurrence')])>1:
+            student.hold(c,'event',item['url'],'ambiguous_session',item)
+            continue
         ident = save(c,src,item,doc,len(sessions[key]))
         if ident and interval:
             description,quote = interval
@@ -215,11 +312,14 @@ def linked_events(data):
              isinstance(node.get('@id'),str) and isinstance(node.get('name'),str) and
              'Organization' in str(node.get('@type'))}
     for row in descubrir.events(data):
+        types=row.get('@type')
+        if not any(str(t).endswith(('Event','EventSeries')) for t in (types if isinstance(types,list) else [types])):continue
         interval = None
         party = row.get('organizer')
         if isinstance(party,dict) and not party.get('name') and party.get('@id') in names:
             row = dict(row,organizer=dict(party,name=names[party['@id']]))
-        if not row.get('startDate') and row.get('@type')=='EventSeries':
+        state=str(row.get('eventStatus') or '').rsplit('/',1)[-1]
+        if not row.get('startDate') and row.get('@type')=='EventSeries' and state not in ('EventCancelled','EventPostponed'):
             # Solo un intervalo completo en una frase propia de la convocatoria.
             text = conectores.clean(row.get('description'))
             ranges = re.findall(r'(?:^|[.!?]\s+)del \d{1,2} al \d{1,2} de [a-z]+ de 20\d\d(?=[.!?]|$)',text,re.I)
@@ -249,18 +349,17 @@ def structured(c,src,doc):
             if not target:continue
             state = str(row.get('eventStatus','')).split('/')[-1]
             proof = (url,raw,f'JSON-LD Event[{index}]')
+            uid = json_uid(row,own,target)
             if state in ('EventCancelled','EventPostponed'):
-                if party(src,descubrir.fields(row,target)):
-                    change(c,src['organization_id'],target,row,state,proof)
+                if party(src,dict(descubrir.fields(row,target),url=target,_unresolved=bool(row.get('organizer'))),url):
+                    change(c,src['organization_id'],target,row,state,proof,uid)
                 continue
             if state=='EventRescheduled':row=dict(row,eventStatus='EventScheduled')
-            item = panorama.session(row,target,dict(src,url=url))
+            item = panorama.session(row,target,dict(src,url=url,_capture=True))
             if not item:continue
+            if row.get('organizer') and not item.get('organizer'):item['_unresolved']=True
             if interval:item['_interval']=interval
-            uid = row.get('identifier') or row.get('uid') or (row.get('@id') if row.get('@type')!='EventSeries' else None)
-            if isinstance(uid,dict):uid = uid.get('value')
-            if isinstance(uid,(str,int)) and uid and str(uid)!=target:
-                item['sourceId'] = 'ld-'+urljoin(own,str(uid))
+            if uid:item['sourceId']=uid
             items.append((item,proof))
     batch(c,src,items)
 
@@ -279,6 +378,7 @@ def linked(src, base, href, adapter='detail', priority=2):
 
 
 def html_links(src,doc):
+    from directorio import CALENDAR
     url,text,soup = doc
     host = estilos.host(url).removeprefix('www.')
     if host=='meetup.com' and not re.search('/events/[^/]+',urlsplit(url).path):
@@ -287,6 +387,9 @@ def html_links(src,doc):
     if src.get('depth',0)>=3:return
     for node in soup.select('link[rel~=alternate][href], a[href]',limit=500):
         href = node['href'].strip()
+        menu = node.name=='a' and node.find_parent(['nav','header','footer']) is not None
+        agenda = node.name=='a' and CALENDAR.fullmatch(student.plain(node))
+        if menu and not agenda and not re.search(r'^webcal:|\.ics(?:[?#]|$)',href,re.I):continue
         if href.startswith('https://calendar.google.com/'):
             feed = parse_qs(urlsplit(href).query).get('cid',[''])[0]
             if feed.startswith('webcal://'):href=feed
@@ -303,7 +406,7 @@ def html_links(src,doc):
             if estilos.host(link['url']).removeprefix('www.') in PLATFORMS:
                 if host not in PLATFORMS or EVENT.search(href) or link['kind']=='luma':
                     yield link
-            elif EVENT.search(href+' '+student.plain(node)):
+            elif agenda or EVENT.search(href+' '+student.plain(node)):
                 yield link
     if not src.get('depth') and host not in PLATFORMS:
         if soup.select_one('[href*="wp-"],[src*="wp-"],meta[content*="WordPress"],[class*="tribe-"]'):
@@ -419,7 +522,9 @@ def fair(sources,limit,counts=None):
             a,b = orgs[s['organization_id']],domains[estilos.host(s['url'])]
             # Una convocatoria localizada no compite con índices por explorar.
             direct = s.get('priority',0)<=1 and s.get('adapter') not in SPECULATIVE
-            return (not direct, a+b, s.get('last_read',''), s.get('priority',0))
+            # Las raíces vencidas rotan por turno, incluso si comparten dominio.
+            due = (s.get('next_check_at') or '') if not s.get('depth') else ''
+            return (due,not direct,a+b,s.get('last_read',''),s.get('priority',0))
         src = min(pending,key=rank)
         pending.remove(src)
         orgs[src['organization_id']] += 1
@@ -487,6 +592,7 @@ def crawl(c,sources,past,seen):
 
 
 def channels(c,config):
+    owners=own_domains(c)
     rows = c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
        WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github')
@@ -502,11 +608,15 @@ def channels(c,config):
         try:domain=estilos.host(r['url'])
         except ValueError:continue
         src = dict(r,manual=manual,depth=0,domain=domain,adapter=r['adapter'] or r['kind'])
+        host=domain.removeprefix('www.')
+        if owners.get(host)==r['organization_id']:src['own_domain']=host
         if domain==GDG and '/events/details/' not in r['url']:
             src['slug'] = urlsplit(r['url']).path.strip('/')
         sources.append(src)
-    roots = list(fair(sources,60))
-    chapters = {s['slug']:s for s in roots if s.get('slug')}
+    # Limitar el coste de cada ciclo y amortizar la cola en varias tandas.
+    budget = min(96,60+max(0,len(sources)-60+2)//3)
+    roots = list(fair(sources,budget))
+    chapters = {s['slug']:s for s in sources if s.get('slug')}
     past = set()
     # Un enlace desde otra página de la organización no debe saltarse una
     # espera programada ni reactivar un canal deshabilitado.
@@ -515,8 +625,8 @@ def channels(c,config):
         c.execute('CREATE TABLE IF NOT EXISTS gdg_past(url TEXT PRIMARY KEY, end TEXT NOT NULL)')
         past.update(r[0] for r in c.execute('SELECT url FROM gdg_past'))
         past.update(canonical(r[0]) for r in c.execute("""SELECT source_url FROM events
-                    WHERE source_url LIKE 'https://gdg.community.dev/%' AND (state='past' OR end<?)""",
-                    (str(descubrir.today()),)))
+                    WHERE source_url LIKE 'https://gdg.community.dev/%' AND state='past'
+                    AND status='archived'"""))
     visits(c)
     history = {(r['url'],r['adapter']):r for r in c.execute('SELECT * FROM channel_visits')}
     links = crawl(c,roots,past,seen)

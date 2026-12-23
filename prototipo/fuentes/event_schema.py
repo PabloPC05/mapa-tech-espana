@@ -2,7 +2,7 @@
 from datetime import date, datetime
 import re
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
 STATES = {
@@ -20,6 +20,9 @@ SIGNUP = {
 
 
 def _zone(item):
+    if item.get('timezone'):
+        try:return ZoneInfo(item['timezone'])
+        except (ValueError,TypeError,ZoneInfoNotFoundError):pass
     coords = item.get('coords') or []
     canaries = (item.get('region') == 'Canarias' or
                 str((item.get('place') or {}).get('postalCode', '')).startswith(('35', '38')) or
@@ -46,6 +49,7 @@ def _iso(item, value):
 
 def _moment(item, field):
     day = _iso(item, item.get(field))
+    if not day and item.get('eventState')=='postponed':return None
     raw = item.get(field + 'At')
     instant = _iso(item, raw)
     if not instant:
@@ -140,7 +144,7 @@ def schema(item, canonical):
     place = item.get('place') or {}
     name, city = item.get('name'), item.get('city')
     venue, street = place.get('venue'), place.get('address')
-    if state == 'pending' or item.get('conflict') or not start:
+    if state == 'pending' or item.get('conflict') or not start or item.get('modality') in ('online','hybrid'):
         return None
     if not all(map(_known, (name, city, venue, street))):
         return None
