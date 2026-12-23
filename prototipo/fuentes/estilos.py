@@ -79,22 +79,35 @@ def prune_cache(max_bytes=256*1024*1024):
     return removed
 
 
-def request(url,binary=False,*,clean=False):
+def request(url,binary=False,*,clean=False,robots=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
     ip = socket.gethostbyname(domain)
     if not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast:
         raise ValueError('Destino no público')
-    time.sleep(max(0,last[domain]+0.65-time.monotonic()))
-    last[domain]=time.monotonic()
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
     tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
-    raw = subprocess.check_output(['curl','-q','-gs','--noproxy','*','--proto','=https','--max-time','9',
+    args = ['curl','-q','-gs','--compressed','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
         *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
-        '--',url],timeout=12)
-    text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+        '--',url]
+    # Un segundo intento con la misma IP y el mismo validador. Nunca seguir saltos con curl.
+    rules = policies.get(domain, (0, None))[1]
+    pause = (rules.crawl_delay(AGENT) or 0) if rules else 0
+    retry = not robots and urlsplit(url).path != '/robots.txt'
+    for attempt in range(2):
+        time.sleep(max(attempt, last[domain]+max(0.65,pause)-time.monotonic(), 0))
+        last[domain] = time.monotonic()
+        try:
+            raw = subprocess.check_output(args,timeout=12)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+            if attempt or not retry or getattr(exc,'returncode',28) not in (7,16,18,28,52,55,56,92):
+                raise
+            continue
+        text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+        if len(text)>2500000:raise ValueError('Respuesta demasiado grande')
+        if not retry or not 500 <= int(status) < 600:break
     etags.pop(url,None)
     ttl = old_ttl if status == b'304' else 30
     if status == b'304':
@@ -102,10 +115,7 @@ def request(url,binary=False,*,clean=False):
             _store(path, b'', 0, None)
             cache.pop(url, None)
             if not clean:
-                rules = policies.get(domain, (0, None))[1]
-                pause = (rules.crawl_delay(AGENT) or 0) if rules else 0
-                time.sleep(max(0, last[domain]+pause-time.monotonic()))
-                return request(url, binary, clean=True)
+                return request(url, binary, clean=True, robots=robots)
             raise ValueError('HTTP 304 sin copia válida')
         text, status, etag = body, b'200', etag or tag
     if status == b'200':
@@ -139,7 +149,7 @@ def policy(domain):
             for _ in range(6):
                 destination = host(target)
                 with locks[destination]:
-                    text, code, redirect = request(target)
+                    text, code, redirect = request(target,robots=True)
                 if code in (301,302,303,307,308) and redirect:
                     target = urljoin(target, redirect)
                     continue

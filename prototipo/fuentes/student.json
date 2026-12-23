@@ -67,6 +67,60 @@
         "https://hackasturias.com/",
         "https://instagram.com/hackasturias"
       ]
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ceuvi.uvigo.gal/comunidade/",
+      "university": "Universidad de Vigo",
+      "kind": "Asociación estudiantil",
+      "scope": "As asociacións"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.etsii.us.es/index.php/alumnos/asociaciones-y-grupos",
+      "university": "Universidad de Sevilla",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones y Grupos de Alumnos",
+      "city": "Sevilla"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upv.es/entidades/etsiadi/generacion-espontanea/",
+      "university": "Universitat Politècnica de València",
+      "kind": "Equipo estudiantil",
+      "scope": "Generación Espontánea",
+      "city": "València"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.fib.upc.edu/es/la-fib/vida-universitaria/asociaciones",
+      "university": "Universitat Politècnica de Catalunya",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones",
+      "city": "Barcelona"
+    },
+    {
+      "adapter": "branch",
+      "url": "https://www.ieectqai.uned.es/WebIEEE/IEEE_uned/",
+      "university": "Universidad de Educación a Distancia",
+      "kind": "IEEE Student Branch",
+      "name": "IEEE · Universidad de Educación a Distancia",
+      "quote": "Rama de estudiantes del IEEE de la UNED",
+      "links": [
+        "https://www.ieectqai.uned.es/WebIEEE/IEEE_uned/"
+      ]
+    },
+    {
+      "adapter": "branch",
+      "url": "https://ieeesb-uniovi.es/",
+      "university": "Universidad de Oviedo",
+      "kind": "IEEE Student Branch",
+      "name": "IEEE · Universidad de Oviedo",
+      "quote": "rama de estudiantes del IEEE de la Universidad de Oviedo",
+      "links": [
+        "https://ieeesb-uniovi.es/"
+      ],
+      "city": "Gijón"
     }
   ],
   "events": [
