@@ -291,6 +291,12 @@ class Operation(TestCase):
             self.assertEqual(revision.sizes(c)['cola'],2)
             student.each(c,[src],lambda *_:None)
             self.assertEqual(revision.sizes(c)['cola'],1)
+        for n in range(60):student.hold(c,'organization',f'https://caida{n}.example/','channel_unavailable',{})
+        report={}
+        operacion.health(c,BASE,report)
+        self.assertEqual(report['reintentosWeb'],60)
+        self.assertNotIn('Cola de revisión acumulada',report['alertas'])
+        c.execute("DELETE FROM review_queue WHERE reason='channel_unavailable'")
         for size,expected in [(49,False),(50,True),(30,True),(25,False)]:
             report={}
             with patch.object(revision,'sizes',return_value=dict(cola=size)):

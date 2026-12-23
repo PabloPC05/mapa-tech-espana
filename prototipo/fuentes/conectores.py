@@ -33,6 +33,17 @@ EXCLUDE = re.compile(r'\b(tesis doctoral|consejo de escuela|cinef[oó]rum|cinefo
 REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://', re.I)
 REMOTE_PLACE = re.compile(r'(?:online|virtual|zoom|webinar|en l[ií]nea|google meet|microsoft teams)'
                           r'(?:\s*[:·-]?\s*https?://\S+)?|https://(?:meet\.google\.com|[\w.-]*zoom\.us|teams\.microsoft\.com)/\S+',re.I)
+# Avisos docentes o internos de los calendarios de delegaciones. No convocan un acto.
+NOTICE = re.compile(
+    r"\b(?:canvis?|cambios?|troco)\s+(?:de\s+|d['’])?(?:horari[oa]?|aula|grupo?|classe|clase)\b|"
+    r"\b(?:no hi ha|no hay|sin|sense)\s+(?:classes?|clases?)\b|\bno\s+lecti[uv]o?s?\b|"
+    r"\b(?:inici|inicio|comienzo|fi|fin|final)\s+(?:de\s+|del\s+|de\s+las?\s+|de\s+les\s+|d['’])"
+    r"(?:(?:classes|clases|quadrimestre|cuatrimestre|semestre|ex[àáa]mene?s)\b|curs[o]?(?=\s+(?:acad|escolar|20\d\d)|\s*$))|"
+    r"^(?:dia\s+|día\s+)?(?:festi[uv]o?s?|vacances|vacaciones|ex[àáa]men(?:e?s)?|parcials?|parciales)\b|"
+    r"\b(?:per[ií]ode?o?|plazo|termini)\s+(?:de\s+)?(?:matr[ií]cula|ex[àáa]mene?s)|^(?:auto)?matr[ií]cula\b|"
+    r"^(?:junta|claustro|claustre|reuni[oó]n?\s+(?:de\s+)?(?:junta|interna|delegaci[oó]n?|coordinaci[oó]n?))\b",re.I)
+ACT = re.compile(r'\b(?:taller(?:es|s)?|charlas?|xerrad[ae]s?|jornad[ae]s?|xornadas?|hackath?[oó]n|workshops?|concursos?|'
+                 r'torneos?|conferenci[ae]s?|conferències|ponencias?|seminari[os]*|semin[aá]rios?|festival|feria|fira)\b',re.I)
 CANCELLED = re.compile(r'\b(cancelad[oa]s?|aplazad[oa]s?|cancelled|canceled|postponed)\b',re.I)
 
 
@@ -49,6 +60,9 @@ def normalize(source, title, description, url, start, end, location, organizer=N
     if source.get('_capture'):
         # La elegibilidad estudiantil se contrasta por organizador en canales.py.
         import panorama
+        if NOTICE.search(title) and not ACT.search(title):
+            count(source, 'aviso_docente')
+            return
         target = descubrir.public_url(str(url), source['url'])
         if not target:return
         item = dict(name=title, startDate=start, endDate=end, location=location, organizer=organizer,

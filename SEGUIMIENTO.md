@@ -23,6 +23,7 @@ Cada ejecución comprueba si corresponde la copia diaria, procesa hasta cinco al
 | `rastreo.descubrimientos` | Primeras verificaciones de identificadores descubiertos durante ese recorrido. El inventario previo se clasifica antes de medir altas. |
 | `sinVerificar`, `diasSinVerificar` | Identificadores activos cuya verificación tiene al menos 30 días. Se marcan con `status_reason=stale_verification` si no había otro motivo y se exportan con `verification: "stale"`. La verificación normal quita la marca. |
 | `colas` | Propuestas internas, altas en cuarentena, revisiones pendientes y altas por descargar. |
+| `reintentosWeb` | Webs caídas de organizaciones incluidas en `colas`. Se reintentan solas y no cuentan para la alerta de cola acumulada. |
 | `llamadasLLM` | Consultas nuevas de esta ejecución, incluidas las fallidas. Leer la caché cuesta cero llamadas. |
 | `publicacion`, `estudiantil`, `alertas` | Resultado de publicación, tamaños publicados si ha habido éxito e incidencias. |
 

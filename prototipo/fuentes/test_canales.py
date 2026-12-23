@@ -224,6 +224,17 @@ class Canales(TestCase):
         self.assertEqual({r['url'] for r in self.events()},{ticket,BASE+'uno',BASE+'dos',BASE+'eventos/tres'})
         self.assertTrue(self.c.execute("SELECT 1 FROM review_queue WHERE reason='organizer_mismatch'").fetchone())
 
+    def test_calendario_academico_no_es_convocatoria(self):
+        notices=['Canvi horari de classe a dijous','Cambio de aula','No hi ha classe','Dia festiu','Vacances de Nadal',
+                 'Exámenes finales','Inici de curs','Inicio del curso 2026/27','Final de quadrimestre','Junta de delegats',
+                 'Període de matrícula','Día no lectivo','Reunió de delegació']
+        acts=['Domina la terminal: uso avanzado de bash','Introdución á terminal','XII JFET','Taller sobre exámenes',
+              'Inicio del curso de Python','Clase abierta de robótica','Reunión de bienvenida','Xerrada: canvi de grup']
+        source=dict(url=BASE+'a.ics',kind='ical',_capture=True)
+        def read(t):return canales.conectores.normalize(source,t,'',BASE+'a','2099-01-01','2099-01-01',None)
+        self.assertEqual([t for t in notices if read(t)],[])
+        self.assertEqual([t for t in acts if not read(t)],[])
+
     def test_ical_y_tribe_organizador_explicito(self):
         student.channel(self.c,self.org,BASE,BASE)
         ical = '''BEGIN:VCALENDAR

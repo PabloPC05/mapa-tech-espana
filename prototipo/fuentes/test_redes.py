@@ -89,6 +89,14 @@ class Redes(TestCase):
         self.assertEqual({r[0] for r in self.c.execute('select name from organizations')},{expanded,'BEST Madrid Carlos III'})
         self.assertTrue(self.c.execute("select 1 from evidence where organization_id='actual' and field_path='alias'").fetchone())
 
+    def test_best_con_solo_las_siglas_no_se_duplica(self):
+        student.organization(self.c,page(BEST,'BEST'),'BEST','Asociación estudiantil','BEST','Universidad de Valladolid',ident='uva')
+        self.ingest('best',BEST,"""Local BEST Groups
+        <section class="lbg"><h4><a>Local Group Valladolid</a></h4>
+        <dl><dt>University:</dt><dd>UNI</dd></dl></section>""".replace('UNI',next(
+            k for k,v in redes.BEST_UNIVERSITIES.items() if v=='Universidad de Valladolid')))
+        self.assertEqual([r[0] for r in self.c.execute('select id from organizations')],['uva'])
+
     def test_euroavia_exige_ficha_de_la_misma_sede(self):
         home='https://euroavia.eu/lg/terrassa/'
         html='<h1>Country: Spain</h1><h2 class="entry-title"><a href="'+home+'">Terrassa</a></h2>The European Association of Aerospace Students'

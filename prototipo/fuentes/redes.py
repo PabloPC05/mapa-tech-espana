@@ -97,10 +97,10 @@ def best(c,doc):
         label=quote.removeprefix('Local Group ')
         city={'Madrid Carlos III':'Madrid','Las Palmas':'Las Palmas de Gran Canaria','Valencia':'València'}.get(label,label)
         name='BEST '+label
-        # BEST admite un único grupo por universidad. UPM y FIB usan el nombre largo.
+        # BEST admite un único grupo por universidad. UPM y FIB usan el nombre largo y la UVa solo las siglas.
         uid=student.university(c,uni)
         matches=[row[0] for row in c.execute('SELECT id,name FROM organizations WHERE university_id=?',(uid,))
-                 if re.fullmatch(r'BEST \(Board of European Students of Technology\)(?: '+re.escape(label)+')?',row[1])]
+                 if re.fullmatch(r'BEST(?: \(Board of European Students of Technology\))?(?: '+re.escape(label)+')?',row[1])]
         ident=student.organization(c,doc,name,'Asociación estudiantil',quote,uni,city,
                                    ident=matches[0] if len(matches)==1 else None)
         student.proof(c,'organization',ident,doc,'university',uni,student.plain(school))

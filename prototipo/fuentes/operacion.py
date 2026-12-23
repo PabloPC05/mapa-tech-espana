@@ -171,7 +171,10 @@ def health(c,stamp,report):
             LEFT JOIN origins ON origins.id={table}.id AND collection=? WHERE status='active' AND status_reason IS NOT 'date_unconfirmed'
             GROUP BY 1""",(table,)))
     alerts=report.setdefault('alertas',[])
-    queue=sum(report['colas'].values())
+    # Una web caída se reintenta y se cierra sola. No es trabajo del revisor.
+    waiting=c.execute(f"SELECT count(*) FROM ({revision.OPEN}) WHERE reason='channel_unavailable'").fetchone()[0]
+    queue=sum(report['colas'].values())-waiting
+    report['reintentosWeb']=waiting
     previous=get(c,'colaGrande').get('active',False)
     crowded=queue>=50 or previous and queue>25
     if crowded!=previous:store(c,'colaGrande',{'active':crowded})
