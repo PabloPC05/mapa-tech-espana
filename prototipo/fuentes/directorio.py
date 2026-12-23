@@ -88,12 +88,106 @@ def excluded(node,stop=None):
     return False
 
 
+def web_field(node,label,name,url,require_field):
+    """Una URL visible debe coincidir con el destino del enlace."""
+    named=re.fullmatch(r'(?:página )?web (?:de )?(.+)',label,re.I)
+    if named:return len(estilos.norm(named[1]))>=3 and estilos.norm(named[1]) in estilos.norm(name)
+    visible=label.split('://')[-1].split('/')[0].removeprefix('www.')
+    if visible!=estilos.host(url).removeprefix('www.'):return False
+    if not require_field:return True
+    prefix=student.plain(node.parent).partition(label)[0]
+    if re.search(r'(?:^|\s- )(?:(?:sitio|página) )?web(?: de la asociación)?\s*:\s*$',prefix,re.I):return True
+    # Campo tras un salto de línea, a veces con un span alrededor del enlace.
+    paragraph=node.find_parent('p')
+    previous=node.find_previous(string=True)
+    return bool(paragraph and previous and previous.find_parent('p') is paragraph and
+                re.fullmatch(r'\s*(?:sitio |página )?web\s*:\s*',previous,re.I))
+
+
+def web_blocks(src,root,header):
+    """Índices con web explícita. Los campos de contacto nunca son nombres de grupo."""
+    layout=src['webIndex']
+    if layout not in ('headings','cells','panels','logos','list'):raise ValueError('Formato de índice desconocido')
+    title=header.find_previous('title')
+    if layout=='list' and not (title and re.match(r'Estudiantes\b',student.plain(title))):
+        raise ValueError('Listado sin ámbito estudiantil')
+    if tab:=src.get('tab'):
+        # La pestaña debe tener su propia etiqueta visible y estar dentro del índice.
+        anchor=next((a for a in header.find_all_next('a',href=True)
+                     if a['href'].startswith('#') and student.plain(a)==tab),None)
+        if (not anchor or not any(p is root for p in anchor.parents) or excluded(anchor)
+                or anchor.find_previous(header.name) is not header):
+            raise ValueError('Pestaña de directorio ausente')
+        root=anchor.find_parent(id=anchor['href'][1:])
+        if not root:raise ValueError('Pestaña sin contenido')
+        header=anchor
+    rows={}
+    # Si el título y el contenido comparten una cuadrícula con barra lateral,
+    # limitar el filtro de navegación a la columna que contiene el título.
+    column=next((p for p in header.parents if p is not root and p.parent and
+                 any('grid--' in cls for cls in p.parent.get('class',[]))),None)
+    if column and any(p is root for p in column.parents):root=column
+    level=name=card=None
+    for node in header.find_all_next(['h1','h2','h3','h4','h5','h6','a','img']):
+        if not any(p is root for p in node.parents):break
+        if HEAD.fullmatch(node.name):
+            if header.name!='a' and node.name<=header.name:break
+            if layout=='headings':
+                level=level or node.name
+                if node.name<level:break
+                if node.name==level:
+                    name=None if node.has_attr('hidden') or excluded(node.parent,root) else student.plain(node)
+                elif student.plain(node).lower()!='contacto':name=None
+            continue
+        if excluded(node,root):continue
+        if layout=='logos' and node.name=='img':
+            # El alt corrobora el título visible, nunca lo sustituye.
+            name=node.get('alt','').strip()
+            card=node.find_parent(['article','li','div'])
+            while card and card is not root and not card.find('a',href=True):card=card.parent
+            if (not card or card is root or len(card.select('img[alt]'))!=1
+                    or next(card.stripped_strings,'')!=name):
+                name=None
+            continue
+        if node.name!='a' or not node.get('href'):continue
+        label=student.plain(node)
+        url=target(node,src['url'])
+        if not url or kind(url)!='website' or estilos.host(url)==estilos.host(src['url']):continue
+        if layout=='list':
+            item=node.find_parent('li')
+            if not item or not item.find('br') or not isinstance(item.contents[0],str):continue
+            line=item.contents[0].strip()
+            if not re.search(r'\basociación\b|equipo de formula student',line,re.I) or EXCLUDE.search(line):continue
+            name=line.split(':')[0]
+        elif layout=='cells':
+            cell=node.find_parent('td')
+            if not cell or not label or student.plain(cell)!=label:continue
+            if len(cell.parent.find_all('td',recursive=False,limit=2))<2:continue
+            name=label
+        elif layout=='logos':
+            if not name or not any(p is card for p in node.parents) or student.plain(node.parent)!=label:continue
+        elif layout=='panels':
+            panel=node.find_parent(role='tabpanel',id=True)
+            if not panel:continue
+            title=panel.find_previous('a',attrs={'aria-controls':panel['id']},href='#'+panel['id'])
+            if not title or excluded(title,root) or title.find_previous(HEAD) is not header:continue
+            name=student.plain(title)
+        if (not name or not 2<=len(name)<=170 or EXCLUDE.search(name) or WEB.fullmatch(name)
+                or re.search(r'://|^@|\bextern[ao]s?\b',name,re.I)):continue
+        if layout!='cells' and not web_field(node,label,name,url,layout in ('headings','panels')):continue
+        if name in rows:raise ValueError('Varias webs para la misma asociación')
+        rows[name]=node
+    if len(rows)<2:raise ValueError('Sin bloques repetidos de organizaciones con web')
+    return rows.items()
+
+
 def blocks(src,soup):
     """Acotar la sección y agrupar por contenedor y tipo de título repetido."""
     root=soup.find('main') or soup
     header=next((h for h in root.find_all(HEAD) if student.plain(h)==src['scope']
                  and not h.find_parent(['nav','aside','footer'])),None)
     if not header:raise ValueError('Ámbito de directorio ausente')
+    if src.get('webIndex'):return web_blocks(src,root,header)
     groups=defaultdict(list)
     skip=None
     accordion=src.get('layout')=='accordion'
@@ -182,6 +276,10 @@ def backed(doc,links):
 
 def linked(block,base,name,mode):
     """En una ficha exigir campo web o contacto. En la web solo su agenda y perfiles."""
+    if mode=='card' and block.name=='a':
+        url=target(block,base)
+        if url and kind(url)=='website':yield 'website',url,block
+        return
     domain=estilos.host(base).removeprefix('www.')
     for a in block.select('a[href],link[rel~=alternate][href]'):
         if excluded(a,block) and mode!='web':continue
@@ -295,7 +393,7 @@ def enrich(c,doc,entries,mode='card'):
     for (ident,url,name,a,base),(final,text,soup) in read(websites.values()):
         if (not text or estilos.host(final).removeprefix('www.')!=estilos.host(url).removeprefix('www.')
                 or (soup.body and not student.plain(soup.body) and not soup.body.find('a',href=True))
-                or re.search('fora de servei|service unavailable|fuera de servicio',text[:120],re.I)):
+                or re.search('fora de servei|service unavailable|fuera de servicio|under maintenance|sitio está en mantenimiento',text[:120],re.I)):
             student.hold(c,'organization',url,'directory_mismatch',{'organization':ident})
             continue
         if a['href'].startswith('http:') and not any(estilos.norm(t) in estilos.norm(text)
@@ -340,6 +438,7 @@ def ingest(c,src,doc):
                                student.key(src['kind'],uni,estilos.norm(name)))
                 student.organization(c,doc,name,src['kind'],name,uni,src.get('city'),ident=ident)
             student.proof(c,'organization',ident,doc,'scope',src['scope'],src['scope'])
+            if src.get('tab'):student.proof(c,'organization',ident,doc,'campus',src['tab'],src['tab'])
             rows.append((ident,name,block))
     if not rows or len(rows)*2<previous:raise ValueError('Índice sin organizaciones reconocibles o incompleto')
     enrich(c,doc,rows,'upm' if adapter=='upm' else 'card')
