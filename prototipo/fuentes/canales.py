@@ -399,6 +399,9 @@ def parse(c,src,doc,past):
         if estilos.host(url)==GDG:return
         if not src['depth'] and re.search(r'ganador|winner|premiad',raw,re.I):student.watch(c,src,doc)
         yield from html_links(src,doc)
+    if src['kind'] in ('website','ical') and not src.get('slug'):
+        import prosa
+        yield from prosa.parse(c,src,doc)
 
 
 def read(src):

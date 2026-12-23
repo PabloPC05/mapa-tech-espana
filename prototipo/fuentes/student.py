@@ -226,10 +226,12 @@ def startup(c,src,doc):
     proof(c,'startup',ident,legal,'stage',stage,src.get('legalQuote') or src['stageQuote'])
     verify(c,'startup',ident,doc,dict(eligibility=('student',src['quote']),name=(name,name),program=(src['program'],src['program'])))
 
-def save_event(c,ident,item,org,doc,fields):
+def save_event(c,ident,item,org,doc,fields,*,from_channel=False):
     import seguimiento
     online=item.get('modality')=='online'
-    if online:
+    unlocated=from_channel and org and item.get('start') and not item.get('city') and (
+        isinstance(doc[2],str) or {'name','organizer','eligibility','start','end','url'} <= fields.keys())
+    if online or unlocated:
         item['city']=None
         item.pop('place',None)
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
@@ -245,7 +247,7 @@ def save_event(c,ident,item,org,doc,fields):
             return
     item.setdefault('city',None)
     item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] and not online else None,origin=estilos.host(item['url']))
-    if not item['coords'] and not online:raise ValueError('Municipio sin confirmar')
+    if not item['coords'] and not (online or unlocated):raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if isinstance(doc[2],str) and 'session' not in fields:
         fields=dict(fields,url=(item['url'],doc[1]))
@@ -255,9 +257,9 @@ def save_event(c,ident,item,org,doc,fields):
     seguimiento.put(c,item,checked=now())
     c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=?,modality=? WHERE id=?',
               ('organizer' if org else 'audience',org,town(c,item['city']),item.get('seriesId'),item.get('modality'),ident))
-    c.execute("""UPDATE events SET timezone=CASE WHEN modality='online' AND municipality_id IS NULL THEN NULL
+    c.execute("""UPDATE events SET timezone=CASE WHEN municipality_id IS NULL THEN ?
               WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
-              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(ident,))
+              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(item.get('timezone'),ident))
     verify(c,'event',ident,doc,fields)
     if old and not item.get('start'):c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
     if org and item.get('start'):
