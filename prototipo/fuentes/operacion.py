@@ -47,11 +47,14 @@ def store(c,key,value):
 
 
 def classify(c,config):
+    import ediciones
+    sources=[*config.get('events',[]),*ediciones.seeds(c)]
     manual={'organizations':{i.get('id') for i in config['directories']},
-            'events':{i.get('id') for i in config['events']}|{ident for i in config['events']
+            'events':{i.get('id') for i in sources}|{ident for i in sources
                       for group in i.get('published',{}).values() for ident in group},
             'startups':{student.key('startup',i.get('name'),i.get('university')) for i in config['startups']}}
-    known={i['series'] for i in config['events'] if i.get('series')}
+    known={i['series'] for i in sources if i.get('series')}
+    known.difference_update(r[0] for r in c.execute("SELECT id FROM event_series WHERE origin='discovered'"))
     series={r[0] for r in c.execute('SELECT id,series_id FROM events') if r[1] in known}
     new={table:0 for table in manual}
     for table,ids in manual.items():

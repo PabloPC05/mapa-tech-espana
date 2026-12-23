@@ -13,6 +13,7 @@ TABLE={'organization':'organizations','startup':'startups','event':'events'}
 def load():
     """Configuración común más un archivo por ámbito en «semillas/», con las mismas claves."""
     config=json.loads(CONFIG.read_text())
+    config.setdefault('events',[])
     for path in sorted((CONFIG.parent/'semillas').glob('*.json')):
         for group,rows in json.loads(path.read_text()).items():
             config.setdefault(group,[]).extend(rows)
@@ -49,6 +50,7 @@ def setup(c):
     import operacion,revision
     operacion.setup(c)
     revision.setup(c)
+    ediciones.setup(c)
 
 def hold(c,kind,source,reason,row):
     import revision
@@ -207,6 +209,7 @@ def each(c,sources,process):
                     evidencia.source.reset(token)
                     c.execute('RELEASE one_source')
             monitored(c,origin,doc)
+            if src.get('_tracked'):ediciones.schedule_read(c,src,doc)
             c.commit()
             if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
 
@@ -218,7 +221,7 @@ def startup(c,src,doc):
     return startups.process(c,doc,src)
 
 
-def save_event(c,ident,item,org,doc,fields):
+def save_event(c,ident,item,org,doc,fields,*,continuity=None):
     import seguimiento
     online=item.get('modality')=='online'
     if online:
@@ -232,7 +235,7 @@ def save_event(c,ident,item,org,doc,fields):
         raise ValueError('Organización pendiente')
     if old and old['verified_at']:
         if old['start'] and not item.get('start') and not item.get('expected'):return
-        if not ediciones.trusted_change(c,old,item,org,doc,fields):
+        if not ediciones.trusted_change(c,old,item,org,doc,fields,continuity):
             db.quarantine(c,ident,item,'changed_session')
             return
     item.setdefault('city',None)
@@ -245,17 +248,20 @@ def save_event(c,ident,item,org,doc,fields):
     if old and old['status']=='active' and json.loads(old['payload'])!={'sponsors':[],**item}:
         c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
-    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=?,modality=? WHERE id=?',
+    c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=coalesce(?,series_id),modality=? WHERE id=?',
               ('organizer' if org else 'audience',org,town(c,item['city']),item.get('seriesId'),item.get('modality'),ident))
     c.execute("""UPDATE events SET timezone=CASE WHEN modality='online' AND municipality_id IS NULL THEN NULL
               WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
               THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(ident,))
     verify(c,'event',ident,doc,fields)
+    if not item.get('seriesId'):ediciones.learn(c,ident)
     if old and not item.get('start'):c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
     if org and item.get('start'):
         c.execute('INSERT OR REPLACE INTO activity VALUES(?,?,?)',(org,ident,item['start']))
+    return ident
 
 def event(c,src,doc):
+    if src.get('_tracked'):return ediciones.follow(c,src,doc)
     ediciones.ingest(c,src,doc)
 
 def structured(c,src,doc):
@@ -293,6 +299,7 @@ def refresh(c):
                          ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit)]:
         try:
             if name in ('channels','agregadores','review'):handler(c,config)
+            elif name=='events':each(c,ediciones.sources(c,config),handler)
             else:each(c,config[name],handler)
             c.commit()
         except Exception as exc:
