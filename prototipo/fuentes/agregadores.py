@@ -7,6 +7,7 @@ from uuid import uuid4
 import json
 import re
 
+from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 from icalendar import Calendar
 
@@ -32,6 +33,7 @@ TOPIC = re.compile(r'inform[aáà]tica|videojuego|inteligencia artificial|progra
                    r'ciberseguridad|rob[oó]tica|rediris|\b(?:ia|ai|python|software|datos)\b',re.I)
 REPORT = re.compile(r'graduaci[oó]n|premiados?|ganador|ganan\b|resultados|crónica|éxito de participación|'
                     r'se celebró|ha tenido lugar|clausura de|entrega de premios|recap',re.I)
+CANCELLED = re.compile(r'\b(?:cancelad[ao]|aplazad[ao]|pospuest[ao]|se (?:cancela|aplaza|pospone)|postponed|cancelled)\b',re.I)
 OFFICIAL = re.compile(r'^(?:sitio web|web (?:oficial|de la hackat[oó])|bases completas|'
                       r'inscripciones|inscríbete|página (?:oficial|del evento))$',re.I)
 
@@ -243,7 +245,7 @@ def extract(doc):
     if row and title and estilos.norm(name)!=estilos.norm(title):return
     if not row and (len(body.select('h1'))>1 or body.select_one('article + article')):return
     if not relevant(name or text[:130]) or ediciones.WITHDRAWN.search(text) or conectores.EXCLUDE.search(name):return
-    if re.search(r'\b(?:cancelad[ao]|aplazad[ao]|postponed|cancelled)\b',text,re.I):return
+    if CANCELLED.search(student.plain(soup)):return
     ld = (row,mark) if row else None
     scope = ediciones.eligibility({},text,ld,name)
     if not scope:
@@ -286,7 +288,7 @@ def ingest(c,doc,blocked=()):
     key = canales.canonical(item['url'])
     if key in blocked:return 'duplicate'
     matches = []
-    for old in c.execute("""SELECT id,name,start,source_url,status,organization_id,series_id,
+    for old in c.execute("""SELECT id,name,start,source_url,status,status_reason,organization_id,series_id,
                          json_extract(payload,'$.city') city FROM events
                          WHERE status!='archived' OR start=?""",(item.get('start'),)):
         same = canales.canonical(old['source_url'])==key
@@ -297,7 +299,8 @@ def ingest(c,doc,blocked=()):
     if matches:
         if len(matches)>1:return 'duplicate'
         old = matches[0]
-        if old['organization_id'] or old['series_id'] or old['status']!='active':return 'duplicate'
+        withdrawn = old['status']=='quarantine' and str(old['status_reason']).startswith('aggregate_')
+        if old['organization_id'] or old['series_id'] or not (old['status']=='active' or withdrawn):return 'duplicate'
         if estilos.norm(old['name'])!=estilos.norm(item['name']):return 'discarded'
         ident = old['id']
     else:ident = uuid4().hex
@@ -311,6 +314,22 @@ def ingest(c,doc,blocked=()):
     return 'verified'
 
 
+def doubt(c,src,doc,result):
+    """Una página que ya no respalda su ficha la retira. Sin cancelación expresa, a la segunda lectura."""
+    keys = {canales.canonical(src['url']),canales.canonical(doc[0])}
+    rows = [r['id'] for r in c.execute("""SELECT id,source_url FROM events WHERE status='active'
+            AND organization_id IS NULL AND series_id IS NULL AND end>=?""",(str(descubrir.today()),))
+            if canales.canonical(r['source_url']) in keys]
+    if not rows:return result
+    states = {str(row.get('eventStatus')).split('/')[-1] for row in panorama.structured(str(doc[2]))}
+    cancelled = CANCELLED.search(doc[1]) or states & {'EventCancelled','EventPostponed'}
+    if not cancelled and src.get('result')!='doubt':return 'doubt'
+    reason = 'aggregate_cancelled' if cancelled else 'aggregate_unsupported'
+    for ident in rows:
+        c.execute("UPDATE events SET status='quarantine',status_reason=?,checked=? WHERE id=?",(reason,student.now(),ident))
+    return 'withdrawn'
+
+
 def run(c,sources,stats,blocked,seen):
     with ThreadPoolExecutor(4) as pool:
         for src,doc in zip(sources,pool.map(canales.read,sources)):
@@ -322,7 +341,11 @@ def run(c,sources,stats,blocked,seen):
                     if kind=='official':
                         if canales.canonical(doc[0]) in blocked:
                             result = 'duplicate'
-                        else:result = ingest(c,doc,blocked)
+                        else:
+                            # La extracción limpia el árbol. Conservar la página para la comprobación.
+                            page = doc[0],doc[1],BeautifulSoup(str(doc[2]),'html.parser')
+                            result = ingest(c,doc,blocked)
+                            if result in ('discarded','review'):result = doubt(c,src,page,result)
                     else:
                         for href,child in candidates(src,doc):
                             key = canales.canonical(href)
@@ -340,7 +363,7 @@ def run(c,sources,stats,blocked,seen):
             stats[result] += 1
             student.monitored(c,dict(url=url,adapter='aggregate_'+kind),doc)
             failures = src.get('failures',0)+1 if result=='failed' else 0
-            hours = 12 if kind not in ('official','news','mirror') else 24 if result=='verified' else 168
+            hours = 12 if kind not in ('official','news','mirror') else 24 if result in ('verified','doubt','withdrawn') else 168
             if failures:hours = min(24*14,6*2**min(failures,6))
             now = datetime.fromisoformat(student.now())
             c.execute("""UPDATE aggregate_pages SET last_read=?,next_read=?,failures=?,result=?
@@ -384,14 +407,14 @@ def refresh(c,config):
     while remaining:
         due = c.execute("""SELECT * FROM aggregate_pages WHERE kind IN ('news','mirror','official')
             AND (next_read IS NULL OR next_read<=?)
-            ORDER BY coalesce(result='verified',0) DESC,last_read,priority,seen DESC,key""",(now,))
+            ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,))
         selected = []
         for r in due:
             if r['key'] in blocked:continue
             host = estilos.host(r['url'])
             if counts[host]>=DOMAIN:continue
             counts[host] += 1
-            selected.append(dict(url=r['url'],adapter=r['kind'],failures=r['failures']))
+            selected.append(dict(url=r['url'],adapter=r['kind'],failures=r['failures'],result=r['result']))
             if len(selected)==min(remaining,10):break
         if not selected:break
         remaining -= len(selected)

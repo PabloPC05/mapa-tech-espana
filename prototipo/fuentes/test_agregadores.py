@@ -94,6 +94,27 @@ class Indexes(TestCase):
         self.assertEqual(len(self.events()),1)
         self.assertFalse(self.c.execute('PRAGMA foreign_key_check').fetchall())
 
+    def test_official_page_withdraws_and_recovers(self):
+        index = ld(dict(EVENT,name='Hackathon FP UP',url=FP))
+        def read(page):
+            self.clock += timedelta(days=1)
+            self.crawl({ULL:index,FP:page})
+            return self.c.execute('SELECT id,status,status_reason FROM events').fetchone()
+        first = read(DUALIZA)
+        self.assertEqual(first['status'],'active')
+        self.assertEqual(read(DUALIZA+'<p>El evento se cancela.</p>')['status_reason'],'aggregate_cancelled')
+        self.assertFalse(self.events())
+        back = read(DUALIZA)
+        self.assertEqual((back['id'],back['status']),(first['id'],'active'))
+        # Una lectura sin fecha puede ser un fallo puntual. Dos seguidas retiran la ficha.
+        undated = DUALIZA.replace('19 de enero de 2027','Próximamente nuevas fechas')
+        self.assertEqual(read(undated)['status'],'active')
+        self.assertEqual(read(DUALIZA)['status'],'active')
+        self.assertEqual(read(undated)['status'],'active')
+        self.assertEqual(read(undated)['status_reason'],'aggregate_unsupported')
+        self.assertFalse(self.events())
+        self.assertEqual(len(self.c.execute('SELECT 1 FROM events').fetchall()),1)
+
     def test_series_and_channels(self):
         self.assertEqual(self.crawl({ULL:ld(EVENT)},events=[{'url':OITF}]),[ULL])
         agg.ingest(self.c,doc(FP,DUALIZA))
