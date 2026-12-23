@@ -3,9 +3,10 @@ from collections import defaultdict
 from datetime import datetime,timezone
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
-import hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
+import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
 BASES={'organizations':'organizaciones','startups':'startups'}
@@ -207,89 +208,43 @@ def guard(c,kind,previous,current,stamp):
         raise ValueError(f'Caída superior al 30 % en {kind}: {len(losses)}/{base} sin justificar ({", ".join(losses[:3])})')
 
 
-# Todos los nombres públicos pasan por el mismo enlace. Cambiarlo con replace
-# es el único punto de publicación, también para HTML, sitemap y robots.
-CURRENT = '.osix-actual'
-PUBLIC = (*FILES.values(), 'marcas.json', 'paletas.json', 'manifest.json',
-          'sitemap.xml', 'robots.txt', 'agenda', *BASES.values())
+RESOURCES = (*FILES.values(), 'marcas.json', 'paletas.json')
 
 
-def switch(root, target, name=CURRENT):
-    path = root/name
-    link = root/'.osix-enlace'
-    if link.is_symlink():
-        link.unlink()
-    elif link.is_dir():
-        # Interrupción después del intercambio inicial. La copia sigue publicada.
-        shutil.rmtree(link)
-    link.symlink_to(target)
-    if path.is_dir() and not path.is_symlink():
-        # Solo al convertir el árbol plano. replace no puede cambiar
-        # un directorio no vacío por un enlace sin dejar un hueco.
-        import ctypes
-        libc = ctypes.CDLL(None, use_errno=True)
-        # RENAME_EXCHANGE (Linux, AT_FDCWD) o RENAME_SWAP (macOS).
-        a,b = os.fsencode(link),os.fsencode(path)
-        result = libc.renameat2(-100,a,-100,b,2) if hasattr(libc,'renameat2') else libc.renamex_np(a,b,2)
-        if result:
-            raise OSError(ctypes.get_errno(), 'No se pudo intercambiar '+name)
-        shutil.rmtree(link)
-    else:
-        link.replace(path)
+def current_snapshot(root):
+    """Solo el manifiesto comprometido es base de comparación tras un corte."""
+    path=root/'manifest.json'
+    manifest=json.loads(path.read_bytes()) if path.exists() else {}
+    if manifest.get('schemaVersion')!=2:return {},{}
+    revision=manifest['revision']
+    if not re.fullmatch('[a-f0-9]{24}',revision):raise ValueError('Revisión no válida')
+    snapshot={}
+    for name in RESOURCES:
+        info=manifest['files'][name]
+        if info['path']!=f'versiones/{revision}/{name}':raise ValueError('Ruta versionada incorrecta')
+        value=(root/info['path']).read_bytes()
+        if sha256(value).hexdigest()!=info['sha256']:raise ValueError('Recurso alterado: '+name)
+        snapshot[name]=value
+    return manifest,snapshot
 
 
-def prepare_links(root):
-    current = root/CURRENT
-    if not current.is_symlink():
-        # Hasta la primera conmutación, tanto los enlaces como los nombres
-        # todavía planos sirven exactamente los mismos bytes.
-        legacy = root/'versiones'/'osix-inicial'
-        if legacy.exists():
-            shutil.rmtree(legacy)
-        legacy.mkdir()
-        for name in PUBLIC:
-            path = root/name
-            if path.is_dir():
-                shutil.copytree(path, legacy/name, copy_function=os.link, symlinks=True)
-            elif path.is_file():
-                os.link(path, legacy/name)
-        switch(root, legacy.relative_to(root))
-    for name in PUBLIC:
-        path = root/name
-        target = Path(CURRENT)/name
-        if not path.is_symlink() or path.readlink()!=target:
-            switch(root, target, name)
+def complete(root,receipt,revision):
+    if receipt.get('revision')!=revision:return False
+    try:
+        return all(sha256((root/name).read_bytes()).hexdigest()==digest
+                   for name,digest in receipt['files'].items())
+    except FileNotFoundError:
+        return False
 
 
-def preserve(root, stage):
-    """No hacer desaparecer material ajeno al generador en las carpetas públicas."""
-    for folder in ('agenda',*BASES.values()):
-        for file in (root/folder).rglob('*'):
-            if not file.is_file() or file.is_symlink():continue
-            target=stage/file.relative_to(root)
-            if target.exists():continue
-            if file.name=='index.html' and file.read_bytes().startswith((MARK.encode(),agenda_html.MARK.encode())):
-                continue
-            target.parent.mkdir(parents=True,exist_ok=True)
-            os.link(file,target)
-
-
-def finish(c, root, revision, counts, stamp):
-    # Repetible incluso si el proceso murió tras conmutar y antes del COMMIT.
-    versions = root/'versiones'
-    previous = json.loads((versions/revision/'.osix').read_bytes())['previous']
-    trash = versions/'.osix-retirada'
-    if trash.exists():shutil.rmtree(trash)
-    for path in list(versions.iterdir()):
-        if path.name in (revision,previous) or path.is_symlink():
-            continue
-        if path.name=='osix-inicial' or (re.fullmatch('[a-f0-9]{24}',path.name) and (path/'.osix').is_file()):
-            path.rename(trash)
-            shutil.rmtree(trash)
-    c.execute('INSERT OR IGNORE INTO student_runs VALUES(?,?,?)',(revision,stamp.isoformat(),json.dumps(counts)))
-    c.execute('DELETE FROM student_runs WHERE revision NOT IN (?,?)',(revision,previous))
-    c.commit()
-    return counts
+def prune_versions(root,manifest):
+    # También recoge escrituras abortadas que nunca llegaron a student_runs.
+    keep={manifest['revision'],manifest.get('previousRevision')}
+    for folder in (root/'versiones').iterdir():
+        if folder.name in keep or not re.fullmatch('[a-f0-9]{24}',folder.name):continue
+        if folder.is_symlink() or not folder.is_dir():continue
+        if all(f.name in RESOURCES or re.fullmatch('tmp[a-z0-9_]{8}',f.name) for f in folder.iterdir()):
+            shutil.rmtree(folder)
 
 
 def publish(c,root,*,migrate=False,stamp=None):
@@ -297,51 +252,68 @@ def publish(c,root,*,migrate=False,stamp=None):
     data=rows(c)
     counts={k:len(v) for k,v in data.items()}
     active={e['id'] for e in data['events']}
+    current,snapshot=current_snapshot(root)
+
+    def read(name):
+        if name in snapshot:return json.loads(snapshot[name])
+        path=root/name
+        return json.loads(path.read_bytes()) if path.exists() else {}
+
     assets={}
     for name in ('marcas.json','paletas.json'):
-        target=root/name
-        source=json.loads(target.read_text()) if target.exists() else {}
-        assets[name]=encoded({k:{a:b for a,b in v.items() if a not in ('point','address','venue')} for k,v in source.items() if k in active})
-    baseline=json.loads((root/'agenda.json').read_text()) if (root/'agenda.json').exists() else {}
-    if baseline.get('schemaVersion')!=2:
+        assets[name]=encoded({k:{a:b for a,b in v.items() if a not in ('point','address','venue')}
+                              for k,v in read(name).items() if k in active})
+    if read('agenda.json').get('schemaVersion')!=2:
         if not migrate or not all(counts.values()):raise ValueError('Revisar el cambio de ámbito')
     else:
         for kind,name in FILES.items():
-            previous=json.loads((root/name).read_text())[kind]
-            guard(c,kind,previous,data[kind],stamp)
+            guard(c,kind,read(name)[kind],data[kind],stamp)
     cancelled=cancellations(c,stamp)
-    fingerprint=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},
-                            os.getenv('OSIX_PUBLIC_URL'),os.getenv('OSIX_GPTBOT'))
-    versions=root/'versiones'
-    versions.mkdir(exist_ok=True)
-    stage=versions/'.osix-preparando'
-    if stage.exists():shutil.rmtree(stage)
-    current=root/CURRENT
-    previous=current.readlink().name if current.is_symlink() else 'osix-inicial'
-    if (current/'.osix').is_file() and json.loads((current/'.osix').read_bytes())['fingerprint']==fingerprint:
-        if all((root/name).exists() for name in PUBLIC):
-            return finish(c,root,previous,counts,stamp)
-    revision=student.key(fingerprint,previous,stamp.isoformat())
+    revision=student.key(data,cancelled,{k:sha256(v).hexdigest() for k,v in assets.items()},
+                         os.getenv('OSIX_PUBLIC_URL'),os.getenv('OSIX_GPTBOT'))
+    same=current.get('revision')==revision
+    if same and complete(root,operacion.get(c,'publicacion'),revision):
+        prune_versions(root,current)
+        return counts
     meta=dict(schemaVersion=2,scope='student',updatedAt=stamp.isoformat(),asOf=hygiene.local_day(stamp),revision=revision)
-    stage.mkdir()
-    try:
+    if same:meta.update(updatedAt=current['updatedAt'],asOf=current['asOf'])
+    with TemporaryDirectory() as tmp:
+        stage=Path(tmp)
         for name in ['index.html','historia.html']:
             if (root/name).exists():shutil.copy2(root/name,stage/name)
         generate(stage,data,meta,assets,cancelled)
-        preserve(root,stage)
         audit=auditar.audit(root=stage)
         if audit['errores']:raise ValueError(str(audit['errores'][:2]))
         manifest=json.loads((stage/'manifest.json').read_bytes())
-        for name,info in manifest['files'].items():
-            if sha256((stage/name).read_bytes()).hexdigest()!=info['sha256']:raise ValueError(name)
-        for name in ['index.html','historia.html']:
-            (stage/name).unlink(missing_ok=True)
-        (stage/'.osix').write_bytes(encoded(dict(previous=previous,fingerprint=fingerprint)))
-        prepare_links(root)
-        destination=versions/revision
-        if (destination/'.osix').is_file():shutil.rmtree(destination)
-        stage.rename(destination)
-        switch(root,destination.relative_to(root))
-    finally:
-        if stage.exists():shutil.rmtree(stage)
-    return finish(c,root,revision,counts,stamp)
+        # Si se interrumpe incluso la retirada de HTML antiguo hay que repetir
+        # todo el volcado, aunque la siguiente pasada vuelva a la revisión inicial.
+        operacion.store(c,'publicacion',{})
+        c.commit()
+        if same:
+            # Nunca reescribir los recursos que está leyendo la aplicación.
+            manifest=current
+        else:
+            if current:manifest['previousRevision']=current['revision']
+            for name,info in manifest['files'].items():
+                value=(stage/name).read_bytes()
+                if sha256(value).hexdigest()!=info['sha256']:raise ValueError(name)
+                publicacion.atomic(root/info['path'],value)
+        hashes={}
+        for file in sorted(stage.rglob('*')):
+            if not file.is_file() or file.name=='manifest.json' or file.parent==stage and file.suffix=='.html':continue
+            name=file.relative_to(stage).as_posix()
+            value=snapshot[name] if same and name in snapshot else file.read_bytes()
+            publicacion.atomic(root/name,value)
+            hashes[name]=sha256(value).hexdigest()
+        for folder in ('agenda',*BASES.values()):
+            for file in (root/folder).rglob('index.html'):
+                if not (stage/file.relative_to(root)).exists() and file.read_text().startswith((MARK,agenda_html.MARK)):
+                    file.unlink()
+                    if not any(file.parent.iterdir()):file.parent.rmdir()
+        publicacion.atomic(root/'manifest.json',encoded(manifest))
+    operacion.store(c,'publicacion',dict(revision=revision,files=hashes))
+    c.execute('INSERT OR REPLACE INTO student_runs VALUES(?,?,?)',(revision,manifest['updatedAt'],json.dumps(counts)))
+    c.execute('DELETE FROM student_runs WHERE revision NOT IN (?,?)',(revision,manifest.get('previousRevision','')))
+    c.commit()
+    prune_versions(root,manifest)
+    return counts

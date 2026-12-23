@@ -11,6 +11,7 @@ import json
 import os
 import socket
 import time
+import tempfile
 
 import actualizar
 import db
@@ -162,6 +163,7 @@ def sandbox(folder, web):
         def replace(obj, name, value):
             stack.enter_context(patch.object(obj, name, value))
         stack.enter_context(patch.dict(os.environ, {'OSIX_ALERT_HOOK':'/aviso-simulado'}, clear=True))
+        replace(tempfile, 'tempdir', str(folder))
         replace(student, 'CONFIG', sources)
         replace(student, 'now', lambda: web.stamp.isoformat())
         replace(worker, 'datetime', Clock)
@@ -209,15 +211,15 @@ def usage(c, folder):
         cache=size(folder/'cache'), versiones=size(folder/'site/versiones')).items()})
 
 
-def published(root):
+def published(root, mirrors=True):
     manifest = json.loads((root/'manifest.json').read_bytes())
     for name, info in manifest['files'].items():
-        body = (root/name).read_bytes()
-        require(body == (root/info['path']).read_bytes() and
-                sha256(body).hexdigest() == info['sha256'], name)
+        body = (root/info['path']).read_bytes()
+        require(sha256(body).hexdigest() == info['sha256'], name)
+        if mirrors:require(body == (root/name).read_bytes(), name)
         if name in release.FILES.values():
             require(json.loads(body)['revision'] == manifest['revision'], name)
-    return json.loads((root/'agenda.json').read_bytes())
+    return json.loads((root/manifest['files']['agenda.json']['path']).read_bytes())
 
 
 class Checks:
@@ -228,7 +230,8 @@ class Checks:
         self.failures = Counter()
         self.last = {}
         self.alerts = Counter()
-        self.empty = self.incomplete = self.peak = 0
+        self.since = START
+        self.incomplete = self.peak = 0
         self.previous = []
 
     def cycle(self, web, root, report):
@@ -271,12 +274,11 @@ class Checks:
                 expected.append(kind+' '+url+': fallo persistente')
         require(report['rastreo']['completo'] == (not web.offline), stamp, report['rastreo'])
         self.incomplete = self.incomplete+1 if web.offline else 0
-        if not web.offline:
-            self.empty = 0 if set(events)-known else self.empty+1
+        if set(events)-known:self.since = stamp
         if self.incomplete >= 3:
             expected.append('Tres o más rastreos incompletos')
-        if self.empty >= 6:
-            expected.append('Seis rastreos correctos sin descubrir eventos')
+        if stamp-self.since >= timedelta(days=30):
+            expected.append('30 días sin descubrir eventos')
         expected.sort()
         require(sorted(report['alertas']) == expected, stamp, expected, report['alertas'])
         sent = [expected] if expected and self.previous != expected else []

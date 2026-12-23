@@ -241,10 +241,10 @@ class Operation(TestCase):
         c.execute("UPDATE events SET verified_at='2026-10-01'")
         report={}
         with patch.object(student,'document',return_value=self.doc):
-            for i in range(6):
+            for hours in (0,12,24,36,48,60,719,720):
                 report={}
-                worker.cycle(c,'full',self.root,report,BASE)
-                self.assertEqual(any('sin descubrir' in s for s in report['alertas']),i==5)
+                worker.cycle(c,'full',self.root,report,BASE-timedelta(hours=720-hours))
+                self.assertEqual(operacion.DROUGHT in report['alertas'],hours==720)
         self.assertEqual(report['sinVerificar']['events'],['e'])
         self.assertEqual(release.rows(c)['events'][0]['verification'],'stale')
         self.assertEqual(report['origen']['events']['discovered'],1)
@@ -255,6 +255,7 @@ class Operation(TestCase):
         self.assertEqual(report['rastreo']['rendimiento'][0]['verificadas'],1)
         self.assertEqual(report['rastreo']['descubrimientos']['events'],1)
         self.assertEqual(report['rastreo']['sinEventosNuevos'],0)
+        self.assertNotIn(operacion.DROUGHT,report['alertas'])
 
     def test_rules_from_later_adapter_precede_model(self):
         self.publish()

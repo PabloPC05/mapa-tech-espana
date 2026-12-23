@@ -1,9 +1,10 @@
 """Estado privado del rastreo estudiantil. Las observaciones viven solo una pasada."""
-from datetime import timedelta
+from datetime import datetime,timedelta
 import json
 import student
 
 STALE_DAYS=30
+DROUGHT='30 días sin descubrir eventos'
 # Con decenas de webs ajenas siempre falla alguna. Sus fallos se siguen en «monitored».
 FAILED_SHARE=.2
 
@@ -98,6 +99,27 @@ def result(c,errors):
                 gruposFallidos=errors,rendimiento=sources)
 
 
+def stalled(c,run,stamp):
+    """No confundir la rotación de URL o una caída HTTP con un extractor vacío."""
+    history=get(c,'rendimientoPrevio')
+    by_adapter={}
+    for source in run.get('rendimiento',[]):
+        by_adapter.setdefault(source['adapter'],[]).append(source)
+    for adapter,sources in by_adapter.items():
+        productive=[s['url'] for s in sources if s['verificadas']]
+        if productive:
+            history[adapter]=dict(urls=productive,vacios=0,ultimo=stamp.isoformat())
+        elif adapter in history and run['completo'] and not any(s['fallos'] for s in sources):
+            previous=history[adapter]
+            if set(previous['urls']).intersection(s['url'] for s in sources):
+                previous['vacios']+=1
+                previous['ultimo']=stamp.isoformat()
+    history={k:v for k,v in history.items()
+             if timedelta()<=stamp-datetime.fromisoformat(v['ultimo'])<timedelta(days=30)}
+    store(c,'rendimientoPrevio',history)
+    return sorted(k for k,v in history.items() if v['vacios']>=3)
+
+
 def record(c,stamp,run,new):
     # Una organización observada y verificada por el adaptador del directorio.
     # Nunca tomar el éxito HTTP de su propio canal como actividad.
@@ -105,6 +127,9 @@ def record(c,stamp,run,new):
         WHERE collection='organizations' AND adapter IN ('directory','ieee','upm','gdg','ritsi')
         AND url IS NOT NULL''',(stamp.isoformat(),))
     old=get(c,'rastreo')
+    since=old.get('sinEventosDesde')
+    if new['events'] or not since or datetime.fromisoformat(since)>stamp:since=stamp.isoformat()
+    run.update(sinEventosDesde=since,adaptadoresVacios=stalled(c,run,stamp))
     if run['completo']:
         c.execute("INSERT OR REPLACE INTO jobs VALUES('student_full',?)",(stamp.isoformat(),))
         failures=0
@@ -149,7 +174,13 @@ def health(c,stamp,report):
     if crowded!=previous:store(c,'colaGrande',{'active':crowded})
     if crowded:alerts.append('Cola de revisión acumulada')
     if run.get('incompletos',0)>=3:alerts.append('Tres o más rastreos incompletos')
-    if run.get('sinEventosNuevos',0)>=6:alerts.append('Seis rastreos correctos sin descubrir eventos')
+    once=[]
+    if run.get('sinEventosDesde') and stamp-datetime.fromisoformat(run['sinEventosDesde'])>=timedelta(days=30):
+        once.append(DROUGHT)
+    for adapter in run.get('adaptadoresVacios',[]):
+        once.append(adapter+': tres rastreos sin verificar fichas en fuentes antes productivas')
+    report['avisosUnicos']=once
+    alerts.extend(once)
     for table,ids in stale.items():
         if ids:alerts.append(f'{table}: fichas sin verificar en {STALE_DAYS} días')
     from canales import SPECULATIVE

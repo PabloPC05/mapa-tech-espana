@@ -188,10 +188,14 @@ def update(c,mode):
         if hook and report['alertas']:
             previous_alerts=read_report().get('notificadas',[])
             stable=sorted({re.sub(r'\d+ fallos consecutivos','fallos consecutivos',v) for v in report['alertas']})
-            if stable!=previous_alerts:
+            once=set(report.get('avisosUnicos',[])).intersection(previous_alerts)
+            pending=[v for v in report['alertas'] if v not in once]
+            if stable!=previous_alerts and pending:
                 try:
-                    subprocess.run([hook],input=json.dumps(report['alertas']).encode(),timeout=10,check=True)
-                except Exception as exc:report['errorAviso']=type(exc).__name__
+                    subprocess.run([hook],input=json.dumps(pending).encode(),timeout=10,check=True)
+                except Exception as exc:
+                    report['errorAviso']=type(exc).__name__
+                    report['notificadas']=sorted(once)
                 else:report['notificadas']=stable
             else:report['notificadas']=stable
         publicacion.atomic(REPORT,json.dumps(report,indent=2,ensure_ascii=False).encode())

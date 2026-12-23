@@ -71,40 +71,41 @@ class Restart(TestCase):
         self.assertFalse(auditar.audit(root=self.root)['errores'])
         return sim.published(self.root)
 
-    def test_existing_flat_tree(self):
-        # Conversión interrumpida de una publicación plana anterior.
-        import shutil
-        flat = self.root.parent/'flat'
-        shutil.copytree(self.root,flat,ignore=shutil.ignore_patterns('.osix-actual'))
-        (flat/'agenda/nota.txt').write_text('Conservar')
-        old = sim.published(flat)
-        self.web.stamp += timedelta(hours=12)
-        switch = release.switch
-        def fail(root,target,name=release.CURRENT):
-            switch(root,target,name)
-            if name=='agenda':raise OSError(errno.ENOSPC,'lleno')
-        with closing(db.connect(self.path)) as c:
-            with patch.object(release,'switch',fail),self.assertRaises(OSError):
-                worker.cycle(c,'tick',flat)
-            self.assertEqual(sim.published(flat),old)
-            self.assertFalse(auditar.audit(root=flat)['errores'])
-            worker.cycle(c,'tick',flat)
-            self.assertNotEqual(sim.published(flat)['revision'],old['revision'])
-            self.assertEqual((flat/'agenda/nota.txt').read_text(),'Conservar')
-            self.assertFalse(auditar.audit(root=flat)['errores'])
+    def test_repairs_without_new_crawl(self):
+        old = sim.published(self.root)
+        html = self.root/'agenda/eventos'/old['events'][0]['id']/'index.html'
+        note = self.root/'agenda/nota.txt'
+        note.write_text('Conservar')
+        html.unlink()
+        (self.root/'agenda.json').write_text('{"schemaVersion":2,"events":[]}')
+        (self.root/'organizaciones.json').write_text('{')
+        (self.root/'sitemap.xml').write_text('<urlset/>')
+        with patch.object(student,'refresh') as refresh:
+            self.assertEqual(self.step(),old)
+            refresh.assert_not_called()
+        self.assertIn(old['events'][0]['id'],(self.root/'sitemap.xml').read_text())
+        self.assertEqual(note.read_text(),'Conservar')
+        self.assertFalse(any(f.is_symlink() for f in self.root.rglob('*')))
 
     def test_process_death(self):
-        # SIGKILL en un proceso sin conexiones heredadas. No se ejecutan finally.
-        for module, name, after in [(db,'backup',True),(student,'monitored',False),
-                                    (release,'generate',True),(release,'switch',False),
-                                    (release,'switch',True)]:
-            with self.subTest(point=name,after=after):
+        # SIGKILL sin conexiones heredadas. Se comprueba lo que lee campus.js
+        # antes del reinicio y también todos los espejos planos tras el tick.
+        points = [(db,'backup',True,''),(student,'monitored',False,''),(release,'generate',True,'')]
+        points += [(release.publicacion,'atomic',after,path) for path,after in [
+            ('versiones/',True),('agenda.json',True),('agenda/index.html',True),
+            ('sitemap.xml',True),('manifest.json',False),('manifest.json',True)]]
+        for day,(module,name,after,path) in enumerate(points,10):
+            with self.subTest(point=name,after=after,path=path):
                 previous = sim.published(self.root)['revision']
-                self.web.stamp += timedelta(days=1)
+                self.web.stamp = sim.START+timedelta(days=day)
                 pid = os.fork()
                 if not pid:
                     original = getattr(module,name)
                     def die(*args,**kwargs):
+                        if path:
+                            file = Path(args[0])
+                            if not file.is_relative_to(self.root) or not file.relative_to(self.root).as_posix().startswith(path):
+                                return original(*args,**kwargs)
                         if after:original(*args,**kwargs)
                         os.kill(os.getpid(),signal.SIGKILL)
                     try:
@@ -113,11 +114,19 @@ class Restart(TestCase):
                     finally:
                         os._exit(1)
                 self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid,0)[1]),-signal.SIGKILL)
-                self.assertFalse(auditar.audit(root=self.root)['errores'])
-                self.assertEqual(sim.published(self.root)['revision']!=previous, name=='switch' and after)
-                self.assertNotEqual(self.step()['revision'],previous)
+                self.assertEqual(sim.published(self.root,mirrors=False)['revision']!=previous,
+                                 path=='manifest.json' and after)
+                self.web.stamp += timedelta(minutes=5)
+                if name in ('generate','atomic'):
+                    with patch.object(student,'refresh') as refresh:
+                        recovered = self.step()
+                        refresh.assert_not_called()
+                else:
+                    recovered = self.step()
+                self.assertNotEqual(recovered['revision'],previous)
                 self.assertFalse(list((self.path.parent/'backups').glob('*.tmp')))
                 self.assertEqual(len(list((self.root/'versiones').iterdir())),2)
+                self.assertTrue((self.root/'versiones'/previous/'agenda.json').is_file())
 
     def test_disk_full_and_exclusive_writer(self):
         previous = sim.published(self.root)
@@ -137,9 +146,13 @@ class Restart(TestCase):
             with patch.object(hygiene,'retain',overflow),self.assertRaisesRegex(sqlite3.OperationalError,'full'):
                 worker.cycle(c,'tick',self.root)
             db.check(c)
-        with patch.object(release,'switch',side_effect=OSError(errno.ENOSPC,'lleno')),self.assertRaises(OSError):
+        atomic = release.publicacion.atomic
+        def fail(path,data):
+            if path==self.root/'manifest.json':raise OSError(errno.ENOSPC,'lleno')
+            atomic(path,data)
+        with patch.object(release.publicacion,'atomic',fail),self.assertRaises(OSError):
             self.step()
-        self.assertEqual(sim.published(self.root),previous)
+        self.assertEqual(sim.published(self.root,mirrors=False),previous)
         self.assertNotEqual(self.step()['revision'],previous['revision'])
 
     def test_lock(self):
@@ -157,6 +170,31 @@ class Restart(TestCase):
             resume.set()
             self.assertEqual(first.result(),second.result())
             self.assertEqual(calls.call_count,1)
+
+    def test_silent_extractor_then_drought_overlapping_http_incident(self):
+        # El HTML responde con 200 pero ya no hay convocatorias reconocibles.
+        # Una segunda incidencia durante la sequía no debe volver a notificarla.
+        original = self.web.response
+        def response(url):
+            if url == sim.CLUB and self.web.day<34:
+                return 200,'','<main>Estamos renovando nuestra web</main>'
+            if url == sim.PROGRAM and 31<=self.web.day<33:
+                return 503,'','Mantenimiento'
+            if url == sim.LAB:
+                return 200,'','<h1>Seminarios de IA</h1>'
+            return original(url)
+        self.web.response = response
+        with closing(db.connect(self.path)) as c:
+            for day in (1,1.5,2,29.5,30,31,31.5,32,33,34):
+                self.web.stamp = sim.START+timedelta(days=day)
+                actualizar.update(c,'tick')
+                active = actualizar.read_report()['alertas']
+                self.assertEqual(any('website: tres rastreos' in s for s in active),2<=day<34)
+                self.assertEqual(operacion.DROUGHT in active,30<=day<34)
+        notices = [notice for batch in self.web.sent for notice in batch]
+        self.assertEqual(notices.count(operacion.DROUGHT),1)
+        self.assertEqual(sum('website: tres rastreos' in s for s in notices),1)
+        self.assertIn('program '+sim.PROGRAM+': fallo persistente',notices)
 
     def test_clock_jump(self):
         self.web.stamp += timedelta(days=45)
