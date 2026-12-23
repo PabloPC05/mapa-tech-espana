@@ -30,6 +30,9 @@ WEB = re.compile(r'^(?:(?:p[aá]gina|sitio|nuestra|visita(?:r)?(?: la)?|acceso a
 def kind(url):
     domain=estilos.host(url).removeprefix('www.')
     path=urlsplit(url).path.strip('/')
+    # Un perfil federado no es una portada propia. social.profiles acredita
+    # los enlaces de identidad únicamente en instancias revisadas.
+    if path.startswith('@') and domain not in PROFILES:return None
     if domain in PROFILES:
         platform=PROFILES[domain]
         pattern={'github':r'[\w-]+','instagram':r'[\w.-]+','meetup':r'(?:[a-z]{2}(?:-[A-Z]{2})?/)?[\w-]+',

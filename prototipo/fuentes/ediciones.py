@@ -707,7 +707,7 @@ def setup(c):
 
 PLATFORM=re.compile(r'(?:^|\.)(?:meetup\.com|lu\.ma|luma\.com|gdg\.community\.dev|'
                     r'eventbrite\.[a-z.]+|devpost\.com|mlh\.io|linkedin\.com|instagram\.com|'
-                    r'facebook\.com|forms\.gle|docs\.google\.com|dev\.events)$',re.I)
+                    r'bsky\.app|masto\.es|mastodon\.social|facebook\.com|forms\.gle|docs\.google\.com|dev\.events)$',re.I)
 EDITION=r'(?:edici[oó]n|edició|edition)'
 NUMBER=r'(?:[ivxl]+|\d{1,2}(?:[.ºª°]+|st|nd|rd|th)?)'
 VERSION=r'(?:20\d\d|v\d{1,2}|'+NUMBER+r'\s*'+EDITION+'|'+EDITION+r'\s*(?:20\d\d|'+NUMBER+r'))'

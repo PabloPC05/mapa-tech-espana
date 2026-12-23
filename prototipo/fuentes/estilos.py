@@ -79,14 +79,14 @@ def prune_cache(max_bytes=256*1024*1024):
     return removed
 
 
-def request(url,binary=False,*,clean=False,robots=False):
+def request(url,binary=False,*,clean=False,robots=False,volatile=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
     ip = socket.gethostbyname(domain)
     if not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast:
         raise ValueError('Destino no público')
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
-    tag, old_ttl, body = (b'', 0, None) if clean else _cached(path)
+    tag, old_ttl, body = (b'', 0, None) if clean or volatile else _cached(path)
     headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
     args = ['curl','-q','-gs','--compressed','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
@@ -111,6 +111,7 @@ def request(url,binary=False,*,clean=False,robots=False):
     etags.pop(url,None)
     ttl = old_ttl if status == b'304' else 30
     if status == b'304':
+        if volatile:raise ValueError('HTTP 304 sin copia válida')
         if body is None or (etag and etag.removeprefix(b'W/') != tag.removeprefix(b'W/')):
             _store(path, b'', 0, None)
             cache.pop(url, None)
@@ -118,7 +119,7 @@ def request(url,binary=False,*,clean=False,robots=False):
                 return request(url, binary, clean=True, robots=robots)
             raise ValueError('HTTP 304 sin copia válida')
         text, status, etag = body, b'200', etag or tag
-    if status == b'200':
+    if status == b'200' and not volatile:
         control = control.lower()
         reusable = b'no-store' not in control and b'*' not in vary
         if b'no-cache' in control:
@@ -165,20 +166,20 @@ def policy(domain):
             policies[domain] = (time.monotonic()+900, None)
             raise
 
-def fetch(url,binary=False):
+def fetch(url,binary=False,*,volatile=False):
     for _ in range(5):
         domain=host(url)
         rules=policy(domain)
         with locks[domain]:
             if not rules.can_fetch(AGENT,url):raise ValueError('robots')
             expires, body = cache.get(url, (0, None))
-            if expires > time.monotonic():
+            if not volatile and expires > time.monotonic():
                 return (body if binary else body.decode('utf-8','replace')), url
             cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
             if pause>10:raise ValueError('espera larga')
             time.sleep(max(0,last[domain]+pause-time.monotonic()))
-            text,code,redirect=request(url,binary)
+            text,code,redirect=request(url,binary,volatile=volatile)
             if code==200:
                 return text,url
             if not (300<=code<400 and redirect):raise ValueError('HTTP '+str(code))

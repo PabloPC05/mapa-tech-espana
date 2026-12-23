@@ -478,8 +478,12 @@ def gdg_links(chapters,past):
 
 
 def parse(c,src,doc,past):
+    import social
     url,raw,soup = doc
     adapter = src['adapter']
+    if adapter=='social':
+        yield from social.parse(c,src,raw)
+        return
     if adapter in ('ical','tribe'):
         feed = dict(src, url=url, _raw=raw, _capture=True, _details=[], city=None, country='ES')
         rows = conectores.calendar(feed,url) if adapter=='ical' else conectores.tribe(feed)
@@ -503,6 +507,7 @@ def parse(c,src,doc,past):
         structured(c,src,doc)
         if estilos.host(url)==GDG:return
         if not src['depth'] and re.search(r'ganador|winner|premiad',raw,re.I):student.watch(c,src,doc)
+        yield from social.profiles(c,src,doc)
         yield from html_links(src,doc)
     if src['kind'] in ('website','ical') and not src.get('slug'):
         import prosa
@@ -511,6 +516,9 @@ def parse(c,src,doc,past):
 
 def read(src):
     try:
+        if src['adapter']=='social':
+            import social
+            return src['url'],list(social.feed(src['url'])),None
         if src['adapter'] not in ('ical','tribe','feed','rss','atom','sitemap'):
             return student.document(src['url'])
         raw,url = estilos.fetch(src['url'])
@@ -566,7 +574,7 @@ def visited(c,src,ok,useful):
     failures = 0 if ok else (old[0] if old else 0)+1
     t = datetime.fromisoformat(student.now())
     if not ok:wait = timedelta(days=min(30,2**min(failures,5)))
-    elif useful:wait = timedelta(hours=11)
+    elif useful or src['adapter']=='social':wait = timedelta(hours=11)
     else:wait = timedelta(days=3)
     c.execute('INSERT OR REPLACE INTO channel_visits VALUES(?,?,?,?,?)',
               (*key,t.isoformat(),(t+wait).isoformat(),failures))
@@ -605,6 +613,7 @@ def crawl(c,sources,past,seen):
 
 
 def channels(c,config):
+    import social
     owners=own_domains(c)
     rows = c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
@@ -645,6 +654,7 @@ def channels(c,config):
     links = crawl(c,roots,past,seen)
     links.extend(gdg_links(chapters,past))
     remaining = LIMIT
+    profiles = social.PROFILES_PER_CYCLE
     counts = Counter(),Counter()
     queue = {}
     while remaining and (links or queue):
@@ -657,7 +667,13 @@ def channels(c,config):
             if key not in queue or src['priority']<queue[key]['priority']:queue[key]=src
         if not queue:break
         # Los índices de esta tanda pueden devolver fichas más prioritarias.
-        selected = list(fair(queue.values(),min(10,remaining),counts))
-        for src in selected:del queue[src['organization_id'],canonical(src['url'])]
+        selected = []
+        for src in fair(queue.values(),min(10,remaining),counts):
+            del queue[src['organization_id'],canonical(src['url'])]
+            if src['adapter']=='social':
+                if not profiles:continue
+                profiles -= 1
+            selected.append(src)
         remaining -= len(selected)
         links = crawl(c,selected,past,seen)
+    social.prefer_details(c)
