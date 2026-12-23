@@ -137,7 +137,7 @@ def generate(stage,records,meta,assets,cancelled):
     for kind,name in FILES.items():
         body={**meta,kind:records[kind]}
         if kind=='events':
-            body.update(cancelled=cancelled,headlines=[dict(title=i['name'],source=i.get('organizer') or i['city'],
+            body.update(cancelled=cancelled,headlines=[dict(title=i['name'],source=i.get('organizer') or i['city'] or estilos.host(i['url']),
                 published=i['verifiedAt'],eventId=i['id'],url=i['url'],kind='Convocatoria') for i in records[kind]])
             agenda_html.generate(body,stage)
         else:directory(stage,kind,records[kind],records['events'])

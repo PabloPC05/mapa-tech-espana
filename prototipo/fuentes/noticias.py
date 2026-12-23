@@ -1,13 +1,14 @@
 """Prensa universitaria. Un índice solo propone URL, nunca datos de una ficha."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html import unescape
 from time import monotonic
 import json
 import re
 from urllib.parse import unquote, urlsplit
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 from defusedxml import ElementTree
@@ -17,7 +18,7 @@ import canales
 import descubrir
 import ediciones
 import estilos
-import geografia
+import evidencia
 import operacion
 import panorama
 import student
@@ -61,11 +62,20 @@ def domain(url):
     return '.'.join(estilos.host(url).split('.')[-2:])
 
 
+PRIORITY = re.compile(r'\b(?:olimp[ií]ad\w*|competici[oó]\w*|concurso|tallers?|workshop|encuentro|'
+                      r'trobada|robotics challenge|reto[s]? pr[áa]cticos|jornadas de formaci[oó]n)\b',re.I)
+NOISE = re.compile(r'\b(?:premi[oa]s?|premiad\w*|guanyador\w*|galardon\w*|clasificad\w*|'
+                   r'investigaci[oó]n|investigadores|investigadors|tesis|patrocina|convenio|'
+                   r'partner|se incorpora|alianza|nombramiento|oferta de empleo|pr[aá]cticas externas|'
+                   r'v[ií]deo resumen|[ée]xito de|ha participado|se llev[oó]|suspensi[oó]n)\b',re.I)
+
+
 def topic(label):
-    return (BRAND.search(label) or agg.campus_topic(label) or agg.relevant(label)
-            or re.search(r'\bjornadas de formaci[oó]n\b',label,re.I)
-            or TECH.search(label) and (agg.MEETING.search(label) or re.search(
-                r'práctic|estudiant|alumn|reptes|retos|jornad|taller|\bIA\b',label,re.I)))
+    if NOISE.search(label) or REPORT.search(label) or agg.REPORT.search(label):return False
+    return (BRAND.search(label) or agg.relevant(label) or
+            re.search(r'\b(?:jornadas de formaci[oó]n|robotics challenge|[a-z]+jam|(?:agent|software) engineering)\b',label,re.I)
+            or (TECH.search(label) or agg.CAMPUS_TECH.search(label) or descubrir.COMPUTING_TITLE.search(label))
+            and (PRIORITY.search(label) or agg.MEETING.search(label)))
 
 
 def channels(base,soup,maps=()):
@@ -148,6 +158,10 @@ def entries(kind,base,raw):
         if kind=='html' and (m:=re.search(r'([?&]inici=)\d{4}-\d\d-\d\d&final=\d{4}-\d\d-\d\d$',href)):
             # El archivo ofrece un filtro GET de fechas. Recuperar dos meses ya cerrados.
             end = descubrir.today().replace(day=1)
+            # Si el archivo visible corresponde a otro mes, pedir también el tramo
+            # transcurrido del mes consultado. El filtro editorial sigue siendo obligatorio.
+            if m[0][-10:] > str(descubrir.today()):
+                yield 'archive',href[:m.start()]+m[1]+str(end)+'&final='+str(descubrir.today()),'',None
             for _ in range(2):
                 last = end-timedelta(days=1)
                 end = last.replace(day=1)
@@ -158,33 +172,37 @@ def entries(kind,base,raw):
 
 
 PUBLISHED = ('[property="article:published_time"],[itemprop=datePublished],time.published,'
+             'abbr.published:not(.dtstart),[title="Fecha de publicación"],.field--name-node-post-date,'
              '.field--name-created,.data_article,.data:has(.dia):has(.any)')
-REPORT = re.compile(r'\b(?:premio (?:a|para)|premio recibido|guany\w+|gan[óa]|ganaron|vencedor\w*|recibe|recibi[oó]|'
+REPORT = re.compile(r'\b(?:premio (?:a|para)|premio recibido|guanyador\w*|guanya|gana|ganó|ganaron|vencedor\w*|recibe|recibi[oó]|'
                     r'galardon\w+|celebr[oó]|celebraron|celebrat|celebrad[ao]|tuvo lugar|ha acogido|'
                     r'acogi[oó]|participaron|ha organizado|edición finalizada|así fue|va tenir lloc|'
-                    r'va començar|agencia|europa press|efe|ep)\b',re.I)
+                    r'va començar|agencia|europa press|efe)\b',re.I)
 CALL = re.compile(r'\b(?:inscr[ií]\w+|ap[uú]ntate|participa|tendrá lugar|se celebrará|'
                   r'celebraremos|tindrà lloc|ven los días|fecha del evento|fecha:)\b',re.I)
 OFFICIAL = re.compile(r'(?:web (?:oficial|del (?:evento|concurso))|página oficial|'
                       r'más información|més informació|bases (?:legales|del concurso))',re.I)
 
 
-def published(soup):
-    """Fecha editorial explícita. Ni el slug, ni la modificación, ni un time genérico."""
-    dates = set()
-    for node in soup.select(PUBLISHED):
+def editorial(soup):
+    """Conservar la prueba de la fecha editorial, también si se usa para fijar el año."""
+    dates = {}
+    nodes = soup.select(PUBLISHED)
+    nodes.extend(node for node in soup.select('article h1 + div > ul > li:first-child')
+                 if student.plain(node.parent).endswith(('minutos Noticias','minuto Noticias')))
+    for node in nodes:
+        if node.has_attr('itemprop') and node['itemprop']=='dateModified':continue
         value = node.get('content') or node.get('datetime') or student.plain(node)
-        if iso:=descubrir.iso_day(value[:10]):dates.add(iso)
-        elif m:=re.search(r'\b(\d\d)/(\d\d)/(20\d\d)\b',value):
-            if iso:=descubrir.iso_day(f'{m[3]}-{m[2]}-{m[1]}'):dates.add(iso)
-        else:
-            for _,a,b in ediciones.intervals(value):
-                if a==b:dates.add(str(a))
-    for node in soup.select('article h1 + div > ul > li:first-child'):
-        if student.plain(node.parent).endswith('minutos Noticias'):
-            for _,a,b in ediciones.intervals(student.plain(node)):
-                if a==b:dates.add(str(a))
-    if len(dates)==1:return dates.pop()
+        iso = descubrir.iso_day(value[:10])
+        if not iso:
+            iso = next((str(a) for _,a,b in ediciones.intervals(value) if a==b),None)
+        if iso:dates[iso] = ediciones.Markup(str(node),'fecha de publicación')
+    return dates
+
+
+def published(soup):
+    dates = editorial(soup)
+    if len(dates)==1:return next(iter(dates))
 
 
 def targets(url,body,title):
@@ -198,31 +216,124 @@ def targets(url,body,title):
             yield target
 
 
-def headline(soup):
-    h = soup.select_one('h1')
-    if not h:
-        h = soup.select_one('meta[property="og:title"]')
-        if h:return h.get('content','').split(' | ')[0].split(' - ')[0]
-        h = soup.title
-    return student.plain(h) if h else ''
+def headline(soup,label=''):
+    main = soup.select_one('main,[role=main]') or soup
+    titles = [student.plain(h) for h in main.select('h1') if student.plain(h)]
+    meta = soup.select_one('meta[property="og:title"]')
+    og = meta.get('content','').strip() if meta else ''
+    for t in titles:
+        if t==label or t==og or og.startswith(t+' - ') or og.startswith(t+' | '):return t
+    if len(set(titles))==1 and topic(titles[0]):return titles[0]
+    primary = [h for h in main.select('article h1') if topic(student.plain(h))]
+    if len(primary)==1 and not og:return student.plain(primary[0])
+    if og:
+        for h in main.select('h2,[itemprop=headline]'):
+            if student.plain(h)==og:return og
+        return re.split(r' [|–-] ',og)[0]
+    if label:
+        for h in main.select('h2,[itemprop=headline]'):
+            if student.plain(h)==label:return label
+    if len(set(titles))==1:return titles[0]
+    if soup.title:return re.split(r' [|–] ',student.plain(soup.title))[0]
+    return ''
 
 
-def notice(doc,day):
+def content(soup,title):
+    """Un único artículo atribuible al titular. No sumar fichas de un listado."""
+    main = soup.select_one('main,[role=main]') or soup.body or soup
+    articles = [a for a in main.select('article') if not a.find_parent('article') and student.plain(a)]
+    if not articles:return main
+    if len(articles)==1:return articles[0]
+    matches = [a for a in articles if any(student.plain(h)==title for h in a.select('h1,[itemprop=headline]'))]
+    if len(matches)==1:return matches[0]
+
+
+# Solo fechas gobernadas por una expresión de celebración. Una fecha suelta, incluso
+# en un h1, una tarjeta, la fecha de modificación o una etiqueta time, no convoca.
+CELEBRATES = re.compile(
+    r'\b(?:se (?:celebra(?:rá|rà)?|desarrollará)|celebraremos|celebrará|tendrá lugar|tindrà lloc|'
+    r'acogerá|ven los días|fechas?(?: del? (?:evento|concurso|celebración|taller|encuentro))?\s*:|cuándo\s*:|de este año\s*\(|'
+    r'se convertirá,|gran final\s*:|(?:el|els) pr[oó]xim[oa]s?)'
+    r'[^.;!?]{0,105}$',re.I)
+WEEKDAYS = 'lunes martes miércoles jueves viernes sábado domingo'.split()
+WEEKDAY = re.compile(r'\b('+'|'.join(WEEKDAYS)+r'),?\s*$',re.I)
+SHORT_DATE = re.compile(r'(?<!\w)(?:'+evidencia.DAY+r'(?:'+evidencia.DE+evidencia.MONTH+r')?'
+                        +evidencia.LINK+r')?'+evidencia.DM+r'(?!'+evidencia.YEAR_LINK+evidencia.YEAR+r')',re.I)
+
+
+def schedule(text,day,proof):
+    candidates = {}
+    explicit = list(ediciones.intervals(text))
+    spans = [m.span() for m in ediciones.INTERVAL.finditer(text)]
+    if proof:
+        anchor = date.fromisoformat(day)
+        for m in SHORT_DATE.finditer(text):
+            if any(a<=m.start()<b for a,b in spans):continue
+            # Solo el próximo turno, con ancla editorial de la propia noticia.
+            # Nunca completar por el año del reloj, el título o la URL.
+            options = []
+            for year in (anchor.year,anchor.year+1):
+                try:a,b = evidencia.interval(m[0]+' de '+str(year))
+                except ValueError:continue
+                if 0<(a-anchor).days<=120:options.append((a,b))
+            if len(options)==1:explicit.append((m,*options[0]))
+    for m,a,b in explicit:
+        left,right = ediciones.context(text,m)
+        if re.search(r'\b(?:fase|final) nacional\b',left,re.I) and re.search(r'\b(?:fase local|sede occidental|fase regional)\b',text,re.I):continue
+        if re.search(r'\b\d{1,2} (?:y|al) el $',left,re.I):continue
+        cue = CELEBRATES.search(left)
+        if not cue:continue
+        if re.match(r'fechas?\s*:',cue[0],re.I) and not re.search(
+                r'\b(?:horario|lugar|hora|sede|aula|inscripción|h\b|\d\d?:\d\d)',text[m.end():m.end()+90],re.I):continue
+        if ediciones.EXCLUDE.search(cue[0]) or ediciones.PAST.search(left):continue
+        if re.search(r'\b(?:actualizad[ao]|publicad[ao]|modificad[ao]|fecha de publicación)\s*:?\s*$',left,re.I):continue
+        if re.search(r'\b(?:hasta|cierre|límite|publicaci[oó]n|actualizaci[oó]n|plazo|registro)\b',left,re.I):continue
+        if ediciones.TENTATIVE.search(left) or ediciones.TENTATIVE.match(right.strip()):return
+        if re.search(r'\b(?:inscri\w*|solicitudes|entrega de propuestas)\b',right[:22],re.I) and not cue[0].lower().startswith('fecha'):continue
+        if weekday:=WEEKDAY.search(left):
+            if WEEKDAYS.index(weekday[1].lower())!=a.weekday():return
+        inferred = m.span() not in spans
+        if inferred and not (WEEKDAY.search(left) or re.search(
+                r'se celebrar[áà]|tendr[áa] lugar|tindrà lloc|acogerá|el próximo',left,re.I)):continue
+        if re.match(r'el próximo',cue[0],re.I) and not re.search(
+                r'celebr|desarrollar|acogerá|tendrá lugar',left+' '+right,re.I):continue
+        when = cue[0]+m[0]
+        key = str(a),str(b)
+        if key not in candidates or not inferred:candidates[key] = when,inferred
+    # Horas o jornadas del programa dentro de un único intervalo completo.
+    if len(candidates)>1:
+        candidates = {(a,b):v for (a,b),v in candidates.items()
+                      if all(a<=x<=y<=b for x,y in candidates)}
+    if len(candidates)!=1:return
+    (start,end),(quote,inferred) = next(iter(candidates.items()))
+    if start<=max(str(descubrir.today()),day or ''):return
+    fields = dict(start=(start,quote),end=(end,quote))
+    if inferred:fields['published'] = day,proof
+    return start,end,fields
+
+
+def notice(doc,day,label='',organizations=None):
     """La noticia misma debe convocar. No tomar fecha, sede ni destinatarios del índice."""
-    url,_,soup = doc
-    title = headline(soup)
-    body = soup.find('article') or soup.find('main') or soup.body or soup
+    url,original,soup = doc
+    title = headline(soup,label)
+    body = content(soup,title)
+    if not body or not title or len(title)>165:return
+    dates = editorial(soup)
+    if len(dates)>1:return
+    day = next(iter(dates),None) or day
     if day and day>str(descubrir.today()):return
-    if not title or len(title)>165 or not topic(title) or len(soup.select('article'))>1:return
-    if not soup.select_one('h1') or len(soup.select('h1'))>1:return
-    for node in body.select(PUBLISHED+',time:not([itemprop]),.related,.sidebar,aside,form'):
+    proof = dates.get(day)
+    footer = [student.plain(f) for f in soup.select('footer,[role=contentinfo],[class$="-footer"]')]
+    for node in body.select(PUBLISHED+',time:not([itemprop]),[itemprop=dateModified],.updated,.related,.sidebar,aside,form,nav,footer,[role=contentinfo],[class$="-footer"]'):
         node.decompose()
     text = student.plain(body)
-    if (not CALL.search(text) or agg.CANCELLED.search(text) or ediciones.withdrawn({},text)
-            or agg.REPORT.search(title) or REPORT.search(title) or re.search(r'\bpremi[os]',title,re.I) or REPORT.search(text[:210])
-            or re.search(r'\b(?:EFE|Europa Press|agencia de noticias)\b',doc[1],re.I)):return
-    if not (quote:=ediciones.audience(text)):return
-    if re.search(r'\b(?:multisede|varias sedes|h[ií]brid[oa]|dos sesiones)\b',text,re.I):return
+    if (not topic(title) and not (TECH.search(title) and agg.MEETING.search(text[:300]))):return
+    if (agg.CANCELLED.search(text) or ediciones.withdrawn({},text) or NOISE.search(title)
+            or agg.REPORT.search(title) or REPORT.search(title) or REPORT.search(text[:210])
+            or re.search(r'\b(?:EFE|Europa Press|agencia de noticias)\b',original,re.I)):return
+    if re.search(r'\b(?:multisede|multicampus|varias sedes|h[ií]brid[oa]|dos sesiones|curso de pago|'
+                 r'(?:precio|coste|tarifa|matrícula|inscripción)\b[^.]{0,20}[1-9]\d*\s*(?:€|euros))',text,re.I):return
+    if re.search(r'\bcurso\b',title,re.I) and not re.search(r'gratuit[ao]|sin coste',text,re.I):return
     if agg.structured(soup,url)[0]:
         result = agg.extract(doc)
         if result and not result[2] and result[0]['start']>max(day or '',str(descubrir.today())):
@@ -231,38 +342,36 @@ def notice(doc,day):
             fields['occurrence'] = fields['url']
             return result
         return
-    dates = ediciones.schedule({},text,body,None)
-    if not dates or not (d:=dates[0]).start or d.start<=max(str(descubrir.today()),day or ''):return
-    # Una fecha puede repetirse en la cabecera y bajo «Fecha del evento».
-    # Exigir la mención rotulada que coincide con la única fecha no ambigua.
-    for m,a,b in ediciones.intervals(text):
-        if (str(a),str(b))!=(d.start,d.end):continue
-        left,_ = ediciones.context(text,m)
-        if re.search(r'(?:se celebrará|tendrá lugar|tindrà lloc|ven los días|fecha(?: del evento)?\s*:)'
-                     r'[^.;!?]{0,40}$',left,re.I) and not ediciones.EXCLUDE.search(left):
-            when = m[0]
-            break
-    else:return
-    place = agg.place(text,body,None)
-    # Sede rotulada con municipio al final de la dirección o del nombre del campus.
-    cities = {}
-    for m in re.finditer(r'(?:¿Dónde\?|Lugar:|Sede:)\s+.{1,95}?(?:, |Campus de )'
-                         r'(?:Campus de )?([A-ZÁÉÍÓÚ][\wÀ-ÿ -]{2,36}?)(?=\)|[.;]| Inscripci| Horario|$)',text):
-        if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):cities[city]=m[0]
-    if cities:
-        city = ediciones.unique(cities,'ambiguous_location')
-        if place and place[0]!=city:return
-        if not place:place = city,dict(city=(city,cities[city]))
+    scope = agg.news_scope(body,text,organizations or {})
+    if not scope:return
+    dates = schedule(text,day,proof)
+    if not dates:return
+    start,end,fields = dates
+    # Una etiqueta que contradice la fecha de celebración obliga a revisar.
+    for attr,expected in (('startDate',start),('endDate',end)):
+        for node in body.select(f'[itemprop="{attr}"]'):
+            typed = descubrir.iso_day(node.get('datetime') or node.get('content'))
+            if typed and typed!=expected:return
+    place = agg.news_place(url,title,text,body,footer,scope)
     if not place:return
-    city,fields = place
-    category,citation = panorama.category(title),title
+    city,location = place
+    category = panorama.category(title)
+    name_quote = title
+    if title not in original:
+        meta = soup.select_one('meta[property="og:title"]')
+        if not meta or title not in meta.get('content',''):return
+        name_quote = ediciones.Markup(str(meta),'og:title')
+    citation = name_quote
+    if re.search(r'\bolimp[ií]ada\b',title,re.I):category = 'Competiciones'
+    elif BRAND.search(title) and not panorama.CTF.search(title):category = 'Hackathons'
     if category=='Conferencias' and (workshop:=re.search(r'\btaller\b',text[:220],re.I)):
         category,citation = 'Talleres',workshop[0]
-    item = dict(name=title,url=url,type=category,city=city,start=d.start,end=d.end,occurrence=url)
-    if not city:item['modality']='online'
+    item = dict(name=title,url=url,type=category,city=city,start=start,end=end,occurrence=url)
+    if 'modality' in location:item['modality']=location['modality'][0]
     ref = url,ediciones.Markup(url,'URL final')
-    fields.update(name=(title,title),url=ref,type=(category,citation),
-                  eligibility=('audience',quote),start=(d.start,when),end=(d.end,when),occurrence=ref)
+    fields.update(scope)
+    fields.update(location)
+    fields.update(name=(title,name_quote),url=ref,type=(category,citation),occurrence=ref)
     return item,fields,[]
 
 
@@ -270,10 +379,6 @@ def save(c,doc,result,blocked):
     if not result or result[2]:return 'discarded'
     item = result[0]
     if not allowed(item['url']):return 'discarded'
-    for old in c.execute("""SELECT name,source_url,json_extract(payload,'$.city') city FROM events
-                            WHERE start=?""",(item['start'],)):
-        if (old['city']==item.get('city') and canales.title_key(old['name'])==canales.title_key(item['name'])
-                and canales.canonical(old['source_url'])!=canales.canonical(item['url'])):return 'duplicate'
     return agg.save(c,doc,result,blocked)
 
 
@@ -303,7 +408,8 @@ def index(c,row,url,raw,maps):
                 enqueue(c,target,'home',url,row['depth']+1)
     count = 0
     for child,href,label,day in entries(kind,url,raw):
-        if child=='article' and (not label or len(label)>350 or not topic(label)):continue
+        if child=='article' and (not label or len(label)>350 or not (topic(label)
+                or re.search(r'/eventos?/',href or '') and TECH.search(label) and not NOISE.search(label))):continue
         if not (target:=link(url,href)) or domain(url)!=domain(target):continue
         if child!='article' and row['depth']>=2:continue
         if day:day = descubrir.iso_day(day[:10])
@@ -311,7 +417,8 @@ def index(c,row,url,raw,maps):
         if child=='article':
             if any(int(y)<descubrir.today().year-1 for y in re.findall(r'\b20\d\d\b',label)):continue
             count += 1
-            if count>30:continue
+            if count>30 and not (PRIORITY.search(label) or BRAND.search(label)):continue
+            if count>80:continue
         enqueue(c,target,child,url,row['depth']+1,label,day)
     return 'index'
 
@@ -319,20 +426,31 @@ def index(c,row,url,raw,maps):
 def detail(c,row,doc,blocked):
     url,text,soup = doc
     if canales.canonical(url) in blocked:return 'duplicate'
-    for node in soup.select('nav,footer,aside,.related,.sidebar,.breadcrumb,[role=navigation]'):
+    for node in soup.select('nav,aside,.related,.sidebar,.breadcrumb,[role=navigation]'):
         node.decompose()
-    title = headline(soup)
+    title = headline(soup,row['title'])
+    stamps = editorial(soup)
+    if len(stamps)>1:return 'discarded'
+    day = next(iter(stamps),None) or row['published']
     if row['kind']=='article':
-        day = published(soup) or row['published']
         c.execute('UPDATE news_pages SET published=? WHERE key=?',(day,row['key']))
-        body = soup.find('article') or soup.find('main') or soup.body or soup
+    # Al reconstruir una fecha anterior a la captura, la presencia en la cola no prueba antigüedad.
+    captured = datetime.fromisoformat(student.now()).astimezone(ZoneInfo('Europe/Madrid')).date()
+    historical = captured>descubrir.today()
+    if historical and (not day or day>str(descubrir.today())):return 'discarded'
+    if row['kind']=='article':
+        body = content(soup,title)
+        if not body:return 'discarded'
+        # Los enlaces de un anuncio posterior solo son pistas, no fuentes anticipadas.
         sites = list(dict.fromkeys(targets(url,body,title)))[:3]
-        if sites:
-            for target in sites:enqueue(c,target,'series',url,0,title)
-        # La noticia puede ser también la convocatoria. El enlace no la sustituye.
-        result = save(c,doc,notice(doc,day),blocked)
+        for target in sites:enqueue(c,target,'series',url,0,title)
+        if day and day>str(descubrir.today()):return 'lead' if sites else 'discarded'
+        organizations = agg.verified_organizations(c) if body.select_one('a[href^="https://"]') else {}
+        result = save(c,doc,notice(doc,day,row['title'],organizations),blocked)
         return 'lead' if sites and result=='discarded' else result
 
+    if day and day>str(descubrir.today()):return 'discarded'
+    for node in soup.select('footer'):node.decompose()
     # Una pista privada no ocupa turno en event_series. La promoción la hace
     # ediciones.learn solo cuando la ficha tiene evidencia y pasa el deduplicador.
     name = ediciones.series_name(title)
@@ -354,7 +472,9 @@ def blocked_urls(c,config):
             for row in config.get(k,[]) if row.get('url')}
     for query in ("""SELECT root_url FROM event_series UNION SELECT edition_url FROM event_series""",
                   """SELECT source_url FROM events WHERE status='active' AND
-                      (organization_id IS NOT NULL OR json_extract(payload,'$.seriesId') IS NOT NULL)"""):
+                      (organization_id IS NOT NULL OR json_extract(payload,'$.seriesId') IS NOT NULL)
+                      AND NOT EXISTS (SELECT 1 FROM news_pages p WHERE p.url=events.source_url
+                                      AND p.kind='article' AND p.result IN ('verified','doubt'))"""):
         urls.update(canales.canonical(r[0]) for r in c.execute(query) if r[0])
     if c.execute("SELECT 1 FROM sqlite_master WHERE name='aggregate_pages'").fetchone():
         for u, in c.execute("SELECT url FROM aggregate_pages WHERE kind='news'"):
@@ -367,11 +487,18 @@ def select(c,blocked):
     counts = Counter()
     budget = QUOTAS.copy()
     # Las revisiones activas van primero. Después, el turno más antiguo, incluidos
-    # intentos fallidos. Entre las noticias sin leer va delante la más reciente, porque
-    # es la que puede convocar algo futuro. Las leídas ya no compiten hasta su plazo.
+    # intentos fallidos. En noticias nuevas importa el tipo y luego la fecha editorial.
+    # El año del titular solo desempata pistas sin fecha, nunca acredita una edición.
+    def priority(label):
+        return int(bool(BRAND.search(label or '') or PRIORITY.search(label or '')))
+    c.create_function('news_priority',1,priority)
     for row in c.execute("""SELECT * FROM news_pages WHERE next_read IS NULL OR next_read<=?
         ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,
-        CASE WHEN last_read IS NULL AND kind='article' THEN published END DESC,next_read,key""",(student.now(),)):
+        CASE WHEN last_read IS NULL AND kind='article' THEN news_priority(title) END DESC,
+        CASE WHEN last_read IS NULL AND kind='article' THEN published END DESC,
+        CASE WHEN last_read IS NULL AND kind='article' AND published IS NULL
+             THEN (title LIKE ? OR title LIKE ?) END DESC,next_read,key""",
+             (student.now(),f'%{descubrir.today().year}%',f'%{descubrir.today().year+1}%')):
         k = row['kind'] if row['kind'] in budget else 'index'
         if not budget[k] or row['key'] in blocked:continue
         host = domain(row['url'])
