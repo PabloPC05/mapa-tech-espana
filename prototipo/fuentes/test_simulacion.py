@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from unittest import TestCase, expectedFailure
+from unittest import TestCase
 from unittest.mock import patch
 import errno
 import json
@@ -37,19 +37,13 @@ class Scenarios(TestCase):
         self.assertEqual(result['eventos'],3)
         self.assertEqual(result['incidencias']['Tres o más rastreos incompletos'],1)
 
-    @expectedFailure
     def test_removed_date(self):
-        # ediciones.ingest devuelve sin suspender la fecha anterior si no hay fechas.
         self.assertFalse(any(e['start'] for e in self.feeds[-1]['events'] if e['name']=='Encuentro'))
 
-    @expectedFailure
     def test_postponed_then_cancelled(self):
-        # canales.change busca por start, que el aplazamiento puso a NULL.
         self.assertEqual([e['name'] for e in self.feeds[-1]['cancelled']],['Taller Linux'])
 
-    @expectedFailure
     def test_rotation(self):
-        # canales.fair relega los canales de una plataforma detrás de 60 dominios.
         self.assertFalse(self.unread, 'Raíces vivas sin leer al cabo de 48 horas')
 
 

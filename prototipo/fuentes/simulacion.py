@@ -125,7 +125,7 @@ class Web:
             body = json.dumps({'@context':'https://schema.org','@graph':events})
             layout = '<h1>Agenda</h1>' if self.day < 10 else '<section><h2>Próximamente</h2></section>'
             return 200, '', layout+'<script type="application/ld+json">'+body+'</script>'
-        if url.startswith('https://alta.example/'):
+        if url.startswith('https://alta'):
             return 200, '', '<h1>Club de estudiantes '+url.split('/')[-1]+'</h1>'
         raise AssertionError(url)
 
@@ -302,7 +302,7 @@ def run(days=365):
             web.reads.clear()
             web.sent.clear()
             if step%8 == 0:
-                submit.enqueue(c, 'https://alta.example/'+str(step), 'organization')
+                submit.enqueue(c, f'https://alta{web.day%41}.example/{step}', 'organization')
             with redirect_stdout(StringIO()):
                 actualizar.update(c, 'tick')
             hooks += checks.cycle(web, root, actualizar.read_report())
@@ -414,7 +414,7 @@ def volume(retention=True):
                     os.utime(path, (web.time(),web.time()))
             estilos.prune_cache()
             c.execute('INSERT INTO gdg_past VALUES(?,?)',(urls[0],str(web.stamp.date()-timedelta(days=1))))
-            submit.enqueue(c, 'https://alta.example/'+str(day), 'organization')
+            submit.enqueue(c, f'https://alta{day%41}.example/{day}', 'organization')
             submit.process(c)
             student.hold(c,'event',urls[0],'model_review',dict(name='Taller '+str(day)))
             c.execute('INSERT INTO extraction_cache VALUES(?,?,?,?,?,?)',
