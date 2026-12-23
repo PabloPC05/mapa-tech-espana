@@ -1,0 +1,85 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://www.urjc.es/estudiantes-eif",
+      "university": "Universidad Rey Juan Carlos",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones",
+      "webIndex": "list",
+      "city": "Fuenlabrada"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upm.es/Estudiantes/Asociaciones/RelacionAsociaciones",
+      "university": "Universidad Politécnica de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "ETS DE INGENIERIA Y DISEÑO INDUSTRIAL",
+      "webIndex": "panels",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uc3m.es/ss/Satellite/AsociacionesEst/es/TextoDosColumnas/1371383720362/Nuestras_asociaciones",
+      "university": "Universidad Carlos III de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "Nuestras asociaciones",
+      "webIndex": "headings",
+      "city": "Leganés",
+      "tab": "Leganés"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.urjc.es/estudiantes-etsii/asociaciones-etsii",
+      "university": "Universidad Rey Juan Carlos",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de alumnos",
+      "webIndex": "headings",
+      "city": "Móstoles"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.eii.uva.es/alumnos/estudiantes/index.php?tema=delega",
+      "university": "Universidad de Valladolid",
+      "kind": "Asociación estudiantil",
+      "scope": "Delegaciones de Alumnos y Asociaciones",
+      "webIndex": "cells",
+      "city": "Valladolid"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ubu.es/vicerrectorado-de-estudiantes/asociaciones-de-estudiantes",
+      "university": "Universidad de Burgos",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de estudiantes",
+      "webIndex": "headings",
+      "city": "Burgos"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://defc.ugr.es/estudiantes/asociaciones-estudiantiles",
+      "university": "Universidad de Granada",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones estudiantiles",
+      "webIndex": "headings",
+      "city": "Granada"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ceuca.uca.es/externas/asociaciones-para-todos-los-estudiantes/",
+      "university": "Universidad de Cádiz",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones para Todos los Estudiantes",
+      "webIndex": "headings"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upct.es/contenido/perfiles/estudiantes/asociacionismo.php",
+      "university": "Universidad Politécnica de Cartagena",
+      "kind": "Asociación estudiantil",
+      "scope": "ASOCIACIONES TECNOLóGICAS",
+      "webIndex": "logos",
+      "city": "Cartagena"
+    }
+  ]
+}
