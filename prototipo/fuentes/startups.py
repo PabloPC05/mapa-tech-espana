@@ -270,6 +270,9 @@ def record(c, doc, row, legal=None, seed=False):
     row['missing'] = [k for k in REQUIRED if not row.get(k)]
     if row.pop('ambiguous', False):
         row['missing'].append('Hay pruebas contradictorias en la misma noticia')
+    if row.get('program') == 'iGEM':
+        # Competición académica. Que haya equipo estudiantil no indica un proyecto emprendedor.
+        row['missing'].append('Competición académica sin prueba de emprendimiento')
     site = SITES.get(estilos.host(doc[0]))
     scope = UNIVERSITIES[site] if site else row.get('program')
     subject = student.key('project', estilos.norm(row['name']), scope)

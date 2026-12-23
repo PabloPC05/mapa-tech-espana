@@ -2,7 +2,7 @@
 
 Control manual en tres pasadas de los índices y el canal de HackUDC sobre las mismas descargas.
 De 22 enlaces de noticias distintos, dos devolvieron 404 y once no aportaron candidatos.
-Se comprobaron los tres proyectos de arranque y el alta de RePET. Quedaron ocho borradores
+Se comprobaron los tres proyectos de arranque y RePET, que pasa a revisión. Quedaron ocho borradores
 de prensa y diez de HackUDC. La cuarta pasada no volvió a extraer noticias.
 
 Muestra de 30 proyectos descartados sin prueba de condición fundadora en esas noticias:
@@ -22,6 +22,9 @@ REPET = UCM + 'repet-estudiantes-ucm-igem-2024'
 TEAM = """<header><h1>RePET, el proyecto de estudiantes de la UCM, que aspira a triunfar en el iGEM</h1></header>
 <p>estudiantes de la Facultad de Ciencias Biológicas , fueron las que iniciaron la iniciativa RePET y las que,</p>
 <p>La primera fase del iGEM, que consiste en formar un equipo en la universidad, ya está consolidada</p>"""
+IGEM = TEAM
+# Los mecanismos comunes se prueban con un programa que sí es de emprendimiento.
+TEAM = TEAM.replace('iGEM', 'DreamBIG UCM')
 KREIOS = """<p>La 'start-up' Kreios Space, fundada por siete estudiantes de la Escuela Superior de Ingenierías Industrial,
  Aeroespacial y Audiovisual de Terrassa (ESEIAAT) de la UPC en el marco del programa Emprèn UPC,
  ha sido una de las 46 pymes europeas seleccionadas por el proyecto Galactica</p>
@@ -92,6 +95,11 @@ class Projects(TestCase):
                 student.startup(self.c,src,document(KREIOS, src['url']))
         self.assertFalse(self.rows())
         self.assertEqual(self.drafts()[0]['missing'], ['stage'])
+
+    def test_academic_competition_needs_review(self):
+        student.startup(self.c,{},document(IGEM))
+        self.assertFalse(self.rows())
+        self.assertEqual(self.drafts()[0]['missing'],['Competición académica sin prueba de emprendimiento'])
 
     def test_index_to_article_only_institutional_and_cached(self):
         page = document("""<article><header><a href="/news/repet-estudiantes-ucm-igem-2024">
