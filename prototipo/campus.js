@@ -24,16 +24,18 @@ let showing=false,map,markers=[],timer,collapsed=false,stamp,loading=false
 let palettes={},brands={}
 const calendar=createCalendar(params)
 if(embedded)setupExpansion()
+const zoneFor=a=>a.timezone||(a.coords?.[1]<30?'Atlantic/Canary':'Europe/Madrid')
+const localDay=a=>new Date().toLocaleDateString('sv-SE',{timeZone:zoneFor(a)})
 function install({data,colors,logos,revision}){
   headlines=Array.isArray(data.headlines)?data.headlines:[]
   const first=!stamp
-  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
-  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=today))
+  const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=localDay(a)))
   agenda=rows.map(a=>{
-    const location=a.place||logos[a.id]
+    const location=a.city?(a.place||logos[a.id]):null
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
-    const coords=location?.point||a.coords
-    const site=[a.city||a.region||(a.modality==='online'?'Online':'Sede por anunciar'),'','',...(coords||[])]
+    const coords=a.city?(location?.point||a.coords):null
+    const label=a.modality==='online'?'Online':a.city||a.region||'Sede por confirmar'
+    const site=[label,'','',...(coords||[])]
     const key=a.id==='hackvigo'?'osix-hackvigo-2027':'osix-event-'+a.id
     try{if(localStorage.getItem(key)==='yes')saved.add(a.id)}catch{}
     return {...a,town:a.city,city:site[0],date,site,location,key,xy:coords?.length===2&&coords.every(Number.isFinite)?GeoES.project(coords):null}
@@ -240,7 +242,7 @@ function updateList(){
   if(showing)return
   if(inPress())return pressList()
   const area=map?.getBounds()
-  const areaRows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):GeoES.bounds.every(point=>area.contains(point))))
+  const areaRows=visible.filter(a=>!area||(a.xy?area.contains(a.xy):map.getZoom()<=map.getMinZoom()+.01))
   const rows=calendar.active?calendar.rows(visible):venueGroup?areaRows.filter(a=>venueGroup.ids.has(a.id)):areaRows
   $('#clearVenue').hidden=!calendar.day&&!venueGroup
   $('#clearVenue').textContent=calendar.day?(calendar.active?'Ver mes':'Quitar fecha'):'Ver zona'
@@ -690,7 +692,7 @@ function externalLink(url,label){
 }
 function registrationSection(event){
   const registration=event.registration||{}
-  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'})
+  const today=localDay(event)
   const expired=registration.closes&&registration.closes<today
   const status=expired?'closed':registration.opens>today?'upcoming':registration.status
   const labels={upcoming:'Próxima apertura',soldout:'Plazas agotadas',open:'Inscripción abierta',closed:'Inscripciones cerradas',preregistration:'Preinscripción',interest:'Lista de interés'}
@@ -776,7 +778,7 @@ function setupTicket(a){
         <h2 id="title">${escapeText(a.name)}</h2>
       </div>
       <div id="stub">
-        <time><span><strong>${escapeText(a.date)}</strong><small>${escapeText(a.city)} · España</small></span></time>
+        <time><span><strong>${escapeText(a.date)}</strong><small>${escapeText(a.city)}${a.town?' · España':''}${a.modality==='hybrid'?' · Híbrido':''}</small></span></time>
         <hr>
         <h3>Ubicación orientativa</h3>
         <p>El mapa indica la ciudad. Consulta la sede y los horarios en la web del evento.</p>
@@ -810,15 +812,17 @@ function setupTicket(a){
     $('#notice').textContent=''
   }
   const placeholder=value=>a.source_id==='dev.events'&&/T00:00:00(?:\.0+)?(?:Z|\+00:00)$/.test(value)
-  if(a.startAt&&!placeholder(a.startAt)){
+  if(a.start&&a.startAt&&!placeholder(a.startAt)){
     const timeLabel=document.createElement('small')
     const clock=value=>{
       if(!value||placeholder(value))return ''
       if(!/(Z|[+-]\d\d:\d\d)$/.test(value))return value.slice(11,16)
-      const zone=a.coords?.[1]<30?'Atlantic/Canary':'Europe/Madrid'
-      return new Date(value).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',timeZone:zone})
+      return new Date(value).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',timeZone:zoneFor(a)})
     }
-    timeLabel.textContent=[clock(a.startAt),clock(a.endAt)].filter(Boolean).join(' – ')+' · Hora local'
+    const zone=zoneFor(a)
+    const label=!a.timezone&&!a.town&&!/(Z|[+-]\d\d:\d\d)$/.test(a.startAt)?'Zona horaria sin confirmar':
+      zone==='Atlantic/Canary'?'Hora canaria':zone==='Europe/Madrid'?'Hora peninsular':zone
+    timeLabel.textContent=[clock(a.startAt),clock(a.endAt)].filter(Boolean).join(' – ')+' · '+label
     $('#stub time span').append(timeLabel)
   }
   if(a.news&&tab==='news'){

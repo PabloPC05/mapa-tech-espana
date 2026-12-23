@@ -10,7 +10,8 @@ from defusedxml import ElementTree
 
 import descubrir as d
 from estilos import fetch, host, norm
-from conectores import clean
+from conectores import clean, REMOTE_PLACE, CANCELLED
+from geografia import _country, _COUNTRIES
 
 CONFIG=Path(__file__).with_suffix('.json')
 TECH=re.compile(r'\b(?:ctfs?|ia|ai|cloud|python|software|devops|aws|robotica|machine learning|big data|datos|llm|blockchain|linux|iot|cuantica|hacking|quantum)\b|artificial|ciberseguridad|cybersecurity|programaci[oó]n|inform[aá]tica|hackath|computaci[oó]n|robótica|inteligencia digital|emprendimiento tecnol',re.I)
@@ -29,25 +30,62 @@ def structured(html):
         try:yield from d.events(json.loads(raw))
         except (ValueError,TypeError):continue
 
+def attendance(item):
+    """Un canal español puede omitir la sede, pero no convierte un acto extranjero en local."""
+    mode=str(item.get('eventAttendanceMode') or '').rsplit('/',1)[-1]
+    places=item.get('location') or []
+    virtual=physical=False
+    for location in places if isinstance(places,list) else [places]:
+        if isinstance(location,str):location={'address':location}
+        if not isinstance(location,dict):continue
+        address=location.get('address') or location
+        if isinstance(address,str):address={'streetAddress':address}
+        if not isinstance(address,dict):return False,None
+        country=address.get('addressCountry') or location.get('addressCountry')
+        if country and _country(country) not in _COUNTRIES:return False,None
+        name=clean(location.get('name') or address.get('streetAddress'))
+        if 'VirtualLocation' in str(location.get('@type')) or REMOTE_PLACE.fullmatch(name):
+            virtual=True
+        elif name or address.get('addressLocality'):
+            physical=True
+            if not country and not d.event_place({'location':location})[0] and (
+                    address.get('addressLocality') or ',' in name):return False,None
+    if mode=='MixedEventAttendanceMode' or (virtual and physical):return True,'hybrid'
+    if mode=='OnlineEventAttendanceMode' or (virtual and not mode):return True,'online'
+    return True,None
+
+
 def session(item,url,source):
     title=clean(item.get('name'))
-    if not title or len(title)>190 or re.search(r'\b(online|webinar|en línea|cancelad[ao])\b',title,re.I):return
+    if not title or len(title)>190 or CANCELLED.search(title):return
     if str(item.get('eventStatus') or 'EventScheduled').split('/')[-1]!='EventScheduled':return
-    if 'OnlineEvent' in str(item.get('eventAttendanceMode')):return
-    if not d.iso_day(item.get('startDate')):return
-    start,end=d.dated(item)
-    if end<d.today() or not 0<=(end-start).days<=30:return
-    if source['kind']=='radar' and start.day==1 and end.day>=28 and end.month==start.month:return
     city,place=d.event_place(item)
-    if not city:return
+    modality=None
+    if source.get('_capture'):
+        valid,modality=attendance(item)
+        if not valid:return
+        if modality=='online':city=None
+        dates=d.channel_dates(item.get('startDate'),item.get('endDate'),city,item.get('timezone'))
+        if not dates or dates['end']<d.channel_day(dates.get('timezone')):return
+    else:
+        if not city or re.search(r'\b(online|webinar|en línea)\b',title,re.I):return
+        if 'OnlineEvent' in str(item.get('eventAttendanceMode')):return
+        if not d.iso_day(item.get('startDate')):return
+        start,end=d.dated(item)
+        if end<d.today() or not 0<=(end-start).days<=30:return
+        if source['kind']=='radar' and start.day==1 and end.day>=28 and end.month==start.month:return
+        dates=dict(start=str(start),end=str(end))
     kind=category(title)
-    record=dict(name=title,url=url,city=city,coords=d.coords(city,place),origin=host(url).removeprefix('www.'),
-                type=kind,start=str(start),end=str(end),listingUrl=source['url'])
+    record=dict(name=title,url=url,city=city,coords=d.coords(city,place) if city else None,
+                origin=host(url).removeprefix('www.'),type=kind,listingUrl=source['url'])
     record.update(d.fields(item,url))
+    record.update(dates)
+    if modality:record['modality']=modality
+    if not city:record.pop('place',None)
     if source['kind']=='luma':
         # El punto de una ubicación oculta es deliberadamente aproximado.
         venue=record.get('place',{})
-        if not venue.get('address') and norm(str(venue.get('venue') or '')).startswith(norm(city)):
+        if city and not venue.get('address') and norm(str(venue.get('venue') or '')).startswith(norm(city)):
             record.pop('place',None)
         if venue.get('address')==venue.get('venue'):venue.pop('address',None)
         if not venue.get('address') and not venue.get('venue'):record.pop('place',None)

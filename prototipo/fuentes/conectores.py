@@ -31,6 +31,9 @@ def partial(source, detail):
 CONFIG = Path(__file__).with_suffix('.json')
 EXCLUDE = re.compile(r'\b(tesis doctoral|consejo de escuela|cinef[oó]rum|cinefoum|teatro|cancelad[oa]|aplazad[oa]|cancelled|postponed)\b', re.I)
 REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://', re.I)
+REMOTE_PLACE = re.compile(r'(?:online|virtual|zoom|webinar|en l[ií]nea|google meet|microsoft teams)'
+                          r'(?:\s*[:·-]?\s*https?://\S+)?|https://(?:meet\.google\.com|[\w.-]*zoom\.us|teams\.microsoft\.com)/\S+',re.I)
+CANCELLED = re.compile(r'\b(cancelad[oa]s?|aplazad[oa]s?|cancelled|canceled|postponed)\b',re.I)
 
 
 def clean(text):
@@ -38,7 +41,8 @@ def clean(text):
     return ' '.join(plain.replace('\u200b','').replace('\ufeff','').split())
 
 
-def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False):
+def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False,
+              timezone=None, mode=None):
     if not url or not start or not title:
         count(source, 'incompletos')
         return
@@ -46,8 +50,9 @@ def normalize(source, title, description, url, start, end, location, organizer=N
         # La elegibilidad estudiantil se contrasta por organizador en canales.py.
         import panorama
         target = descubrir.public_url(str(url), source['url'])
-        if not target or EXCLUDE.search(title):return
-        item = dict(name=title, startDate=start, endDate=end, location=location, organizer=organizer)
+        if not target:return
+        item = dict(name=title, startDate=start, endDate=end, location=location, organizer=organizer,
+                    timezone=timezone,eventAttendanceMode=mode)
         return panorama.session(item, target, source)
     if source.get('computing_only') and not descubrir.COMPUTING_TITLE.search(title):
         count(source, 'sin_tema_informatico_en_titulo')
@@ -76,6 +81,7 @@ def normalize(source, title, description, url, start, end, location, organizer=N
 
 
 def tribe(source):
+    capture = source.get('_capture')
     for page in range(1, 6):
         url = source['url'] + (f'?page={page}' if page > 1 else '')
         raw = source['_raw'] if '_raw' in source else fetch(url)[0]
@@ -83,7 +89,9 @@ def tribe(source):
         count(source, 'paginas')
         for row in data['events']:
             count(source, 'leidos')
-            if row.get('status', 'publish') != 'publish' or row.get('hide_from_listings') or row.get('is_virtual'):
+            if (row.get('status', 'publish') != 'publish' or row.get('hide_from_listings')
+                    or (row.get('is_virtual') and not capture)
+                    or row.get('event_status') in ('canceled','cancelled','postponed')):
                 count(source, 'no_publicos_o_virtuales')
                 continue
             venue = row.get('venue')
@@ -91,24 +99,31 @@ def tribe(source):
                 venue = next((v for v in venue if isinstance(v, dict)), {})
             if not isinstance(venue, dict):
                 venue = {}
-            if not venue and not source.get('city'):
+            if not capture and not venue and not source.get('city'):
                 count(source, 'sin_municipio')
                 continue
-            if REMOTE.search(str(venue.get('venue', ''))) or REMOTE.search(clean(row.get('title'))):
+            if not capture and (REMOTE.search(str(venue.get('venue', ''))) or REMOTE.search(clean(row.get('title')))):
                 count(source, 'no_publicos_o_virtuales')
                 continue
-            address = dict(addressLocality=venue.get('city') or source.get('city'),
-                           addressCountry=venue.get('country') or 'ES',
+            address = dict(addressLocality=venue.get('city') or (None if capture else source.get('city')),
+                           addressCountry=venue.get('country') or venue.get('country_code') or 'ES',
                            streetAddress=venue.get('address'), postalCode=venue.get('zip'))
             location = dict(name=venue.get('venue'), address=address,
                             geo=dict(latitude=venue.get('geo_lat'), longitude=venue.get('geo_lng')))
             def stamp(key):
                 value = row.get(key) or ''
+                if not isinstance(value,str):return None
                 return value[:10] if row.get('all_day') else value.replace(' ', 'T')
-            names = [o['organizer'] for o in row.get('organizer') or [] if isinstance(o,dict) and o.get('organizer')]
+            orgs = row.get('organizer') or []
+            names = [o['organizer'] for o in (orgs if isinstance(orgs,list) else [orgs])
+                     if isinstance(o,dict) and o.get('organizer')]
+            mode = None
+            if row.get('is_virtual') is True:
+                mode = 'MixedEventAttendanceMode' if row.get('virtual_event_type')=='hybrid' else 'OnlineEventAttendanceMode'
             record = normalize(source, clean(row.get('title')), clean(row.get('description')), row.get('url'),
                                stamp('start_date'), stamp('end_date'), location,
-                               names if source.get('_capture') else next(iter(names),None))
+                               names if capture else next(iter(names),None),timezone=row.get('timezone'),mode=mode)
+            if record and capture and orgs and not names:record['_unresolved']=True
             if record and source.get('_capture') and row.get('id'):
                 record['sourceId'] = f"tribe-{host(source['url'])}-{row['id']}"
             yield record
@@ -296,6 +311,7 @@ def calendar(source, fallback=None):
         return
     name = data.get('X-WR-CALNAME')
     organizer = clean(name[0] if isinstance(name,list) and name else name)
+    capture = source.get('_capture')
     for event in occurrences(data, source):
         if (str(event.get('CLASS', 'PUBLIC')).upper() != 'PUBLIC'
                 or str(event.get('STATUS', 'CONFIRMED')).upper() != 'CONFIRMED'
@@ -305,15 +321,14 @@ def calendar(source, fallback=None):
         street = clean(event.get('LOCATION'))
         description = clean(event.get('DESCRIPTION'))
         title = clean(event.get('SUMMARY'))
-        if REMOTE.search(street) or REMOTE.search(title):
+        if not capture and (REMOTE.search(street) or REMOTE.search(title)):
             count(source, 'virtuales')
             continue
-        if not street and source.get('_capture'):
+        if not street and capture:
             day = event.decoded('DTEND' if 'DTEND' in event else 'DTSTART').isoformat()[:10]
             if event.get('URL') and day>=str(descubrir.today()):
-                source['_details'].append(str(event['URL']))
-            continue
-        if not street and host(source['url']) == 'www.meetup.com':
+                source.setdefault('_details',[]).append(str(event['URL']))
+        if not capture and not street and host(source['url']) == 'www.meetup.com':
             try:
                 record = meetup_detail(source,event,organizer,description)
                 if record:
@@ -321,12 +336,14 @@ def calendar(source, fallback=None):
             except NETWORK_ERRORS + (KeyError, TypeError, AttributeError) as exc:
                 partial(source, f'Ficha Meetup: {exc}')
             continue
-        if not street and not (source.get('city') and re.search(
+        if not capture and not street and not (source.get('city') and re.search(
                 r'\b(?:presencial|in.person|on.site)\b', title+' '+description[:240], re.I)):
             count(source, 'sin_sede')
             continue
         start = event.decoded('DTSTART')
-        end = event.decoded('DTEND') if 'DTEND' in event else start
+        end = event.decoded('DTEND') if 'DTEND' in event else (
+            start+event.decoded('DURATION') if 'DURATION' in event else start)
+        if isinstance(start,dt.datetime)!=isinstance(end,dt.datetime):continue
         if not isinstance(start, dt.datetime) and end > start:
             end -= dt.timedelta(days=1)  # RFC 5545, último día excluido
         # El nombre abreviado en la tarjeta de CNCF solo sirve para elegir
@@ -335,24 +352,33 @@ def calendar(source, fallback=None):
             if source.get('kind') == 'ocgroups' or not (source.get('city') or source.get('country') == 'ES'):
                 count(source, 'sin_pais_es')
                 continue
-        city = calendar_city(source, street)
-        if not city:
+        remote = capture and REMOTE_PLACE.fullmatch(street)
+        if capture:
+            city = local_city(street) if street and not remote else None
+        else:
+            city = calendar_city(source,street)
+        if not city and (not capture or (street and not remote and ',' in street and not SPAIN.search(street))):
             count(source, 'fuera_de_zona')
             continue
-        address = dict(streetAddress=street, addressCountry='ES', addressLocality=city)
-        if isinstance(start, dt.datetime) and start.tzinfo:
+        location = dict(address=dict(streetAddress=street, addressCountry='ES', addressLocality=city)) if city else None
+        if not capture and isinstance(start, dt.datetime) and start.tzinfo:
             zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
         party = organizer
-        if source.get('_capture'):
+        timezone = None
+        if capture:
+            timezone = event['DTSTART'].params.get('TZID')
             if 'ORGANIZER' in event:
                 party = clean(event['ORGANIZER'].params.get('CN'))
-            elif host(source['url'])!=source.get('domain'):
-                # El título de un calendario de terceros no atribuye sus actos.
+            elif source.get('own_domain') or host(source['url'])!=source.get('domain'):
+                # X-WR-CALNAME es el título del calendario, no el organizador.
                 party = None
         record = normalize(source, title, description, event.get('URL') or fallback,
-                           start.isoformat(), end.isoformat(), dict(address=address), party, external=True)
-        if record and source.get('_capture') and event.get('UID'):
+                           start.isoformat(), end.isoformat() if not capture or 'DTEND' in event or 'DURATION' in event else None,
+                           location, party, external=True, timezone=timezone,
+                           mode='OnlineEventAttendanceMode' if remote else None)
+        if record and capture and 'ORGANIZER' in event and not party:record['_unresolved']=True
+        if record and capture and event.get('UID'):
             record['sourceId'] = 'ical-'+str(event['UID'])
             if 'RECURRENCE-ID' in event:
                 record['occurrence'] = event.decoded('RECURRENCE-ID').isoformat()

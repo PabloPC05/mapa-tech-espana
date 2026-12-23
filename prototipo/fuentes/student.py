@@ -221,10 +221,11 @@ def startup(c,src,doc):
     return startups.process(c,doc,src)
 
 
-def save_event(c,ident,item,org,doc,fields,*,continuity=None):
+def save_event(c,ident,item,org,doc,fields,*,continuity=None,from_channel=False):
     import seguimiento
     online=item.get('modality')=='online'
-    if online:
+    unlocated=from_channel and org and item.get('start') and not item.get('city') and isinstance(doc[2],str)
+    if online or unlocated:
         item['city']=None
         item.pop('place',None)
     old=c.execute('SELECT * FROM events WHERE id=?',(ident,)).fetchone()
@@ -240,7 +241,7 @@ def save_event(c,ident,item,org,doc,fields,*,continuity=None):
             return
     item.setdefault('city',None)
     item.update(id=ident,coords=geografia.coords(item['city'],{}) if item['city'] and not online else None,origin=estilos.host(item['url']))
-    if not item['coords'] and not online:raise ValueError('Municipio sin confirmar')
+    if not item['coords'] and not (online or unlocated):raise ValueError('Municipio sin confirmar')
     if org:item['organizer']=c.execute('SELECT name FROM organizations WHERE id=?',(org,)).fetchone()[0]
     if isinstance(doc[2],str) and 'session' not in fields:
         fields=dict(fields,url=(item['url'],doc[1]))
@@ -248,11 +249,14 @@ def save_event(c,ident,item,org,doc,fields,*,continuity=None):
     if old and old['status']=='active' and json.loads(old['payload'])!={'sponsors':[],**item}:
         c.execute("UPDATE events SET status='pending' WHERE id=?",(ident,))
     seguimiento.put(c,item,checked=now())
+    if from_channel and item.get('end') and item['end']>=descubrir.channel_day(item.get('timezone')):
+        # El escritor heredado calcula «past» con el día de Madrid para todas las sedes.
+        c.execute("UPDATE events SET state='confirmed' WHERE id=? AND state='past'",(ident,))
     c.execute('UPDATE events SET eligibility=?,organization_id=?,municipality_id=?,series_id=coalesce(?,series_id),modality=? WHERE id=?',
               ('organizer' if org else 'audience',org,town(c,item['city']),item.get('seriesId'),item.get('modality'),ident))
-    c.execute("""UPDATE events SET timezone=CASE WHEN modality='online' AND municipality_id IS NULL THEN NULL
+    c.execute("""UPDATE events SET timezone=CASE WHEN municipality_id IS NULL THEN ?
               WHEN (SELECT province FROM municipalities WHERE id=municipality_id) IN ('Las Palmas','Santa Cruz de Tenerife')
-              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(ident,))
+              THEN 'Atlantic/Canary' ELSE 'Europe/Madrid' END WHERE id=?""",(item.get('timezone'),ident))
     verify(c,'event',ident,doc,fields)
     if not item.get('seriesId'):ediciones.learn(c,ident)
     if old and not item.get('start'):c.execute('DELETE FROM activity WHERE event_id=?',(ident,))
