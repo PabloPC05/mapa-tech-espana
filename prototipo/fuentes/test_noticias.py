@@ -176,3 +176,147 @@ class News(TestCase):
         entries = n.entries('html',url,doc(url,html)[2])
         self.assertEqual([u for kind,u,_,_ in entries if kind=='archive'],
                          [url+'?inici=2026-11-01&final=2026-11-30',url+'?inici=2026-10-01&final=2026-10-31'])
+
+    def test_local_phase_beats_event_name_and_national_final(self):
+        page = """<h1>Universidad de Cádiz</h1><h1>Universidad de Cádiz</h1>
+        <meta property="og:title" content="IV edición de la Olimpiada Informática de Cádiz (2027)">
+        <article><div title="Fecha de publicación">Publicada 19 noviembre, 2026</div>
+        Un concurso de programación dirigido a estudiantes de Bachillerato y Ciclos Formativos de Grado Medio.
+        La fase local/regional tendrá lugar el viernes 19 de febrero de 2027 en la Escuela Superior
+        de Ingeniería del Campus Universitario de Puerto Real.
+        La final de la Olimpiada Informática Española (OIE) se celebrará los días 9 y 11 de abril de 2027.</article>"""
+        self.day = date(2026,12,24)
+        self.assertEqual(self.visit('https://esingenieria.uca.es/noticia/iv-edicion-de-la-olimpiada-informatica-de-cadiz-2027/',page),'verified')
+        event, = release.rows(self.c)['events']
+        self.assertIn('Olimpiada Informática de Cádiz',event['name'])
+        self.assertEqual((event['start'],event['city']),('2027-02-19','Puerto Real'))
+        self.assertEqual(self.c.execute("SELECT selector FROM evidence WHERE field_path='name'").fetchone()[0],'og:title')
+
+    def test_presencial_without_city_survives_publication(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json
+        url = 'https://deiit.ugr.es/informacion/noticias/ii-encuentro-estudiantes-ingenieria-informatica-andalucia-especi'
+        page = """<main><h1>II Encuentro de Estudiantes de Ingeniería Informática de Andalucía: Especial Ciberseguridad</h1>
+        <article><span class="field--name-created">Sáb, 31/10/2026 - 08:19</span>
+        Lugar: ETSI Informática, Universidad de Málaga (UMA) Fecha del evento: Viernes, 6 de noviembre de 2026
+        Inscripción: Es gratuita y hay un número limitado de plazas. Esta actividad está pensada tanto
+        para el estudiantado de Grado como de Máster.</article></main>
+        <footer>Delegación de Estudiantes de Ingenierías Informática y de Telecomunicación</footer>"""
+        self.day = date(2026,11,1)
+        self.assertEqual(self.visit(url,page),'verified')
+        with TemporaryDirectory() as folder:
+            stage = Path(folder)
+            release.generate(stage,release.rows(self.c),dict(asOf=str(self.day),revision='test'),{},[])
+            feed = json.loads((stage/'agenda.json').read_text())
+            event, = feed['events']
+            self.assertEqual((event['city'],event['coords'],event['region'],event['modality']),(None,None,None,'presencial'))
+            self.assertEqual(feed['headlines'][0]['source'],'deiit.ugr.es')
+            self.assertIn('Sede por confirmar',(stage/'agenda/eventos'/event['id']/'index.html').read_text())
+            self.assertFalse((stage/'agenda/ciudades').exists())
+
+    def test_year_requires_publication_and_consistent_weekday(self):
+        page = """<meta property="article:published_time" content="2026-11-17T10:32:33+01:00">
+        <h1>Taller de programación de sensores con Raspberry Pi en la ETSISI</h1>
+        La Escuela Técnica Superior de Ingeniería de Sistemas Informáticos acogerá el próximo viernes
+        20 de noviembre, en el marco de la Semana UPM Conecta 2026, el taller.
+        <footer>Campus Sur Calle Alan Turing s/n (Ctra. Valencia, km. 7) 28031 - Madrid
+        Escuela Técnica Superior de Ingeniería de Sistemas Informáticos</footer>"""
+        self.day = date(2026,11,17)
+        url = 'https://www.etsisi.upm.es/taller-de-programacion-de-sensores-con-raspberry-pi-en-la-etsisi/'
+        self.assertEqual(self.visit(url,page),'discarded')  # No declara público.
+        targeted = page.replace('el taller.','el taller dirigido a estudiantes.')
+        for text in (targeted.replace('viernes','jueves'),targeted.replace('published_time','modified_time'),
+                     targeted.replace('acogerá','abrió las inscripciones'),targeted.replace('acogerá','actualizada')):
+            self.assertEqual(self.visit(url,text),'discarded')
+        self.assertEqual(self.visit(url,targeted),'verified')
+        event, = release.rows(self.c)['events']
+        self.assertEqual((event['start'],event['city']),('2026-11-20','Madrid'))
+        quotes = dict(self.c.execute("SELECT field_path,coalesce(quote,selector) FROM evidence"))
+        self.assertIn('viernes 20 de noviembre',quotes['start'])
+        self.assertIn('acogerá',quotes['venue'])
+        self.assertIn('28031',quotes['city'])
+        self.assertIn('publicación',quotes['published'])
+
+    def test_historical_without_editorial_date_is_not_early(self):
+        self.day = date(2026,10,15)
+        with patch.object(student,'now',return_value='2026-12-24T11:00:00+00:00'):
+            self.assertEqual(self.visit(TALK,TEXT),'discarded')
+            self.assertEqual(self.visit(TALK,TEXT.replace('<article>','<article><time class="updated">14 octubre 2026</time>')),'discarded')
+            self.assertFalse(release.rows(self.c)['events'])
+
+    def test_audience_not_sponsor_biography_or_price(self):
+        for phrase in ('Sesenta estudiantes se enfrentarán a numerosos retos de programación.',
+                       'Destinada a estudiantes de Bachillerato y Ciclos Formativos de grado medio.',
+                       'Dirigido a centros educativos de Educación Secundaria, Bachillerato, Ciclos Formativos.'):
+            self.assertTrue(n.agg.news_scope(doc(CTF,phrase)[2],phrase,{}))
+        for phrase in ('Tarifa para los estudiantes','El ponente trabaja para los estudiantes',
+                       'Dirigido a alumnos de Primaria','Para estudiantes de infantil',
+                       'Los estudiantes participaron en el CTF','Reunión de antiguos alumnos',
+                       'En la edición anterior asistieron estudiantes','Descuento para estudiantes'):
+            self.assertFalse(n.agg.news_scope(doc(CTF,phrase)[2],phrase,{}),phrase)
+        co = """<p>Organizada por la Facultad de Informática de Barcelona (FIB),
+        <a href="https://hackersatupc.org">Hackers@UPC</a> (organizadores de HackUPC).</p>"""
+        orgs = {('hackersupc','https://hackersatupc.org/'):('hackers-upc','Hackers@UPC')}
+        def scope(html,organizations):
+            _,text,body = doc(CTF,html)
+            return n.agg.news_scope(body,text,organizations)
+        self.assertFalse(scope(co,{}))
+        self.assertFalse(scope(co.replace('Organizada','Patrocinada'),orgs))
+        self.assertFalse(scope(co.replace('hackersatupc.org','example.org'),orgs))
+        self.assertEqual(scope(co,orgs)['organizationId'][0],'hackers-upc')
+
+    def test_filter_and_priority_before_fetch(self):
+        for title in ('Diagnóstico mediante IA','Premios del Hackathon', 'Convenio de investigación en IA',
+                      'Una estudiante gana un hackathon internacional en Grecia'):
+            self.assertFalse(n.topic(title),title)
+        n.enqueue(self.c,TALK,'article',title='Charla de programación',day='2026-03-19')
+        n.enqueue(self.c,CTF,'article',title='CTF de ciberseguridad',day='2026-03-18')
+        self.assertEqual(next(n.select(self.c,set()))['url'],CTF)
+
+    def test_two_languages_brand_and_separate_venues(self):
+        first = PAGE.replace('CTF de ciberseguridad en la UPC: ponte a prueba en un reto real','BitsxLaMarató 2026: hackatón solidaria')
+        second = first.replace('hackatón solidaria','Hackató solidària')
+        self.assertEqual(self.visit(CTF,first),'verified')
+        self.assertEqual(self.visit(NEWS,second),'duplicate')
+        self.assertEqual(self.visit(NEWS,second.replace('Barcelona)','Gandia)')),'verified')
+
+    def test_official_link_in_either_order(self):
+        from test_agregadores import OITF, EVENT, ld, DESCRIPTION
+        html = '<h1>'+EVENT['name']+'</h1>'+ld(EVENT)+DESCRIPTION
+        page = """<h1>Concurso de programación para estudiantes</h1><article>
+        Se celebrará el 22 de enero de 2027. Dirigido a estudiantes de Secundaria.
+        Lugar: San Cristóbal de La Laguna. <a href="%s">Web oficial</a></article>""" % OITF
+        for first in (True,False):
+            self.c.execute('SAVEPOINT pair')
+            if first:
+                self.assertEqual(self.visit(CTF,page),'verified')
+                self.assertEqual(n.agg.ingest(self.c,doc(OITF,html)),'duplicate')
+            else:
+                self.assertEqual(n.agg.ingest(self.c,doc(OITF,html)),'verified')
+                self.assertEqual(self.visit(CTF,page),'duplicate')
+            self.assertEqual(len(release.rows(self.c)['events']),1)
+            self.c.execute('ROLLBACK TO pair')
+            self.c.execute('RELEASE pair')
+
+    def test_conflicting_structured_date_and_update_only(self):
+        for extra in ('<time itemprop="startDate" datetime="2026-04-17"></time>',
+                      '<meta property="article:published_time" content="2026-03-19">'):
+            self.assertEqual(self.visit(CTF,PAGE.replace('</article>',extra+'</article>')),'discarded')
+        update = PAGE.replace('Ven los días','Actualizada:').replace('15 y 16 de abril','15 de abril')
+        self.assertEqual(self.visit(CTF,update),'discarded')
+
+    def test_linked_headline_selects_one_article(self):
+        title = 'CTF de ciberseguridad en la UPC: ponte a prueba en un reto real'
+        page = '<h1>Facultad de Informática</h1><main>'+PAGE.replace(
+            '<h1>'+title+'</h1>\n<article>','<article><h1>'+title+'</h1>')+(
+            '<article><h1>Noticias</h1>Se celebrará el 2 de mayo de 2026.</article></main>')
+        self.assertEqual(self.visit(CTF,page),'verified')
+        self.assertEqual(release.rows(self.c)['events'][0]['name'],title)
+
+    def test_archive_current_month_during_replay(self):
+        self.day = date(2026,10,15)
+        url = UAB+'arxiu-noticies'
+        html = '<a href="'+url+'?inici=2026-11-24&amp;final=2026-12-24">Veure notícies dels darrers 30 dies</a>'
+        entries = n.entries('html',url,doc(url,html)[2])
+        self.assertIn(url+'?inici=2026-10-01&final=2026-10-15',[x[1] for x in entries if x[0]=='archive'])

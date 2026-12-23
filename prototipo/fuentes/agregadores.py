@@ -19,6 +19,7 @@ import estilos
 import evidencia
 import geografia
 import panorama
+from organizaciones import REGIONES
 import plataformas
 import revision
 import student
@@ -371,6 +372,131 @@ def place(text,body,ld):
     return city,dict(city=(city,quote))
 
 
+# Reglas para prosa de convocatorias. Las agendas estructuradas mantienen su contrato.
+INVITED = re.compile(
+    r'\b(?:(?:destinad[ao]s?|dirigid[oa]s?|orientad[ao]s?|abiert[ao]|obert[ae]|adreçad[ae]) '
+    r'(?:especialmente |principalmente )?al? (?:los |las |els |les )?'
+    r'(?:(?:centros educativos de )?(?:educación )?(?:secundaria|bachillerato|ciclos formativos)|'
+    r'estudiantado|alumnat|'+ediciones.STUDENTS+r')|'
+    r'(?:reunir[áà](?: a)?|buscamos a|pensad[ao] (?:tanto )?para el) (?:\d+ )?(?:estudiantado|estudiants?|estudiantes)|'
+    r'estudiantes(?: de [^.!?;]{1,140})? (?:se enfrentarán|competirán|participarán|deberán (?:resolver|desarrollar))|'
+    r'(?:encuentro|reunión) de estudiantes|representantes de estudiantes|'
+    r'(?:busca reunir a [^.;]{1,65}|plazas para |event[o]? que )universitarios|'
+    r'(?:buscamos a los \w+ |plazas para |hackath?on que )estudiantes)\b',re.I)
+INCIDENTAL = re.compile(
+    r'\b(?:primaria|infantil|primària|antigu[oa]s?|ex[- ]?alumnos|egresados|alumni|'
+    r'biograf[ií]a|ponente|descuent\w*|descompte|tarifa|discount|entrada|beca|premio|créditos?|ects|'
+    r'asistieron|participaron|asistentes a la anterior|pasad[ao]|anterior|no|not|sin ser)\b',re.I)
+
+
+def news_scope(body,text,organizations):
+    """El rol y el enlace del organizador deben corresponder al mismo colectivo verificado."""
+    for a in body.select('a[href^="https://"]'):
+        name = student.plain(a)
+        org = organizations.get((estilos.norm(name),canales.canonical(a['href'])))
+        if not org or not name:continue
+        parent = a.find_parent(['p','li']) or a.parent
+        sentence = student.plain(parent)
+        if sentence.count(name)!=1:continue
+        left = re.split(r'[.;!?]',sentence.partition(name)[0])[-1]
+        m = re.search(r'\b(?:co)?organiza(?:n|d[ao]s? por|n?:)\s+[^.;]{0,135}$',left,re.I)
+        if re.search(r'patrocin|apoyo|colabora|gracias|\bno\b',left,re.I):continue
+        if m:quote = m[0]+name
+        elif m:=re.match(r' (?:co)?organiza(?:n|rá)?\b',sentence.partition(name)[2],re.I):
+            quote = name+m[0]
+        else:continue
+        if quote in text:
+            return dict(eligibility=('organizer',quote),organizationId=(org[0],quote),organizer=(org[1],quote))
+    for sentence in re.split(r'(?<=[.!?;])\s+',text):
+        if INCIDENTAL.search(sentence):continue
+        quote = ediciones.audience(sentence)
+        if not quote and (m:=INVITED.search(sentence)):quote = m[0]
+        if quote:return dict(eligibility=('audience',quote))
+
+
+CAMPUS_CITY = re.compile(r"\bCampus (?:Universitario )?(?:de |d[’'])([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*(?: (?:de |del |la )?[A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*){0,4})")
+EVENT_CITY = re.compile(r'\b(?:[Oo]limp[ií]ada|[Cc]oncurso|[Hh]ackath?[oó]n|[Cc]ompetición|[Ee]ncuentro)'
+                        r'(?: [\w-]+){0,4}? de ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*(?: (?:de |del |la )?[A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*){0,4})')
+VENUE = re.compile(r'(?:[Ll]ugar\s*:|[Ll]loc\s*:|[Ss]ede\s*:|¿Dónde\?|'
+                   r'\b(?:en|a) (?:el |la |l[’\'])?(?:[Aa]ula|[Ss]ala|[Vv]estíbulo|[Ss]alón|[Pp]abellón|'
+                   r'[Ee]scuela|[Ee]scola|[Ff]acultad|[Ee]dificio|[Cc]ampus|[Ss]ede|[Ii]nstituto)\b)'
+                   r'[^.;!?]{1,185}')
+
+
+def news_place(url,title,text,body,footers,scope):
+    found = place(text,body,None)
+    if ONLINE.search(text):return found
+    if re.search(r'\b(?:online|en línea|virtual)\b',title,re.I):return
+    venues = [m[0] for m in VENUE.finditer(text)]
+    cities = {found[0]:found[1]['city'][1]} if found else {}
+    for venue in venues:
+        if label:=re.match(r'(?:[Ll]ugar|[Ll]loc|[Ss]ede)\s*:\s*(.+)',venue):
+            if city:=geografia.CITY_KEYS.get(estilos.norm(label[1])):cities[city]=venue
+        for m in re.finditer(r', ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ -]{2,36}?)(?=\)|[.;]| Inscripci| Horario|$)',venue):
+            if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):cities[city]=venue
+    if cities:
+        city = ediciones.unique(cities,'ambiguous_location')
+        return city,dict(city=(city,cities[city]))
+    campuses = [m[0] for m in CAMPUS_CITY.finditer(text)
+                if re.match(r' (?:acogerá|será (?:la )?sede|acollirà)\b',text[m.end():],re.I)]
+    for m in CAMPUS_CITY.finditer(' | '.join([title,*venues,*campuses])):
+        name = re.split(' Inscripci| Horario| Fecha',m[1])[0]
+        if city:=geografia.CITY_KEYS.get(estilos.norm(name)):cities[city]=m[0]
+    for v in venues:
+        if m:=re.search(r' de ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)/([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)',v):
+            city = geografia.CITY_KEYS.get(estilos.norm(m[1]))
+            if city and city==geografia.CITY_KEYS.get(estilos.norm(m[2])):cities[city]=v
+    if not cities:
+        for m in EVENT_CITY.finditer(title):
+            if re.search('universi',m[0],re.I):continue
+            if city:=geografia.CITY_KEYS.get(estilos.norm(m[1])):cities[city]=m[0]
+    if cities:
+        city = ediciones.unique(cities,'ambiguous_location')
+        return city,dict(city=(city,cities[city]))
+
+    # El pie solo prueba la dirección del propio centro cuando conste como sede.
+    seat = re.search(r'\b(?:[Nn]uestr[ao] (?:[Ee]scuela|[Ff]acultad|[Cc]entro) acogerá|'
+                     r'en nuestr[ao] (?:[Ee]scuela|[Ff]acultad|[Cc]entro)|'
+                     r'(?:[Ee]scuela|[Ff]acultad|[Cc]entro|[Ee]scola) [^.,;]{3,88}? acogerá)',text)
+    for footer in footers:
+        marker = seat or next((v for v in venues if any(
+            len(name)>14 and name in footer for name in re.findall(
+            r'(?:Escuela|Facultad|Centro|Escola) [\w ]+?(?= de la Universi|,|\.|$)',v))),None)
+        if not marker:continue
+        if seat and 'nuestr' not in seat[0].lower() and seat[0].removesuffix(' acogerá') not in footer:continue
+        if not re.search(r'\b(?:Escuela|Escola|Facultad|Centro)\b',footer):continue
+        for m in re.finditer(r'\b(\d{5})\s*[-–]?\s*([\wÀ-ÿ -]{3,40})',footer):
+            for city in geografia._POSTAL.get(m[1],()):
+                if re.match(re.escape(city)+r'\b',m[2],re.I):
+                    cities[city]=m[0][:m.start(2)-m.start()+len(city)]
+                    seat_quote = seat[0] if seat else marker
+    if cities:
+        city = ediciones.unique(cities,'ambiguous_location')
+        return city,dict(city=(city,cities[city]),venue=(seat_quote,seat_quote))
+
+    # Convocatoria local sin municipio. La modalidad nunca se deduce de la ausencia de ciudad.
+    if re.search(r'\b(?:online|en línea|virtual|extranjero|internacional en)\b',text,re.I):return
+    physical = re.search(r'\b(?:presencial(?:es)?|aforament de les aules)\b',text,re.I)
+    venue = next((v for v in venues if re.search(r'\b(?:Escuela|Escola|Facultad|ETSI\w*|Campus|Universi\w+)\b',v)),None)
+    if here:=re.search(r'(?:Escuela|Facultad) [^.;]{1,120} se convertirá,',text):venue=here[0]
+    if not (venue or physical):return
+    # Hace falta además un vínculo territorial literal. El dominio por sí solo no basta.
+    country = re.search(r'\b(?:se celebrará|tendrá lugar|estudiantil) en España\b',text,re.I)
+    if not country:
+        if not (estilos.host(url).endswith(('.es','.cat')) or 'organizationId' in scope):return
+        local = text if physical else venue
+        for anchor in re.finditer(r'\b(?:Universidad|Universitat|Universidade|Facultad|Facultat) '
+                                  r'(?:[\w-]+ ){0,4}(?:de |da |d[’\'])([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)',local):
+            if geografia.CITY_KEYS.get(estilos.norm(anchor[1])):
+                country = anchor
+                break
+        if not country and physical:
+            regions = '|'.join(map(re.escape,REGIONES))
+            country = re.search(r'\b(?:Universitat|Universidad) [^.;]{1,60}?\b(?:'+regions+r')\b',text)
+        if not country:return
+    return None,dict(country=('ES',country[0]),modality=('presencial',physical[0] if physical else venue))
+
+
 def extract(doc,edition=None,*,campus=False,organizations=None):
     """Construir la ficha y sus citas sin recibir ningún dato del índice."""
     url,_,soup = doc
@@ -468,13 +594,17 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     return item,fields,missing
 
 
-def ingest(c,doc,blocked=(),edition=None,*,campus=False):
+def verified_organizations(c):
     organizations = {}
-    if campus:
-        for ident,name,website in c.execute("""SELECT id,name,website FROM organizations
-                WHERE status='active' AND verified_at IS NOT NULL AND website IS NOT NULL"""):
-            key = estilos.norm(name),canales.canonical(website)
-            organizations[key] = None if key in organizations else (ident,name)
+    for ident,name,website in c.execute("""SELECT id,name,website FROM organizations
+            WHERE status='active' AND verified_at IS NOT NULL AND website IS NOT NULL"""):
+        key = estilos.norm(name),canales.canonical(website)
+        organizations[key] = None if key in organizations else (ident,name)
+    return organizations
+
+
+def ingest(c,doc,blocked=(),edition=None,*,campus=False):
+    organizations = verified_organizations(c) if campus else {}
     try:
         if campus and doc[2].select_one('ul.ag_event'):result = symposium_html(c,doc)
         else:result = extract(doc,edition,campus=campus,organizations=organizations)
@@ -483,13 +613,48 @@ def ingest(c,doc,blocked=(),edition=None,*,campus=False):
     return save(c,doc,result,blocked,campus=campus)
 
 
+def news_duplicate(c,item,old,doc):
+    """Solo cruzar fichas de noticias. Dos sedes o dos sesiones no son el mismo acto."""
+    if not item.get('start') or item['start']!=old['start'] or item.get('end')!=old['end']:return False
+    if item.get('city') and old['city'] and item['city']!=old['city']:return False
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='news_pages'").fetchone():return False
+    urls = canales.canonical(item['url']),canales.canonical(old['source_url'])
+    pages = c.execute("SELECT key,parent,kind FROM news_pages WHERE key IN (?,?)",urls).fetchall()
+    if not any(r['kind']=='article' for r in pages):return False
+    # El salto a la web propia también funciona si se procesó primero el artículo.
+    if any(r['parent'] and canales.canonical(r['parent']) in urls for r in pages if r['kind']=='series'):return True
+    if not isinstance(doc[2],str) and any(canales.canonical(a['href'])==urls[1]
+            for a in doc[2].select('a[href^="https://"]')):return True
+    if canales.title_key(item['name'])==canales.title_key(old['name']):return True
+
+    def words(title):
+        aliases = {'hackaton':'hackathon','hackato':'hackathon',
+                   'estudiants':'estudiantes','trobada':'encuentro','jornades':'jornadas',
+                   'formacio':'formacion','programacio':'programacion','edicio':'edicion'}
+        tokens = [estilos.norm(t) for t in re.findall(r'\w+',title)]
+        return {aliases.get(t,t) for t in tokens if len(t)>=3 and not t.isdigit()}
+    a,b = words(item['name']),words(old['name'])
+    shared = a & b
+    branded = any(len(t)>=6 and ('hack' in t or t.endswith(('thon','ctf')))
+                  and t not in ('hackathon','hackers','datathon','hackathons') for t in shared)
+    if branded:return True
+    # Marcas compuestas como BitsxLaMarató. Una palabra genérica o el nombre
+    # de la universidad no identifican por sí solos la misma actividad.
+    for token in re.findall(r'\b\w{7,}\b',item['name']+' '+old['name']):
+        if re.search(r'[a-z][A-Z]',token) and estilos.norm(token) in shared:return True
+    common = shared-{'para','los','las','els','les','del','dels','con','una','por','per','edicion',
+                     'universidad','universitat','estudiantes','escuela','facultad','campus'}
+    if not (item.get('city') and old['city']) and len(common)<3:return False
+    return len(common)>=2 and (a<=b or b<=a or len(common)>=3 and len(shared)>=min(len(a),len(b))*.7)
+
+
 def save(c,doc,result,blocked=(),*,campus=False):
     item,fields,missing = result
     org = fields.get('organizationId',(None,))[0]
     key = canales.canonical(item['url'])
     if key in blocked:return 'duplicate'
     matches = []
-    for old in c.execute("""SELECT id,name,start,source_url,status,status_reason,organization_id,
+    for old in c.execute("""SELECT id,name,start,end,source_url,status,status_reason,organization_id,
                          json_extract(payload,'$.seriesId') series_id,
                          json_extract(payload,'$.city') city FROM events
                          WHERE status!='archived' OR start=?""",(item.get('start'),)):
@@ -497,7 +662,7 @@ def save(c,doc,result,blocked=(),*,campus=False):
         similar = estilos.norm(old['name'])==estilos.norm(item['name'])
         if campus:similar = canales.title_key(old['name'])==canales.title_key(item['name'])
         exact = similar and old['start']==item.get('start') and old['city']==item.get('city')
-        if exact and not same:return 'duplicate'
+        if not same and (exact or news_duplicate(c,item,old,doc)):return 'duplicate'
         if same and (old['status']!='archived' or exact):matches.append(old)
     if matches:
         if len(matches)>1:return 'duplicate'
