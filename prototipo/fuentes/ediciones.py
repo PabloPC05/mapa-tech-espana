@@ -223,7 +223,24 @@ AUDIENCE=re.compile(
     +STUDENTS+r'|students only|student hackathon)\b',re.I)
 
 
+# Un ambiente declarado universitario acredita el ámbito aunque se admita a más gente.
+# Celebrarse en un campus o en una universidad no basta.
+CROWD=r'(?:universitari[oa]s?|estudiantil(?:es)?|estudiantes|estudantes|estudantil|estudiants?|students?|university students)'
+AMBIENCE=re.compile(
+    r'\b(?:ambiente|ambient|atmosphere|público|públic|participantes|participants|asistentes|assistents|attendees)\b'
+    r'(?: (?:será|serán|es|son|és|serà|seran|is|are|will be))?'
+    r'(?: (?:mayoritariamente|principalmente|sobre todo|maioritariamente|principalment|majoritàriament|mostly|mainly|primarily))?'
+    r' '+CROWD+r'\b',re.I)
+
+
+def ambience(text):
+    for m in AMBIENCE.finditer(text):
+        left=re.split(r'[.;!?]',text[max(0,m.start()-70):m.start()])[-1]
+        if not re.search(r'\bno\b|\bnot\b|\bsin\b|anterior|pasad[ao]|last year',left,re.I):return m[0]
+
+
 def audience(text):
+    if quote:=ambience(text):return quote
     if OPEN.search(text):return
     for m in AUDIENCE.finditer(text):
         left=re.split(r'[.;!?]',text[max(0,m.start()-70):m.start()])[-1]
@@ -234,6 +251,7 @@ def audience(text):
 
 def eligibility(src,text,ld,name):
     if src.get('organization'):return 'organizer',name
+    if quote:=ambience(text):return 'audience',quote
     if OPEN.search(text):return
     if ld:
         row,mark,*_=ld

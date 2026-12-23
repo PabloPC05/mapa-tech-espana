@@ -50,12 +50,12 @@ class Dates(TestCase):
         for text in ('Hackathon para estudiantes','Solo estudiantes','dirigida al alumnado',
                      'Students only','For university students','Para participar es obligatorio ser estudiante',
                      'adreçat a estudiants','dirixido a estudantes','Open to all students',
-                     'Abierto a todos los estudiantes'):
+                     'Abierto a todos los estudiantes',
+                     'El ambiente será mayoritariamente universitario, pero el evento está abierto a cualquier persona'):
             with self.subTest(text=text):self.assertTrue(ediciones.audience(text))
         for text in ('Club de estudiantes. Universidad de Madrid','Descuento para estudiantes',
                      'Abierto a todos, también para estudiantes','No es obligatorio ser estudiante',
-                     'Student discount','Students only. Open to everyone.',
-                     'El ambiente será mayoritariamente universitario, pero el evento está abierto a cualquier persona'):
+                     'Student discount','Students only. Open to everyone.'):
             with self.subTest(text=text):self.assertFalse(ediciones.audience(text))
 
     def test_evidence_priority(self):

@@ -62,6 +62,14 @@ class Integration(TestCase):
             run=operacion.result(self.c,{})
             self.assertEqual((run['completo'],run['fuentesFallidas']),(complete,errors))
 
+    def test_university_ambience_counts(self):
+        import ediciones
+        quote='ambiente será mayoritariamente universitario'
+        self.assertEqual(ediciones.audience('Abierto a todo el mundo. El '+quote+'.'),quote)
+        for text in ('Se celebra en el campus universitario.','No es un ambiente universitario.',
+                     'Organizado en la universidad, abierto a todo el mundo.'):
+            self.assertIsNone(ediciones.audience(text),text)
+
     def test_human_quotes_cover_what_rules_miss(self):
         url='https://example.org/m'
         text='Retos Demo. Acude si eres estudiante de cualquier grado. Nos vemos en Madrid 5 de mayo de 2027.'
