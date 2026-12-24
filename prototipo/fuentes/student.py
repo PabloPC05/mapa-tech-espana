@@ -3,7 +3,8 @@ from typing import NamedTuple
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
+import turnos
 from bs4 import BeautifulSoup
 import json,re
 import estilos, geografia, db, descubrir, ediciones
@@ -50,6 +51,7 @@ def setup(c):
 
     import operacion,revision
     operacion.setup(c)
+    turnos.setup(c)
     revision.setup(c)
     ediciones.setup(c)
 
@@ -206,27 +208,32 @@ def read(src):
 
 def each(c,sources,process):
     import revision,evidencia
-    sources=list(sources)
-    with ThreadPoolExecutor(5) as pool:
-        for src,doc in zip(sources,pool.map(read,sources)):
-            origin=dict(url=src['url'],adapter=src['adapter'])
-            if not isinstance(doc,Exception):
-                c.execute('SAVEPOINT one_source')
-                token=evidencia.source.set(doc[0])
-                try:
-                    process(c,src,doc)
-                    revision.recovered(c,origin)
-                except Exception as exc:
-                    c.execute('ROLLBACK TO one_source')
-                    doc=exc
-                    hold(c,'source',origin['url'],type(exc).__name__,{'adapter':origin['adapter']})
-                finally:
-                    evidencia.source.reset(token)
-                    c.execute('RELEASE one_source')
-            monitored(c,origin,doc)
-            if src.get('_tracked'):ediciones.schedule_read(c,src,doc)
-            c.commit()
-            if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
+    for src,doc in turnos.read(sources,read):
+        origin=dict(url=src['url'],adapter=src['adapter'])
+        if not isinstance(doc,Exception):
+            c.execute('SAVEPOINT one_source')
+            token=evidencia.source.set(doc[0])
+            try:
+                process(c,src,doc)
+                revision.recovered(c,origin)
+            except turnos.Deferred:
+                c.execute('ROLLBACK TO one_source')
+                raise
+            except Exception as exc:
+                c.execute('ROLLBACK TO one_source')
+                doc=exc
+                hold(c,'source',origin['url'],type(exc).__name__,{'adapter':origin['adapter']})
+            finally:
+                evidencia.source.reset(token)
+                c.execute('RELEASE one_source')
+        monitored(c,origin,doc)
+        if process is directories and not isinstance(doc,Exception):
+            productive=c.execute('SELECT 1 FROM observations WHERE url=? AND adapter=? LIMIT 1',
+                                 (origin['url'],origin['adapter'])).fetchone()
+            turnos.observe(c,'asociaciones',origin['url'],now(),productive)
+        if src.get('_tracked'):ediciones.schedule_read(c,src,doc)
+        c.commit()
+        if isinstance(doc,Exception):print(src['url'],type(doc).__name__,str(doc)[:85],flush=True)
 
 
 def startup(c,src,doc):
@@ -318,17 +325,37 @@ def refresh(c):
         if 'mlh.com/seasons/' in source['url']:
             source['url']=re.sub(r'/seasons/\d+/',f'/seasons/{descubrir.today().year+int(descubrir.today().month>=7)}/',source['url'])
     errors={}
+    started=monotonic()
+    elapsed={}
+    deferred=[]
+    # Los grupos siguientes pueden aprovechar tiempo sobrante de los anteriores.
+    shares=dict(directories=.20,events=.27,startups=.30,watch=.38,channels=.65,
+                agregadores=.80,review=.83,noticias=1)
     for name,handler in [('directories',directories),('events',event),('startups',startup),
                          ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit),
                          ('noticias',noticias.refresh)]:
+        begin=monotonic()
         try:
-            if name in ('channels','agregadores','review','noticias'):handler(c,config)
-            elif name=='events':each(c,ediciones.sources(c,config),handler)
-            else:each(c,config[name],handler)
-            c.commit()
+            with turnos.until(started+turnos.SECONDS*shares[name]):
+                turnos.check()
+                if name in ('channels','agregadores','review','noticias'):handler(c,config)
+                elif name=='events':each(c,ediciones.sources(c,config),handler)
+                elif name=='directories':
+                    each(c,turnos.directories(c,config[name],datetime.fromisoformat(now())),handler)
+                else:each(c,config[name],handler)
+                c.commit()
+        except turnos.Deferred:
+            c.rollback()
+            deferred.append(name)
         except Exception as exc:
             c.rollback()
             errors[name]=type(exc).__name__
+        elapsed[name]=round(monotonic()-begin,3)
     operacion.suggestions(c)
     c.commit()
-    return operacion.result(c,errors)
+    result=operacion.result(c,errors)
+    if deferred:result['completo']=False
+    result.update(segundos=elapsed,aplazados=deferred)
+    if config.get('noticias') or config.get('agendas') or config.get('directories') or config.get('agregadores'):
+        result['intervaloHoras']=turnos.HOURS
+    return result

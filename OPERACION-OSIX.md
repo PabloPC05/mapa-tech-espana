@@ -13,6 +13,33 @@ GitHub Actions tiene estas comprobaciones en PR y en push a main con permisos de
 
 Para ensayar en local, ejecutar `.venv/bin/python prototipo/fuentes/simulacion.py`. En un árbol temporal, con DNS, HTTP y reloj simulados, recorre 730 ciclos de 12 horas y compara el catálogo y los avisos con la web. Exige corregir las fechas en 24 horas desde que vuelven a ser legibles y leer los canales recuperados en un máximo de siete días. Los casos adicionales comprueban la retirada de fecha, la cancelación tras aplazamiento y la rotación de 72 canales en 48 horas. La suite incluye 12 días y cortes de proceso. Usar `--volumen` para medir por mes SQLite, las 14 copias y la caché con 77 grupos y 240 lecturas de detalle diarias. Repetir con `--volumen --sin-retencion` para comparar sin poda de SQLite. Ningún ensayo usa la base de trabajo ni envía avisos reales.
 
+## Frecuencia y límites de rastreo
+
+Mantener el temporizador persistente de media hora para publicar, reparar y recibir altas. El trabajador programa **seis rastreos al día**, cada cuatro horas, con dos minutos de margen para la dispersión de systemd. Antes eran dos. Las instalaciones sin directorios, agregadores, agendas ni noticias mantienen el intervalo de 12 h. `--full` fuerza una pasada respetando las fechas de cada cola. El siguiente tick tras un fallo global reintenta a partir de media hora.
+
+| Vía | Objetivo | Programación |
+|---|---|---|
+| Índices de agenda y noticias | 24 h | 12 h si cambian, 16 h si se repiten |
+| Convocatorias publicadas | 24 h | Se reservan lecturas antes de los descartes. Revisión a las 16 h y margen para reintentos |
+| Nuevos artículos | Ciclo siguiente al descubrimiento | Se añade una plaza por enlace descubierto. La aparición en la web puede preceder a su detección en el índice |
+| Canales verificados | 24 h | 12 h en régimen normal. Una caída prolongada espacia los intentos hasta siete días |
+| Directorios de asociaciones | 7 días | Cada seis días. Las fichas de colectivos individuales con cita propia siguen un circuito aparte |
+| Portadas | 30 días | Cada 29 días se vuelven a buscar canales y centros |
+
+El cupo divide el censo entre los turnos del intervalo de lectura, reservando dos turnos de margen y redondeando hacia arriba. Hay mínimos para colas pequeñas y plazas adicionales para reintentos y altas. A igualdad de prioridad se alternan universidades, agrupando alias y subdominios. Los intentos fallidos no renuevan la fecha de éxito. Los plazos miden el servicio que se intenta dar y no garantizan la disponibilidad de terceros.
+
+Hasta 16 lectores intercalan dominios con una petición en curso por host, robots y espera de cortesía en cada salto. Se revalida con ETag o Last-Modified si el servidor permite conservar la respuesta. Un descarte de noticia o agenda que conserva su huella no vuelve a pasar por extracción. La escritura sigue el orden de selección con una sola conexión. Las pistas de canales pendientes quedan en `channel_pending` con su canal de origen. Se eliminan si deja de estar autorizado.
+
+El rastreo reparte diez minutos entre los grupos y cede el sobrante a los siguientes. Consultar `rastreo.segundos` y `rastreo.aplazados` en el informe privado. Lo que quedó sin turno sigue pendiente. La plantilla del servicio limita todo el proceso a 15 minutos, incluidas las operaciones de cierre y publicación. Un corte duro puede dejar la publicación a medias hasta el siguiente tick. El cambio de plantilla requiere actualizar el servicio cuando se autorice. No se ha instalado ni activado nada.
+
+### Vigilancia
+
+`python prototipo/fuentes/cobertura.py datos/agenda.sqlite3` lee la base sin modificarla. La columna de horas muestra la lectura correcta más antigua de la vía. El informe de salud incluye `universidades[].frescura` con extremos de edad, objetivo y recuentos de fuentes sin leer, atrasadas o sin resultados. Una vía parcial tiene fuentes pendientes. Una vacía carece de resultados acreditados. Se separan índices, portadas y convocatorias para que una página reciente no oculte otras vencidas.
+
+`incidenciasUniversidades` agrupa los nombres por problema. El hook usa una clave estable por vía y motivo hasta la recuperación. Se avisa de retrasos, de fuentes aún sin lectura después del plazo inicial y de tres lecturas vacías tras haber dado resultados. En directorios cuentan colectivos verificados y en índices se cuentan enlaces candidatos. El detalle de un error persistente se consulta en `monitored` o en la cola correspondiente.
+
+Ejecutar `python prototipo/fuentes/simulacion.py --carga` para ensayar 540 ciclos de cuatro horas. Se sustituyen el reloj y el transporte HTTP, se ejecutan los selectores y adaptadores con SQLite temporal y se comprueba la integridad. La prueba anual anterior conserva su paso de 12 h para comparar regresiones. La retención protege fichas activas, revisiones y pruebas. Los límites de tamaño medidos para colas y huellas temporales no imponen una cuota al historial editorial.
+
 ## Migración, copias y recuperación
 
 Antes de intervenir, detener los escritores, conservar el árbol publicado y respaldar SQLite mediante su API de copia. Para una instalación anterior al ámbito estudiantil ejecutar `.venv/bin/python prototipo/fuentes/migrar.py` y revisar el ensayo y los recuentos. Solo tras aprobar la transición usar `--apply`. La conversión de una base antigua crea una copia `datos/agenda-v0-*.sqlite3`. La aplicación del cambio de ámbito crea además `datos/before-student-*.sqlite3`.
@@ -49,7 +76,7 @@ Si hay un proxy inverso, restringir el acceso al proceso HTTP a ese proxy y decl
 
 ## Servicios opcionales
 
-- Las plantillas de [ops](ops/) suponen el usuario `osix`, el repositorio en `/srv/osix-action` y un archivo privado opcional `/etc/osix-action.env`. Ajustar rutas, preparar permisos y definir `OSIX_PUBLIC_URL` con el origen HTTPS. El temporizador persistente solicita un tick cada media hora con hasta un minuto de margen aleatorio. El servicio puede arrancar sin red y tiene un límite de 45 minutos. Tras autorización, instalar las unidades y habilitar solo el temporizador. Evitar el bucle simultáneo de `servidor.py`.
+- Las plantillas de [ops](ops/) suponen el usuario `osix`, el repositorio en `/srv/osix-action` y un archivo privado opcional `/etc/osix-action.env`. Ajustar rutas, preparar permisos y definir `OSIX_PUBLIC_URL` con el origen HTTPS. El temporizador persistente solicita un tick cada media hora con hasta un minuto de margen aleatorio. El servicio puede arrancar sin red y tiene un límite de 15 minutos. Tras autorización, instalar las unidades y habilitar solo el temporizador. Evitar el bucle simultáneo de `servidor.py`.
 - Solo exponer recursos públicos. Excluir `fuentes/`, `datos/`, credenciales e informes. Los POST de contacto, alta y confirmación requieren un proceso adicional. El servidor de desarrollo se limita al equipo local.
 - `OSIX_HEARTBEAT_URL` recibe un GET HTTPS tras publicar si el último recorrido fue completo. `OSIX_ALERT_HOOK` es la ruta de un ejecutable que recibe la lista JSON de incidencias por entrada estándar. Si falla, `errorAviso` registra el tipo de error y se reintenta mientras persistan avisos. Sin configuración no hay envíos.
 - Sin proveedor configurado se usan reglas y caché. Para Ollama local definir `OSIX_OLLAMA_MODEL`. Para chat completions definir `OSIX_LLM_URL`, `OSIX_LLM_KEY` y `OSIX_LLM_MODEL`. Autorizar antes el envío de texto público. Los límites de consultas nuevas son `OSIX_LLM_DAILY_LIMIT` (12 por día UTC) y `OSIX_LLM_CYCLE_LIMIT` (4 por ejecución del trabajador). El trabajador procesa las altas externas después del rastreo. Dentro de esos límites pueden consumir una consulta por tanda y dos al día como máximo, sin superar la mitad del cupo diario. La caché incluye errores y respuestas vacías por tarea y texto limpio. El resultado solo genera propuestas.

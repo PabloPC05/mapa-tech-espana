@@ -1,6 +1,6 @@
 """Prensa universitaria. Un índice solo propone URL, nunca datos de una ficha."""
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, wait
+import turnos
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -23,10 +23,9 @@ import operacion
 import panorama
 import student
 
-# Una sola tanda. Cada etapa conserva su cupo aunque se llene otra cola.
+# Mínimos para absorber ráfagas pequeñas. El censo fija el cupo en régimen.
 QUOTAS = {'home': 8, 'index': 24, 'article': 32, 'series': 8}
 PER_DOMAIN = 3
-TIMEOUT = 35
 INDEX = re.compile(r'\b(?:not[ií]ci[ae]s|actuali[dt]a[dt]e?|novas|news|agenda|eventos|'
                    r'sala de pre[nm]sa|rss|novedades|novetats)\b',re.I)
 CENTRE = re.compile(r'^(?:facultades? y escuelas|centros|escolas e facultades|'
@@ -484,28 +483,52 @@ def blocked_urls(c,config):
 
 
 def select(c,blocked):
-    counts = Counter()
-    budget = QUOTAS.copy()
+    totals = Counter()
+    for kind,n in c.execute('SELECT kind,count(*) FROM news_pages GROUP BY kind'):
+        totals[kind if kind in QUOTAS else 'index'] += n
+    periods = dict(home=turnos.GOALS['portadas'],index=turnos.GOALS['noticias']-turnos.HOURS,
+                   article=turnos.GOALS['convocatorias'],series=14*24)
+    budget = {k:turnos.quota(totals[k],periods[k],v) for k,v in QUOTAS.items()}
     # Las revisiones activas van primero. Después, el turno más antiguo, incluidos
     # intentos fallidos. En noticias nuevas importa el tipo y luego la fecha editorial.
     # El año del titular solo desempata pistas sin fecha, nunca acredita una edición.
     def priority(label):
         return int(bool(BRAND.search(label or '') or PRIORITY.search(label or '')))
     c.create_function('news_priority',1,priority)
-    for row in c.execute("""SELECT * FROM news_pages WHERE next_read IS NULL OR next_read<=?
+    rows = c.execute("""SELECT * FROM news_pages WHERE next_read IS NULL OR next_read<=?
         ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,
         CASE WHEN last_read IS NULL AND kind='article' THEN news_priority(title) END DESC,
         CASE WHEN last_read IS NULL AND kind='article' THEN published END DESC,
         CASE WHEN last_read IS NULL AND kind='article' AND published IS NULL
              THEN (title LIKE ? OR title LIKE ?) END DESC,next_read,key""",
-             (student.now(),f'%{descubrir.today().year}%',f'%{descubrir.today().year+1}%')):
+             (student.now(),f'%{descubrir.today().year}%',f'%{descubrir.today().year+1}%'))
+    due = []
+    urgent = Counter()
+    domains = Counter()
+    for r in rows:
+        row = dict(r)
+        if row['key'] in blocked or not allowed(row['url']):continue
         k = row['kind'] if row['kind'] in budget else 'index'
-        if not budget[k] or row['key'] in blocked:continue
         host = domain(row['url'])
-        if counts[host]>=PER_DOMAIN or not allowed(row['url']):continue
+        # Un artículo descubierto en un índice y una revisión publicada no
+        # esperan detrás de una importación de archivo o del redescubrimiento.
+        if (row['result'] in ('verified','doubt') or k=='index' and row['failures'] or
+                k=='article' and row['parent'] and not row['last_read']):
+            urgent[host] += 1
+            budget[k] += 1
+        if k=='index' and row['parent']:domains[host] += 1
+        due.append(row)
+    counts = Counter()
+    due.sort(key=lambda r:not (r['result'] in ('verified','doubt') or
+                                r['kind']=='article' and r['parent'] and not r['last_read']))
+    for row in turnos.alternate(due,turnos.campus):
+        k = row['kind'] if row['kind'] in budget else 'index'
+        host = domain(row['url'])
+        cap = turnos.quota(domains[host],turnos.window('noticias'),PER_DOMAIN)+urgent[host]
+        if not budget[k] or counts[host]>=cap:continue
         counts[host] += 1
         budget[k] -= 1
-        yield dict(row)
+        yield row
 
 
 def read(row):
@@ -535,39 +558,51 @@ def refresh(c,config):
     setup(c)
     now = datetime.fromisoformat(student.now())
     c.execute("""DELETE FROM news_pages WHERE julianday(seen)<julianday(?)-CASE kind
-        WHEN 'series' THEN 500 ELSE 120 END AND result NOT IN ('verified','doubt')""",(student.now(),))
+        WHEN 'series' THEN 500 ELSE 45 END AND last_read IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM events WHERE status='active' AND source_url=news_pages.url)""",(student.now(),))
     for root in config['noticias']:
         enqueue(c,root['url'],'home')
         for kind,url in root.get('channels',{}).items():
             enqueue(c,url,kind,root['url'])
     blocked = blocked_urls(c,config)
     blocked.update(canales.canonical(url) for url, in c.execute('SELECT url FROM attempts'))
+    # Acortar también los plazos del plan anterior en bases existentes.
+    c.execute("""UPDATE news_pages SET next_read=? WHERE kind NOT IN ('home','archive','article','series')
+        AND julianday(last_read)<=julianday(?)-0.75 AND next_read>? AND failures=0""",
+        (student.now(),student.now(),student.now()))
     rows = list(select(c,blocked))
-    stats = Counter(reads=len(rows))
-    pool = ThreadPoolExecutor(12)
-    try:
-        tasks = [pool.submit(read,row) for row in rows]
-        done,_ = wait(tasks,timeout=TIMEOUT)
-    finally:
-        pool.shutdown(wait=False,cancel_futures=True)
-    for row,task in zip(rows,tasks):
-        if monotonic()-started>50:break
+    c.commit()
+    stats = Counter(reads=0)
+    for row,page in turnos.read(rows,read):
+        stats['reads'] += 1
         c.execute('SAVEPOINT news')
+        kind = row['kind']
+        via = 'portadas' if kind=='home' else 'convocatorias' if kind in ('article','series') else 'noticias'
+        quiet = 0
         try:
-            if task not in done:raise TimeoutError()
-            result = process(c,row,task.result(),blocked)
+            if isinstance(page,Exception):raise page
+            fingerprint = turnos.digest((page[0],page[1],None))
+            before = c.total_changes
+            if row['result']=='discarded' and turnos.discarded(c,via,row['url'],fingerprint):
+                result = 'discarded'
+                stats['unchanged'] += 1
+            else:
+                result = process(c,row,page,blocked)
+            productive = (c.total_changes>before if result=='index' else result=='verified')
+            quiet = turnos.observe(c,via,row['url'],student.now(),productive,fingerprint)
         except Exception:
             c.execute('ROLLBACK TO news')
             result = 'failed'
         finally:c.execute('RELEASE news')
         stats[result] += 1
         failures = row['failures']+1 if result=='failed' else 0
-        days = {'home':30,'article':90,'series':14,'archive':60,'map':14}.get(row['kind'],3)
-        if row['kind']=='wp' and '&search=' in row['url']:days = 60
-        if result in ('verified','doubt','withdrawn'):days = 1
-        if failures:days = min(30,2**min(5,failures))
+        hours = {'home':turnos.window('portadas'),'article':90*24,'series':14*24,'archive':60*24}.get(
+            kind,turnos.window('noticias') if quiet else 12)
+        if result in ('verified','doubt','withdrawn'):hours = turnos.window('convocatorias')
+        if failures:hours = min(24*7,turnos.HOURS*2**max(0,min(6,failures-2)))
         c.execute("""UPDATE news_pages SET last_read=?,next_read=?,failures=?,result=? WHERE key=?""",
-                  (student.now(),(now+timedelta(days=days)).isoformat(),failures,result,row['key']))
+                  (student.now(),(now+timedelta(hours=hours)).isoformat(),failures,result,row['key']))
+        c.commit()
     stats['seconds'] = round(monotonic()-started,2)
     operacion.store(c,'noticias',stats)
     return dict(stats)

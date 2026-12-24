@@ -1,6 +1,6 @@
 """Índices públicos → enlaces → convocatoria. Solo el último paso puede acreditar."""
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, wait
+import turnos
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -714,31 +714,23 @@ def read_agenda(src):
 
 
 def read_batch(sources,agenda):
-    if not agenda:
-        with ThreadPoolExecutor(4) as pool:
-            yield from zip(sources,pool.map(canales.read,sources))
-        return
-    # Dos tandas por ciclo. Los hilos tardíos solo descargan, nunca acceden a SQLite.
-    pool = ThreadPoolExecutor(6)
-    try:
-        tasks = [pool.submit(read_agenda,src) for src in sources]
-        done,_ = wait(tasks,timeout=AGENDA_TIMEOUT)
-        for src,task in zip(sources,tasks):
-            try:doc = task.result() if task in done else TimeoutError('agenda')
-            except Exception as exc:doc = exc
-            yield src,doc
-    finally:
-        pool.shutdown(wait=False,cancel_futures=True)
-
+    yield from turnos.read(sources,read_agenda if agenda else canales.read,
+                           AGENDA_TIMEOUT if agenda else None)
 
 def run(c,sources,stats,blocked,seen,*,agenda=False):
     for src,doc in read_batch(sources,agenda):
         url,kind = src['url'],src['adapter']
         result = 'index'
+        quiet = candidates_found = 0
+        via = 'convocatorias' if kind in ('official','campus') else 'agenda'
         if not isinstance(doc,Exception):
             c.execute('SAVEPOINT aggregate')
             try:
-                if kind in ('official','campus'):
+                fingerprint = turnos.digest(doc)
+                if src.get('result')=='discarded' and turnos.discarded(c,via,url,fingerprint):
+                    result = 'discarded'
+                    stats['unchanged'] += 1
+                elif kind in ('official','campus'):
                     if agenda and estilos.host(doc[0])!=estilos.host(url):
                         result = 'discarded'
                     elif canales.canonical(doc[0]) in blocked:
@@ -756,6 +748,7 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
                 else:
                     if url==plataformas.OIE:plataformas.hosts(c,doc)
                     for position,(href,child) in enumerate(candidates(src,doc)):
+                        candidates_found += 1
                         key = canales.canonical(href)
                         if key in blocked or key==canales.canonical(doc[0]):continue
                         if child in ('official','campus'):seen.add(key)
@@ -767,6 +760,10 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
                         c.execute("""INSERT INTO aggregate_pages(key,url,kind,seen,priority) VALUES(?,?,?,?,?)
                             ON CONFLICT(key) DO UPDATE SET seen=excluded.seen,
                             priority=min(priority,excluded.priority)""",(key,href,child,student.now(),priority))
+                quiet = turnos.observe(c,via,url,student.now(),candidates_found or result=='verified',fingerprint)
+            except turnos.Deferred:
+                c.execute('ROLLBACK TO aggregate')
+                raise
             except Exception as exc:
                 c.execute('ROLLBACK TO aggregate')
                 doc = exc
@@ -775,12 +772,14 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
         stats[result] += 1
         student.monitored(c,dict(url=url,adapter='aggregate_'+kind),doc)
         failures = src.get('failures',0)+1 if result=='failed' else 0
-        hours = 12
-        if kind=='luma_calendar':hours = 24
+        hours = turnos.window('agenda') if quiet else 12
+        if kind=='luma_calendar':hours = 16
         elif kind in ('official','news','mirror','campus'):
-            hours = 24 if result in ('verified','doubt','withdrawn') else 168
+            hours = turnos.window('convocatorias') if result in ('verified','doubt','withdrawn') else 168
         if kind=='campus' and result in ('discarded','duplicate'):hours = 24*60
-        if failures:hours = min(24*14,6*2**min(failures,6))
+        if failures:
+            hours = min(24*7,6*2**min(failures,6))
+            if agenda or src.get('result') in ('verified','doubt'):hours = min(hours,turnos.HOURS*2**max(0,min(failures-2,6)))
         now = datetime.fromisoformat(student.now())
         c.execute("""UPDATE aggregate_pages SET last_read=?,next_read=?,failures=?,result=?
                      WHERE key=?""",(now.isoformat(),(now+timedelta(hours=hours)).isoformat(),
@@ -796,7 +795,7 @@ def refresh(c,config):
         kind TEXT NOT NULL,seen TEXT NOT NULL,last_read TEXT,next_read TEXT,
         failures INTEGER NOT NULL DEFAULT 0,result TEXT,priority INTEGER NOT NULL DEFAULT 0)""")
     now = student.now()
-    c.execute("""DELETE FROM aggregate_pages WHERE julianday(seen)<julianday(?)-60 AND NOT EXISTS
+    c.execute("""DELETE FROM aggregate_pages WHERE last_read IS NOT NULL AND julianday(seen)<julianday(?)-60 AND NOT EXISTS
         (SELECT 1 FROM events WHERE status='active' AND source_url=aggregate_pages.url)""",(now,))
     day = descubrir.today()
     roots = {}
@@ -823,23 +822,31 @@ def refresh(c,config):
     due = c.execute("""SELECT * FROM aggregate_pages WHERE next_read IS NULL OR next_read<=?
                        ORDER BY last_read,key""",(now,))
     pending = [dict(roots[r['key']],failures=r['failures']) for r in due if r['key'] in roots]
-    selected = [src for src in pending if not src.get('agenda')][:ROOTS]
+    c.commit()
+    def select_indices(agenda,minimum):
+        rows = [src for src in pending if bool(src.get('agenda'))==agenda]
+        total = sum(bool(src.get('agenda'))==agenda for src in roots.values())
+        retries = [s for s in rows if s['failures']]
+        regular = (s for s in rows if not s['failures'])
+        return list(turnos.alternate(regular,turnos.campus))[:turnos.quota(total,turnos.window('agenda'),minimum)]+retries
+    selected = select_indices(False,ROOTS)
     run(c,selected,stats,blocked,seen)
     # La cola persistente permite avanzar aunque ya no esté el enlace o falle el índice.
     counts = Counter()
-    remaining = LIMIT
+    totals = Counter(dict(c.execute('SELECT kind,count(*) FROM aggregate_pages GROUP BY kind')))
+    remaining = turnos.quota(sum(totals[k] for k in ('news','mirror','official','luma_calendar')),16,LIMIT)
     while remaining:
         due = c.execute("""SELECT * FROM aggregate_pages WHERE kind IN ('news','mirror','official','luma_calendar')
             AND (next_read IS NULL OR next_read<=?)
             ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,))
         selected = []
-        for r in due:
+        for r in turnos.alternate(map(dict,due),turnos.campus):
             if r['key'] in blocked:continue
             host = estilos.host(r['url'])
             if canales.RESTRICTED.search(host):continue  # También las pistas antiguas.
             # La portada madrileña enlaza una segunda fuente para fecha y sede.
             cost = 2 if r['key']=='https://'+plataformas.MADRID+'/' else 1
-            if counts[host]+cost>DOMAIN or cost>remaining:continue
+            if (counts[host]+cost>DOMAIN and r['result'] not in ('verified','doubt')) or cost>remaining:continue
             counts[host] += cost
             remaining -= cost
             selected.append(dict(url=r['url'],adapter=r['kind'],failures=r['failures'],result=r['result']))
@@ -847,18 +854,31 @@ def refresh(c,config):
         if not selected:break
         run(c,selected,stats,blocked,seen)
     if config.get('agendas'):
-        indices = [src for src in pending if src.get('agenda')][:AGENDA_ROOTS]
+        indices = select_indices(True,AGENDA_ROOTS)
         run(c,indices,stats,blocked,seen,agenda=True)
-        details = []
         hosts = Counter()
-        for row in c.execute("""SELECT * FROM aggregate_pages WHERE kind='campus'
+        due = c.execute("""SELECT * FROM aggregate_pages WHERE kind='campus'
                 AND (next_read IS NULL OR next_read<=?)
-                ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,)):
+                ORDER BY coalesce(result IN ('verified','doubt'),0) DESC,last_read,priority,seen DESC,key""",(now,))
+        due = [dict(r) for r in due if r['key'] not in blocked]
+        # Una oleada de descartes que cumplen 60 días no desplaza a
+        # las convocatorias publicadas, tampoco si falló la última descarga.
+        active = {canales.canonical(url) for url, in c.execute(
+            "SELECT source_url FROM events WHERE status='active' AND source_url IS NOT NULL")}
+        priority = [r for r in due if r['key'] in active or r['result'] in ('verified','doubt')]
+        reserved = {r['key'] for r in priority}
+        other = [r for r in due if r['key'] not in reserved]
+        per_host = Counter(estilos.host(r['url']) for r in other)
+        limit = turnos.quota(len(other),turnos.window('convocatorias'),AGENDA_DETAILS)
+        selected = list(turnos.alternate(priority,turnos.campus))
+        for row in turnos.alternate(other,turnos.campus):
             host = estilos.host(row['url'])
-            if row['key'] in blocked or hosts[host]>=2:continue
+            if hosts[host]>=turnos.quota(per_host[host],turnos.GOALS['convocatorias'],2):continue
             hosts[host] += 1
-            details.append(dict(url=row['url'],adapter='campus',failures=row['failures'],result=row['result']))
-            if len(details)>=AGENDA_DETAILS:break
+            selected.append(row)
+            if len(selected)>=limit+len(priority):break
+        details = [dict(url=row['url'],adapter='campus',failures=row['failures'],result=row['result'])
+                   for row in selected]
         run(c,details,stats,blocked,seen,agenda=True)
         stats['agenda_reads'] = len(indices)+len(details)
     stats['candidates'] = len(seen)

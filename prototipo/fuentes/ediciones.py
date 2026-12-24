@@ -783,9 +783,15 @@ def sources(c,config):
         elif src.get('reviewed') and event['end'] and event['end']>=str(descubrir.today()):
             reviews[event['series_id']]=src
     config['events']=singles+list(seeds(c))
+    import student,turnos
     due=[]
-    for row in c.execute("""SELECT * FROM event_series WHERE next_check_at IS NULL OR next_check_at<=?
-                            ORDER BY next_check_at,id LIMIT 80""",(str(descubrir.today()),)):
+    # Fecha civil para aniversarios. Las ediciones publicadas se revisan
+    # también por hora, con margen para recuperar una caída antes de 24 h.
+    for row in c.execute("""SELECT * FROM event_series s WHERE next_check_at IS NULL OR next_check_at<=?
+                            OR (julianday(?)-julianday(checked_at)>=CASE WHEN status='failed' THEN ? ELSE ? END
+                                AND EXISTS(SELECT 1 FROM events e WHERE e.series_id=s.id AND e.status='active'))
+                            ORDER BY checked_at,next_check_at,id""",
+                         (str(descubrir.today()),student.now(),turnos.HOURS/24,turnos.window('convocatorias')/24)):
         src=json.loads(row['options'])
         src.update(series=row['id'],url=row['root_url'],name=row['name'],city=row['city'],
                    organization=row['organization_id'] or src.get('organization'),adapter='event',

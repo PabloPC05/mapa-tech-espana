@@ -146,7 +146,11 @@ def record(c,stamp,run,new):
         deadline=(stamp+timedelta(hours=12)).isoformat()
         c.execute('''UPDATE organization_channels SET next_check_at=?
             WHERE next_check_at>? AND url IN (SELECT url FROM attempts WHERE error='gaierror')''',(deadline,deadline))
-    minutes=min(360,30*2**min(4,failures-1)) if failures else 720
+    # El temporizador añade hasta 60 s de dispersión. Evitar saltarse el tick
+    # de las cuatro horas si el anterior arrancó unos segundos más tarde.
+    normal=run.get('intervaloHoras',12)*60
+    if 'intervaloHoras' in run:normal-=2
+    minutes=min(normal,360,30*2**min(4,failures-1)) if failures else normal
     run.update(intento=stamp.isoformat(),proximo=(stamp+timedelta(minutes=minutes)).isoformat(),
                descubrimientos=new,incompletos=failures,sinEventosNuevos=empty)
     store(c,'rastreo',run)
@@ -182,11 +186,15 @@ def health(c,stamp,report):
     import cobertura
     campus=cobertura.report(c,student.load(),stamp)
     report['cobertura']=cobertura.summary(campus)
-    # Solo avisa de lo que se leía y ha dejado de leerse. Lo que falta está en el informe.
-    stopped=[r['universidad'] for r in campus if 'parada' in [r[v] for v in cobertura.GROUPS]]
-    if stopped:alerts.append('Universidades con una vía parada: '+', '.join(stopped))
+    if run or any(v['horasMax'] is not None for r in campus for v in r['frescura'].values()):
+        report['universidades']=campus
+    issues,unread=cobertura.incidents(campus,stamp,get(c,'sinLectura'))
+    store(c,'sinLectura',unread)
+    report['incidenciasUniversidades']=issues
     if run.get('incompletos',0)>=3:alerts.append('Tres o más rastreos incompletos')
-    once=[]
+    # Identidad estable aunque cambien las horas o la lista de centros.
+    once=['Universidades: '+key+' (ver incidenciasUniversidades)'
+          for key in sorted(report['incidenciasUniversidades'])]
     if run.get('sinEventosDesde') and stamp-datetime.fromisoformat(run['sinEventosDesde'])>=timedelta(days=30):
         once.append(DROUGHT)
     for adapter in run.get('adaptadoresVacios',[]):
@@ -197,10 +205,18 @@ def health(c,stamp,report):
         if ids:alerts.append(f'{table}: fichas sin verificar en {STALE_DAYS} días')
     from canales import SPECULATIVE
     placeholders=','.join('?' for _ in SPECULATIVE)
+    affected=set()
     for url,kind in c.execute(f'''SELECT url,kind FROM monitored WHERE failures>=3
             AND (last_ok IS NOT NULL OR kind NOT IN ({placeholders}))
             AND julianday(?)-julianday(last_attempt)>=0 AND julianday(?)-julianday(last_attempt)<7
             ORDER BY url,kind''',(*SPECULATIVE,stamp.isoformat(),stamp.isoformat())):
-        alerts.append(kind+' '+url+': fallo persistente')
+        university=cobertura.institution(None,url)
+        if university:affected.add(university)
+        else:alerts.append(kind+' '+url+': fallo persistente')
+    if affected:
+        issues['fallos persistentes']=sorted(affected)
+        message='Universidades: fallos persistentes (ver incidenciasUniversidades)'
+        once.append(message)
+        alerts.append(message)
     if c.execute("SELECT 1 FROM organizations WHERE status='active' AND status_reason='activity_unverified'").fetchone():
         alerts.append('Organizaciones sin actividad ni presencia en directorio durante 18 meses')

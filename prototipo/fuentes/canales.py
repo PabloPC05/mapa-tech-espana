@@ -1,6 +1,6 @@
 """Recorrido acotado de canales estudiantiles verificados y sus convocatorias."""
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+import turnos
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
@@ -583,6 +583,16 @@ def visited(c,src,ok,useful):
               (*key,t.isoformat(),(t+wait).isoformat(),failures))
 
 
+def remember(c,src):
+    """Guardar solo la ruta y la prueba de coorganización, nunca datos de un perfil."""
+    url = canonical(src['url'])
+    data = {k:src[k] for k in ('url','adapter','kind','depth','priority','page','cohost','home') if k in src}
+    c.execute("""INSERT OR IGNORE INTO channel_pending
+        SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM channel_visits
+        WHERE url=? AND adapter=? AND next_check_at>?)""",
+        (src['organization_id'],url,src['id'],json.dumps(data),student.now(),url,src['adapter'],student.now()))
+
+
 def crawl(c,sources,past,seen):
     groups = defaultdict(list)
     for src in sources:
@@ -590,39 +600,54 @@ def crawl(c,sources,past,seen):
         seen.add((src['organization_id'],key[0]))
         groups[key].append(src)
     links = []
-    with ThreadPoolExecutor(5) as pool:
-        for group,doc in zip(groups.values(),pool.map(read,[v[0] for v in groups.values()])):
-            useful = False
-            for src in group:
-                result = doc
-                before = c.execute('SELECT count(*) FROM observations').fetchone()[0]
-                children = []
-                if not isinstance(doc,Exception):
-                    c.execute('SAVEPOINT one_channel')
-                    try:
-                        children = list(parse(c,src,doc,past))
-                        links.extend(s for s in children if s)
-                    except Exception as exc:
-                        c.execute('ROLLBACK TO one_channel')
-                        result = exc
-                    finally:c.execute('RELEASE one_channel')
-                ok = not isinstance(result,Exception)
-                useful |= bool(children) or c.execute('SELECT count(*) FROM observations').fetchone()[0]>before
-                if not src['depth']:schedule(c,src,ok)
-                elif src is group[-1]:visited(c,src,ok,useful)
-                student.monitored(c,src,result)
-                c.commit()
+    for first,doc in turnos.read((v[0] for v in groups.values()),read):
+        group = groups[canonical(first['url']),first['adapter']]
+        useful = False
+        for src in group:
+            result = doc
+            before = c.execute('SELECT count(*) FROM observations').fetchone()[0]
+            children = []
+            if not isinstance(doc,Exception):
+                c.execute('SAVEPOINT one_channel')
+                try:
+                    children = list(parse(c,{k:v for k,v in src.items() if k!='added'},doc,past))
+                    for child in children:
+                        if not child or child['depth']>5:continue
+                        key = canonical(child['url'])
+                        if (child['organization_id'],key) in seen or key in past:continue
+                        remember(c,child)
+                        links.append(child)
+                except turnos.Deferred:
+                    c.execute('ROLLBACK TO one_channel')
+                    raise
+                except Exception as exc:
+                    c.execute('ROLLBACK TO one_channel')
+                    result = exc
+                finally:c.execute('RELEASE one_channel')
+            ok = not isinstance(result,Exception)
+            useful |= bool(children) or c.execute('SELECT count(*) FROM observations').fetchone()[0]>before
+            if not src['depth']:schedule(c,src,ok)
+            elif src is group[-1]:visited(c,src,ok,useful)
+            if src['depth'] and ok and not c.execute(
+                    "SELECT 1 FROM events WHERE status='active' AND organization_id=? AND source_url=?",
+                    (src['organization_id'],src['url'])).fetchone():
+                c.execute('DELETE FROM channel_pending WHERE org=? AND url=?',
+                          (src['organization_id'],canonical(src['url'])))
+            if not src['depth'] and ok:
+                turnos.observe(c,'canales',src['url'],student.now(),useful)
+            student.monitored(c,src,result)
+            c.commit()
     return links
 
 
 def channels(c,config):
     import social
     owners=own_domains(c)
-    rows = c.execute("""SELECT ch.*,o.name,m.name city FROM organization_channels ch
+    rows = c.execute("""SELECT ch.*,o.name,m.name city,u.name university FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
+       LEFT JOIN universities u ON u.id=o.university_id
        WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
-       AND (ch.next_check_at IS NULL OR julianday(ch.next_check_at)<=julianday(?))
-       ORDER BY julianday(ch.next_check_at),ch.id""",(student.now(),))
+       ORDER BY julianday(ch.next_check_at),ch.id""")
     sources = []
     # Fichas que mantiene su propia serie. El canal las respalda sin sustituir sus datos.
     manual = {e['id'] for e in config.get('events',[]) if 'id' in e}
@@ -632,16 +657,20 @@ def channels(c,config):
     for r in rows:
         try:domain=estilos.host(r['url'])
         except ValueError:continue
+        if RESTRICTED.search(domain):continue
         src = dict(r,manual=manual,depth=0,domain=domain,adapter=r['adapter'] or r['kind'])
         host=domain.removeprefix('www.')
         if owners.get(host)==r['organization_id']:src['own_domain']=host
         if domain==GDG and '/events/details/' not in r['url']:
             src['slug'] = urlsplit(r['url']).path.strip('/')
         sources.append(src)
-    # Limitar el coste de cada ciclo y amortizar la cola en varias tandas.
-    budget = min(96,60+max(0,len(sources)-60+2)//3)
-    roots = list(fair(sources,budget))
-    chapters = {s['slug']:s for s in sources if s.get('slug')}
+    enabled = {s['id']:s for s in sources}
+    ready = {r[0] for r in c.execute('''SELECT id FROM organization_channels
+             WHERE next_check_at IS NULL OR julianday(next_check_at)<=julianday(?)''',(student.now(),))}
+    due = [s for s in sources if s['id'] in ready]
+    budget = turnos.quota(len(sources),turnos.window('canales'),72)
+    roots = list(turnos.alternate(due,turnos.campus))[:budget]
+    chapters = {s['slug']:s for s in due if s.get('slug')}
     past = set()
     # Un enlace desde otra página de la organización no debe saltarse una
     # espera programada ni reactivar un canal deshabilitado.
@@ -654,29 +683,51 @@ def channels(c,config):
                     AND status='archived'"""))
     visits(c)
     history = {(r['url'],r['adapter']):r for r in c.execute('SELECT * FROM channel_visits')}
-    links = crawl(c,roots,past,seen)
-    links.extend(gdg_links(chapters,past))
-    remaining = LIMIT
+    # Conservar el vínculo con el canal que descubrió cada enlace. Una baja
+    # invalida la pista. Nunca guardar la lista de mensajes de un perfil.
+    c.execute("""CREATE TABLE IF NOT EXISTS channel_pending(
+        org TEXT,url TEXT,root TEXT,data TEXT,added TEXT,PRIMARY KEY(org,url))""")
+    links = []
+    for org,url,root,data,added in c.execute('SELECT * FROM channel_pending ORDER BY added,org,url').fetchall():
+        if root not in enabled or (org,url) in seen or url in past or RESTRICTED.search(estilos.host(url)):
+            c.execute('DELETE FROM channel_pending WHERE org=? AND url=?',(org,url))
+        else:
+            links.append(dict(enabled[root],**json.loads(data),added=added))
+    links.extend(crawl(c,roots,past,seen))
+    for link in gdg_links(chapters,past):
+        if link:
+            remember(c,link)
+            links.append(link)
+    remaining = turnos.quota(len(sources),turnos.window('canales'),LIMIT)
     profiles = social.PROFILES_PER_CYCLE
     counts = Counter(),Counter()
     queue = {}
-    while remaining and (links or queue):
+    while links or queue:
         for src in links:
             key = (src['organization_id'],canonical(src['url']))
             if key in seen or key[1] in past or src['depth']>5:continue
             last = history.get((key[1],src['adapter']))
             if last and last['next_check_at']>student.now():continue
             if last:src['last_read'] = last['last_read']
-            if key not in queue or src['priority']<queue[key]['priority']:queue[key]=src
-        if not queue:break
-        # Los índices de esta tanda pueden devolver fichas más prioritarias.
+            if key in queue and src['priority']>=queue[key]['priority']:continue
+            queue[key]=src
+        c.commit()
+        if not queue or not remaining:break
+        # Primero pendientes de ciclos anteriores, después nuevas pistas.
         selected = []
-        for src in fair(queue.values(),min(10,remaining),counts):
+        pending = (src for src in queue.values() if src.get('added'))
+        for src in turnos.alternate(pending,turnos.campus):
+            selected.append(src)
             del queue[src['organization_id'],canonical(src['url'])]
+            if len(selected)>=min(32,remaining):break
+        selected.extend(fair(queue.values(),min(32,remaining)-len(selected),counts))
+        batch = []
+        for src in selected:
+            queue.pop((src['organization_id'],canonical(src['url'])),None)
             if src['adapter']=='social':
                 if not profiles:continue
                 profiles -= 1
-            selected.append(src)
-        remaining -= len(selected)
-        links = crawl(c,selected,past,seen)
+            batch.append(src)
+        remaining -= len(batch)
+        links = crawl(c,batch,past,seen)
     social.prefer_details(c)

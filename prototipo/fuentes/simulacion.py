@@ -452,11 +452,16 @@ def volume(retention=True):
 if __name__ == '__main__':
     from argparse import ArgumentParser
     parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--carga',action='store_true',help='90 días con las 89 universidades y 600 canales')
     parser.add_argument('--volumen', action='store_true', help='medir un año de escrituras a escala')
     parser.add_argument('--sin-retencion', action='store_true', help='comparar el volumen sin la poda de SQLite')
     options = parser.parse_args()
     if options.sin_retencion and not options.volumen:
         parser.error('--sin-retencion requiere --volumen')
+    if options.carga:
+        import carga
+        print(json.dumps(carga.run(),ensure_ascii=False,indent=2))
+        raise SystemExit
     result = volume(not options.sin_retencion) if options.volumen else run()
     if not options.volumen:
         feeds,_ = adapters()
