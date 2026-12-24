@@ -115,7 +115,7 @@ def campus_scope(name,text,row,mark,organizations):
 # salvo que la ficha lo reserve a otro público. Decisión de alcance de la ronda 4.
 RESERVED = re.compile(
     r'\b(?:(?:dirigid[ao]s?|destinad[ao]s?|orientad[ao]s?|pensad[ao]s?|formaci[oó]n|exclusiv[ao](?:mente)?|solo|sólo|adreçad[ae]s?|'
-    r'destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
+    r'invita(?:n|mos)?|convoca(?:n|mos)?|destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
     r'(?:profesor\w*|professor\w*|docentes?|PDI|PAS|PTGAS|personal|investigador\w*|doctorand\w*|empresas?|empresari\w*|profesionales|professionals|'
     r'directiv\w*|emplead\w*|egresad\w*|alumni|antigu\w*|mayores|familias|escolares|colegios|orientadores|periodistas|abogad\w*|médic\w*|sanitari\w*)|'
     r'(?:exclusiv[ao]|solo|sólo) (?:para )?(?:invitad\w+|soci\w+|miembros)|(?:por|con) invitación|'
@@ -133,6 +133,12 @@ SITE = re.compile(r'\b(?:aulas?|auditori\w*|sal[aóo]n?\w*|facultad|facultat|esc
 AI_ONLY = re.compile(r'\b(?:ia|inteligencia artificial)\b',re.I)
 PRACTICE = re.compile(r'\b(?:taller\w*|workshop|concurso|competici[oó]n|reto|hackath?[oó]n\w*|datath[oó]n|agentes ia|agentes de ia|'
                       r'robots?|ingenier\w*|algoritmos?|machine learning|llms?|open ?source|software)\b',re.I)
+
+
+def paid_course_risk(name,text):
+    # «Fin de curso» identifica el momento del acto, no un curso de formación.
+    label = re.sub(r'\bfin de curso\b','',name,flags=re.I)
+    return re.search(r'\bcursos?\b',label,re.I) and not re.search(r'gratuit[ao]|sin coste',name+' '+text,re.I)
 
 
 def campus_open(url,name,text):
@@ -595,7 +601,7 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
         offers = row.get('offers',[])
         if isinstance(offers,dict):offers = [offers]
         if any(isinstance(o,dict) and o.get('price') not in (None,0,'0','0.00') for o in offers):return
-        if re.search(r'\bcursos?\b',name,re.I) and not re.search(r'gratuit[ao]|sin coste',name+' '+description,re.I):return
+        if paid_course_risk(name,description):return
     if row and title and estilos.norm(name)!=estilos.norm(title):return
     if not row and (len(body.select('h1'))>1 or body.select_one('article + article')):return
     if (not campus and not relevant(name or text[:130])) or ediciones.withdrawn({'name':name},text) or conectores.EXCLUDE.search(name):return

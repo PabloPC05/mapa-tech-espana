@@ -122,14 +122,43 @@ def author(src, title, text, exclusive):
         return match[0]
 
 
+# Una pareja de rótulos explícitos permite incluso programas de varias semanas.
+# No juntar el comienzo de una sesión y el final de otra.
+STAMP = r'(?:'+evidencia.SLASH+'|'+evidencia.ISO+'|'+evidencia.DM+evidencia.YEAR_LINK+evidencia.YEAR+r')\b'
+PERIOD = re.compile(r'\bfecha de inicio\s*:\s*('+STAMP+r')(?: \d{1,2}:\d{2})? '
+                    r'fecha (?:de fin|final|de finalización)\s*:\s*('+STAMP+r')',re.I)
+
+
+def labelled_period(text):
+    periods = {}
+    for match in PERIOD.finditer(text):
+        left,right = ediciones.context(text,match)
+        if (ediciones.EXCLUDE.search(left[-32:]) or re.search(r'plazo|inscri|registro|solicitudes',left,re.I)
+                or re.match(r'\s*(?:de )?(?:inscri|registro|solicitudes)',right,re.I)):
+            continue
+        if ediciones.TENTATIVE.search(left+right):raise ediciones.Conflict('tentative')
+        try:
+            start,end = (evidencia.interval(value)[0] for value in match.groups())
+        except ValueError:
+            raise ediciones.Conflict('invalid_dates')
+        if not 0<=(end-start).days<=120:raise ediciones.Conflict('invalid_dates')
+        periods[str(start),str(end)] = match[0]
+    if len(periods)>1:raise ediciones.Conflict('ambiguous_dates')
+    if periods:
+        (a,b),quote = next(iter(periods.items()))
+        return ediciones.Dates(a,b,quote)
+
+
 def dates(body, text):
     """Solo una fecha de celebración etiquetada. El año pertenece a esa expresión."""
-    found = []
+    period = labelled_period(text)
+    found = [period] if period else []
     other = set()
     blocked = {student.plain(t) for t in body.select(
         'time.published, .published time, time.updated, .entry-date, time[class*=published], '
         '[itemprop=datePublished], [itemprop=dateModified], .post-meta, .article-time')}
     for m in evidencia.RANGE.finditer(text):
+        if period and m[0] in period.citation:continue
         if any(m[0] in stamp for stamp in blocked):
             continue
         left, right = ediciones.context(text, m)
