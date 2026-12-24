@@ -85,7 +85,7 @@ class Campus(TestCase):
     def test_badges_and_ambiguous_details_are_not_eligible(self):
         for raw in [CARD,DETAIL+DETAIL,DETAIL.replace('Fecha','Fecha de inscripción'),
                     DETAIL.replace('22 de octubre de 2026','22 de octubre'),
-                    DETAIL.replace('abierta','no abierta'),DETAIL.replace('estudiantes','ponentes'),
+                    DETAIL.replace('abierta','no abierta'),DETAIL.replace('abierta a estudiantes','dirigida al profesorado'),
                     DETAIL.replace('Cádiz','Ciudad desconocida'),DETAIL+'<div>Cancelado</div>',
                     DETAIL.replace('<ul>','<ul><li><b>Ciudad</b><div>Madrid</div></li>'),
                     DETAIL.replace('<ul>','<ul><li><b>Fecha</b><div>23 de octubre de 2026</div></li>')]:

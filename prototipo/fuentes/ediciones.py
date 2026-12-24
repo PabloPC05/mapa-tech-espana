@@ -287,7 +287,7 @@ AUDIENCE=re.compile(
 
 
 # Un ambiente declarado universitario acredita el ámbito aunque se admita a más gente.
-# Celebrarse en un campus o en una universidad no basta.
+# Celebrarse en un campus no basta fuera de la agenda de la propia universidad (agregadores.campus_open).
 CROWD=r'(?:universitari[oa]s?|estudiantil(?:es)?|estudiantes|estudantes|estudantil|estudiants?|students?|university students)'
 AMBIENCE=re.compile(
     r'\b(?:ambiente|ambient|atmosphere|público|públic|participantes|participants|asistentes|assistents|attendees)\b'

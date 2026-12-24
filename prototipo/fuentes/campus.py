@@ -365,6 +365,7 @@ def detail(doc,organizations):
             if m:=PUBLIC.search(sentence):
                 scope = dict(eligibility=('audience',m[0]))
                 break
+    if not scope and not agg.ONLINE.search(text):scope = agg.campus_open(url,title,text)
     if not scope or title not in original:return
     schedule = labelled_dates(body,text,title)
     if not schedule:return

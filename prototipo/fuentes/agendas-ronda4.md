@@ -28,6 +28,12 @@ En una comprobación separada de la [tercera página de UCA Emprende](https://em
 
 Las cinco fichas del grupo previo fueron el encuentro de informática de Valladolid del 21/10, los tres actos de emprendimiento de Huelva del 25/11, 10/12 y 21/12 y la olimpiada de Sevilla del 19/02/2027. Se pueden contrastar en el [inventario anterior](agendas.md). La Laguna se comprobó aparte y no entra en estas sumas.
 
+## Cambio de criterio al integrar
+
+La medición anterior exigía que la ficha nombrara a los estudiantes. Desde la integración, un acto presencial de tecnología o emprendimiento en la agenda de una universidad del censo cuenta como ambiente universitario, salvo que se reserve a otro público (profesorado, personal, investigadores, empresas, escolares), sea promoción de titulaciones o solo mencione la IA sin práctica ni otra materia técnica. Si no se reconoce el municipio, se publica sin ciudad. Las fechas a más de 450 días se descartan.
+
+Con el mismo recorrido de seis ciclos, reloj a 01/10/2026 y todos los agregadores y agendas, se pasa de 20 a 49 fichas. Hay una charla con dos fichas entre ellas, ya corregida. Las páginas son las de diciembre, así que no prueba cuántas estaban anunciadas en octubre.
+
 ## Lectura y coste
 
 - Un lector por formato, sin decisiones por nombre de universidad. Reutiliza Symposium, interpreta Event de JSON-LD, tarjetas de Drupal Views, Liferay y HTML, tipos de WordPress, Tribe, RSS, Atom, iCal y mapas XML. La ficha debe acreditar título, fechas, público y lugar. No se heredan datos de las tarjetas ni se fechan actos con la fecha de publicación.

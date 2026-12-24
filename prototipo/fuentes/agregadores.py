@@ -111,6 +111,37 @@ def campus_scope(name,text,row,mark,organizations):
     if STUDENT_ORGANIZER.search(' '.join((name,description,text))):return None,None
 
 
+# Lo que una universidad convoca en su propia agenda es ambiente universitario,
+# salvo que la ficha lo reserve a otro público. Decisión de alcance de la ronda 4.
+RESERVED = re.compile(
+    r'\b(?:(?:dirigid[ao]s?|destinad[ao]s?|orientad[ao]s?|pensad[ao]s?|formaci[oó]n|exclusiv[ao](?:mente)?|solo|sólo|adreçad[ae]s?|'
+    r'destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
+    r'(?:profesor\w*|professor\w*|docentes?|PDI|PAS|PTGAS|personal|investigador\w*|doctorand\w*|empresas?|empresari\w*|profesionales|professionals|'
+    r'directiv\w*|emplead\w*|egresad\w*|alumni|antigu\w*|mayores|familias|escolares|colegios|orientadores|periodistas|abogad\w*|médic\w*|sanitari\w*)|'
+    r'(?:exclusiv[ao]|solo|sólo) (?:para )?(?:invitad\w+|soci\w+|miembros)|(?:por|con) invitación|'
+    r'actividad adecuada para público:?(?! [^.:]*(?:universitari|general))|(?:tareas|práctica|innovación|formación) docentes?|futur[oa]s docentes|'
+    r'no (?:está |es |se )?(?:dirigid|destinad|abiert)[ao]s?|tarifas?|(?:educación|alumnado de|estudiantes de) (?:primaria|infantil|la ESO|ESO)|'
+    r'plan de formación del (?:PDI|profesorado|personal)|formación (?:docente|permanente|del profesorado|continua))\b',re.I)
+ADMISSION = re.compile(r'\b(?:m[aá]ster\w*|grados?|postgrados?|posgrados?|admisi[oó]n|sesi[oó]n informativa|webinar|'
+                       r'secundaria|bachillerato|ESO|primaria|escolar\w*|campamento|campus de verano|niñ[oa]s|infantil|informe|educativ[ao]|online|en línia|en línea|silver economy|intergeneracional|aulas que emprenden)\b',re.I)
+
+
+SITE = re.compile(r'\b(?:aulas?|auditori\w*|sal[aóo]n?\w*|facultad|facultat|escuela|escola|laboratorio\w*|edificio|edifici|'
+                  r'campus|biblioteca|paraninfo|pabellón|rectorado|ETS\w*|EPS\w*)\b',re.I)
+# Una charla que solo menciona la IA puede ser de derecho o de historia. Sin público
+# declarado, la IA necesita práctica o ir acompañada de otra materia técnica.
+AI_ONLY = re.compile(r'\b(?:ia|inteligencia artificial)\b',re.I)
+PRACTICE = re.compile(r'\b(?:taller\w*|workshop|concurso|competici[oó]n|reto|hackath?[oó]n\w*|datath[oó]n|agentes ia|agentes de ia|'
+                      r'robots?|ingenier\w*|algoritmos?|machine learning|llms?|open ?source|software)\b',re.I)
+
+
+def campus_open(url,name,text):
+    from cobertura import institution
+    if not institution(None,url) or RESERVED.search(name+'. '+text) or ADMISSION.search(name):return
+    if CAMPUS_TECH.search(AI_ONLY.sub('',name)) or PRACTICE.search(name):
+        return dict(eligibility=('audience',ediciones.Markup(url,'agenda de la universidad')))
+
+
 def symposium_html(c,doc):
     """Ficha breve de Symposium. El calendario sin año solo sirve para contrastar la fecha."""
     url,_,soup = doc
@@ -172,15 +203,35 @@ def campus_location(row,mark):
     # Hay salas en addressLocality y direcciones completas en name. No escoger
     # una sede si el campus y el municipio estructurado se contradicen.
     city,_ = geografia.event_place(row)
-    towns = set()
+    named,campuses = {city} if city else set(),{}
     for part in re.split(r'[,()]',venue):
-        label = re.sub(r'^(?:\d{5} |campus (?:de )?)| (?-i:[A-Z]{3,6})$','',part.strip(),flags=re.I)
-        if town:=geografia.CITY_KEYS.get(estilos.norm(label)):towns.add(town)
-    if city:towns.add(city)
-    if len(towns)!=1:return
-    if not city and not re.search(r'^(?:sala|salón|aula|facultad|escuela|laboratorio|edificio)\b',locality,re.I):return
-    city = towns.pop()
+        label = re.sub(r'^\d{5} | (?-i:[A-Z]{3,6})$','',part.strip(),flags=re.I)
+        campus = re.sub(r'^campus (?:de )?','',label,flags=re.I)
+        if town:=geografia.CITY_KEYS.get(estilos.norm(campus)):
+            if campus==label:named.add(town)
+            else:campuses[town] = bool(re.match('campus de ',label,re.I))
+    if len(named)>1 or len(campuses)>1 or not (named or campuses):return
+    city = next(iter(named or campuses))
+    if named and campuses and city not in campuses:
+        town,explicit = campuses.popitem()
+        # «Campus Rabanales, Córdoba» no es Rabanales de Zamora. «Campus de
+        # Fuenlabrada» precisa el «Madrid» que rellena la plantilla.
+        if explicit:
+            from territorio import PROVINCE
+            if PROVINCE.get(town)!=PROVINCE.get(city):return
+            city = town
     return city,dict(city=(city,ediciones.Markup(mark.raw,mark.selector+'.location')))
+
+
+def campus_country(row,mark):
+    """Sede presencial en España sin municipio reconocible. Se publica sin ciudad, nunca con una supuesta."""
+    loc = row.get('location')
+    address = loc.get('address') if isinstance(loc,dict) else None
+    if not isinstance(address,dict) or geografia._country(address.get('addressCountry')) not in geografia._COUNTRIES:return
+    label = f"{loc.get('name') or ''} {address.get('addressLocality') or ''}"
+    if not SITE.search(label) or re.search(r'\bonline\b|virtual|simultáneamente|multicampus|vía zoom|teams',label,re.I):return
+    proof = ediciones.Markup(mark.raw,mark.selector+'.location')
+    return None,dict(country=('ES',proof),modality=('presencial',proof))
 
 
 def links(src,doc):
@@ -552,6 +603,9 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     ld = (row,mark) if row else None
     if campus:
         result = campus_scope(name,text,row,mark,organizations or {})
+        if not (result and result[0]) and 'OfflineEventAttendanceMode' in str(row.get('eventAttendanceMode')):
+            fallback = campus_open(url,name,description+' '+text)
+            if fallback:result = fallback['eligibility'],None
         if not result:return
         scope,org = result
         text = description+' '+text
@@ -565,6 +619,8 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
         elif not re.search(r'\b'+ediciones.STUDENTS+r'\b',text,re.I):return
     d = dates(text,body,row,mark)
     if campus and d:
+        # Una errata de año coloca el acto a varios cursos vista.
+        if d.start>str(descubrir.today()+timedelta(days=450)):return
         for other in ediciones.prose(description):
             if other.expected or (other.start and (other.start,other.end)!=(d.start,d.end)):return
     if campus and 'OfflineEventAttendanceMode' in str(row.get('eventAttendanceMode')):
@@ -572,6 +628,7 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
         if not row.get('location') and title:
             from campus import venue_label
             location = venue_label(url,soup)
+        elif not location:location = campus_country(row,mark)
     else:
         try:location = place(text,body,ld)
         except ediciones.Conflict as exc:
@@ -659,6 +716,10 @@ def news_duplicate(c,item,old,doc):
     return len(common)>=2 and (a<=b or b<=a or len(common)>=3 and len(shared)>=min(len(a),len(b))*.7)
 
 
+def bare(title):
+    return estilos.norm(re.sub(r'^\W*(?:jornada|ponencia|conferencia|charla|taller|encuentro)\b','',title,flags=re.I))
+
+
 def save(c,doc,result,blocked=(),*,campus=False):
     item,fields,missing = result
     org = fields.get('organizationId',(None,))[0]
@@ -673,6 +734,9 @@ def save(c,doc,result,blocked=(),*,campus=False):
         similar = estilos.norm(old['name'])==estilos.norm(item['name'])
         if campus:similar = canales.title_key(old['name'])==canales.title_key(item['name'])
         exact = similar and old['start']==item.get('start') and old['city']==item.get('city')
+        # La misma universidad a veces publica «Jornada X» y «Ponencia X» para un solo acto.
+        exact |= (campus and old['start']==item.get('start') and old['city']==item.get('city')
+                  and estilos.host(old['source_url'])==estilos.host(item['url']) and bare(old['name'])==bare(item['name']))
         if not same and (exact or news_duplicate(c,item,old,doc)):return 'duplicate'
         if same and (old['status']!='archived' or exact):matches.append(old)
     if matches:

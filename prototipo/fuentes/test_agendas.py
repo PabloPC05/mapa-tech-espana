@@ -109,15 +109,34 @@ class Agendas(TestCase):
         self.assertEqual(tuple(self.c.execute("SELECT organization_id,eligibility,start FROM events").fetchone()),
                          ('aisc','organizer','2026-11-10'))
 
-    def test_no_assumption_from_university_credits_or_past(self):
-        for text in ['Organizado por la Universidad de Sevilla. Campus de Sevilla.',
-                     'No se concederán créditos para estudiantes de la Universidad Rey Juan Carlos.',
-                     'La edición anterior estuvo dirigida a estudiantes.', 'Tarifa para estudiantes.',
-                     'No está destinada a estudiantes.', 'Ponente: estudiante de ingeniería informática.',
+    def test_reserved_for_others_or_without_date(self):
+        for text in ['Tarifa para estudiantes.','No está destinada a estudiantes.',
                      'Jornada dirigida al profesorado sobre evaluación de estudiantes.',
+                     'Dirigido a investigadores de la universidad.','Solo para personal de la universidad.',
+                     'Actividad adecuada para público: 3-4 ESO.','Acceso por invitación.',
                      'Nueva fecha por confirmar. Dirigida a estudiantes.']:
             with self.subTest(text=text):self.assertEqual(self.ingest(description=text),'discarded')
-        self.assertEqual(self.ingest(description='Competición CTF organizada por alumnos y egresados de la EPSC'),'review')
+
+    def test_university_agenda_counts_as_its_public(self):
+        self.assertEqual(self.ingest(description='Organizado por la Universidad de Sevilla.'),'verified')
+        row = self.c.execute("SELECT quote,selector FROM evidence WHERE field_path='eligibility'").fetchone()
+        self.assertEqual(tuple(row),(None,'agenda de la universidad'))
+
+    def test_open_agenda_needs_own_domain_and_technical_topic(self):
+        for name,ok in [('Jornada sobre inteligencia artificial y derecho',False),('Taller de inteligencia artificial',True),
+                        ('Conferencia de ciberseguridad',True),('Jornada de emprendimiento del Máster en Dirección',False),
+                        ('Encuentro de robótica educativa',False)]:
+            self.assertEqual(bool(agg.campus_open(URL,name,'')),ok,name)
+        self.assertIsNone(agg.campus_open('https://example.org/1','Taller de robótica',''))
+
+    def test_two_records_for_one_act(self):
+        self.assertEqual(self.ingest(name='Jornada: "Robótica y diseño 3D"'),'verified')
+        other = URL.replace('161571','161572')
+        row = dict(EVENT,name='Ponencia "Robótica y diseño 3D"',url=other)
+        self.assertEqual(agg.ingest(self.c,doc(other,ld(row)),campus=True),'duplicate')
+
+    def test_year_typo_is_not_published(self):
+        self.assertEqual(self.ingest(startDate='2028-05-02',endDate='2028-05-02'),'discarded')
 
     def test_primary_school_is_not_student_scene(self):
         for text,ok in [('Dirigido a estudiantes de Educación Primaria.',False),('Dirigido a estudiantes del grado.',True)]:
@@ -136,13 +155,23 @@ class Agendas(TestCase):
 
     def test_ambiguous_municipality_and_duplicates(self):
         self.assertEqual(self.ingest(location=dict(name='Aula 103, Campus de Móstoles',
-            address=dict(addressLocality='Madrid',addressCountry='España'))),'review')
+            address=dict(addressLocality='Toledo',addressCountry='España'))),'verified')
+        self.assertIsNone(self.c.execute("SELECT municipality_id FROM events").fetchone()[0])
+        self.setUp()
         self.assertEqual(self.ingest(location=dict(name='Toledo, España',
             address=dict(addressLocality='Simultáneamente en Toledo y Albacete',addressCountry='España'))),'review')
         self.assertEqual(self.ingest(),'verified')
         other = URL.replace('161571','161572')
         self.assertEqual(agg.ingest(self.c,doc(other,ld(dict(EVENT,url=other))),campus=True),'duplicate')
         self.assertEqual(self.c.execute("SELECT count(*) FROM events").fetchone()[0],1)
+
+    def test_campus_town(self):
+        for venue,locality,town in [('Aula 103, Campus de Móstoles','Madrid','Móstoles'),
+                ('Campus Rabanales, N-IV, Córdoba, España','Aula Cisco','Córdoba'),
+                ('Campus de Móstoles','Toledo',None),('Rectorado','Sevilla','Sevilla')]:
+            row = dict(location=dict(name=venue,address=dict(addressLocality=locality,addressCountry='España')))
+            found = agg.campus_location(row,agg.ediciones.Markup('',''))
+            self.assertEqual(found and found[0],town,venue)
 
     def test_deadline_isolates_a_slow_read(self):
         from threading import Event
