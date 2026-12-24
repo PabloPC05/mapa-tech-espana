@@ -73,7 +73,7 @@ def measure(c,rows,folder):
 
 if __name__=='__main__':
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('muestra',choices=('desarrollo','reservado'))
+    parser.add_argument('muestra',choices=('desarrollo','reservado','p4'))
     parser.add_argument('capturas',type=Path)
     parser.add_argument('base',type=Path)
     args = parser.parse_args()
