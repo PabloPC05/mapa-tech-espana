@@ -56,6 +56,17 @@ class Operation(TestCase):
     def publish(self):
         return release.publish(self.c,self.root,migrate=True,stamp=BASE)
 
+    def test_school_filter_only_affects_publication(self):
+        self.c.execute("UPDATE events SET payload=json_set(payload,'$.nivel','escolar') WHERE id='e'")
+        self.event('fp','2027-01-20')
+        self.c.execute("UPDATE events SET payload=json_set(payload,'$.nivel','fp') WHERE id='fp'")
+        self.assertEqual(self.publish()['events'],2)
+        with patch.dict(os.environ,{'OSIX_ESCOLAR':'0'}):
+            self.assertEqual(self.publish()['events'],1)
+            self.assertEqual(release.rows(self.c)['events'][0]['nivel'],'fp')
+            self.assertEqual(self.c.execute("SELECT count(*) FROM events WHERE status='active'").fetchone()[0],2)
+        self.assertEqual(self.publish()['events'],2)
+
     def test_calendar_until_june_2027(self):
         days=['01-30','02-12','02-28','03-04','04-18','04-22','05-20','06-01']
         for n,day in enumerate(days):self.event('demo'+str(n),'2027-'+day)

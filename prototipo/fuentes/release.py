@@ -11,6 +11,12 @@ import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,esti
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
 BASES={'organizations':'organizaciones','startups':'startups'}
 MARK='<!-- osix-student -->'
+
+
+def excluded(event):
+    return event.get('nivel')=='escolar' and os.getenv('OSIX_ESCOLAR')=='0'
+
+
 def encoded(data):
     return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 
@@ -34,7 +40,8 @@ def rows(c):
             if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
-                for field in ('type','city','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
+                if excluded(data):continue
+                for field in ('type','city','url','nivel','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 for field in ('place','registration'):
                     for k in ('url','source'):
@@ -125,8 +132,10 @@ def cancellations(c,stamp=None):
     for r in c.execute("""SELECT * FROM events WHERE status='archived' AND state='cancelled'
             AND verified_at IS NOT NULL AND date(updated_at)>=date(?,'-30 days')
             AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')""",(stamp.isoformat(),)):
+        data=json.loads(r['payload'])
+        if excluded(data):continue
         estilos.host(r['source_url'])
-        result.append(dict(id=r['id'],name=r['name'],city=json.loads(r['payload']).get('city'),
+        result.append(dict(id=r['id'],name=r['name'],city=data.get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
                 eventState='cancelled',verifiedAt=r['verified_at']))
     return result
@@ -160,6 +169,7 @@ def generate(stage,records,meta,assets,cancelled):
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
     ident=old['id']
+    if table=='events' and excluded(old):return True
     if table=='events' and old.get('verifiedAt') and old.get('end'):
         if hygiene.finished(old['end'],old.get('timezone'),stamp):return True
     if table=='events' and old.get('verifiedAt') and not old.get('start'):
