@@ -181,7 +181,7 @@ def policy(domain,*,allow=None):
             policies[domain] = (time.monotonic()+900, None)
             raise
 
-def fetch(url,binary=False,*,volatile=False,allow=None):
+def fetch(url,binary=False,*,volatile=False,allow=None,max_pause=10):
     for _ in range(5):
         if allow and not allow(url):raise ValueError("Destino restringido")
         domain=host(url)
@@ -193,7 +193,7 @@ def fetch(url,binary=False,*,volatile=False,allow=None):
                 return (body if binary else body.decode('utf-8','replace')), url
             cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
-            if pause>10:raise ValueError('espera larga')
+            if pause>max_pause:raise ValueError('espera larga')
             text,code,redirect=request(url,binary,volatile=volatile)
             if code==200:
                 return text,url

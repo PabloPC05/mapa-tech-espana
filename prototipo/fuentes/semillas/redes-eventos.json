@@ -1,0 +1,5 @@
+{
+  "agregadores": [
+    {"adapter": "vtools", "url": "https://events.vtools.ieee.org/RST/events/api/public/v8/events/list.json"}
+  ]
+}

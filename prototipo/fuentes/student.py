@@ -341,6 +341,8 @@ def refresh(c):
                 if name in ('channels','agregadores','review','noticias'):handler(c,config)
                 elif name=='events':each(c,ediciones.sources(c,config),handler)
                 elif name=='directories':
+                    import redes_eventos
+                    redes_eventos.prepare(c,config)
                     each(c,turnos.directories(c,config[name],datetime.fromisoformat(now())),handler)
                 else:each(c,config[name],handler)
                 c.commit()

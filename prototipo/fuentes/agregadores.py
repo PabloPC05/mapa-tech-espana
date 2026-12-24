@@ -907,6 +907,8 @@ def refresh(c,config):
                        ORDER BY last_read,key""",(now,))
     pending = [dict(roots[r['key']],failures=r['failures']) for r in due if r['key'] in roots]
     c.commit()
+    networks = [s for s in pending if s['adapter']=='vtools']
+    pending = [s for s in pending if s['adapter']!='vtools']
     def select_indices(agenda,minimum):
         rows = [src for src in pending if bool(src.get('agenda'))==agenda]
         total = sum(bool(src.get('agenda'))==agenda for src in roots.values())
@@ -965,6 +967,9 @@ def refresh(c,config):
                    for row in selected]
         run(c,details,stats,blocked,seen,agenda=True)
         stats['agenda_reads'] = len(indices)+len(details)
+    for src in networks:
+        import redes_eventos
+        redes_eventos.run(c,src,blocked,stats)
     stats['candidates'] = len(seen)
     operacion.store(c,'agregadores',stats)
     return dict(stats)
