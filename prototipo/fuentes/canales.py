@@ -19,8 +19,9 @@ GDG = 'gdg.community.dev'
 PLATFORMS = {'luma.com':'luma', 'lu.ma':'luma', 'meetup.com':'meetup',
              'eventbrite.es':'eventbrite', 'eventbrite.com':'eventbrite'}
 EVENT = re.compile(r'/events?/|/eventos?/|/e/|hackathon|taller|inscri|workshop|charla|ctf|meetup|convocatoria', re.I)
-# Las condiciones de estos sitios excluyen la extracción automatizada sin permiso.
-RESTRICTED = re.compile(r'(?:^|\.)(?:x\.com|twitter\.com|devpost\.com|eventbrite\.[a-z.]+)$')
+# Restricciones de uso o bloqueo HTTP, también en pistas de otras colas ya guardadas.
+RESTRICTED = re.compile(r'(?:^|\.)(?:x\.com|twitter\.com|devpost\.com|eventbrite\.[a-z.]+|'
+                        r'hackathonhub\.eu|taikai\.network|globalgamejam\.org)\.?$')
 TRIBE = '/wp-json/tribe/events/v1/events'
 # Lecturas por ciclo además de las raíces. Las fichas de convocatorias pasan primero.
 LIMIT = 120

@@ -874,7 +874,7 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
 def refresh(c,config):
     """La ausencia en un listado solo envejece la pista. Nunca cambia una ficha."""
     import operacion
-    if not (config.get('agregadores') or config.get('agendas')):return
+    if not (config.get('agregadores') or config.get('agendas') or config.get('descubridores')):return
     c.execute("""CREATE TABLE IF NOT EXISTS aggregate_pages(key TEXT PRIMARY KEY,url TEXT NOT NULL,
         kind TEXT NOT NULL,seen TEXT NOT NULL,last_read TEXT,next_read TEXT,
         failures INTEGER NOT NULL DEFAULT 0,result TEXT,priority INTEGER NOT NULL DEFAULT 0)""")
@@ -965,6 +965,9 @@ def refresh(c,config):
                    for row in selected]
         run(c,details,stats,blocked,seen,agenda=True)
         stats['agenda_reads'] = len(indices)+len(details)
+    if config.get('descubridores'):
+        import descubridores
+        stats.update(descubridores.refresh(c,config['descubridores'],blocked))
     stats['candidates'] = len(seen)
     operacion.store(c,'agregadores',stats)
     return dict(stats)
