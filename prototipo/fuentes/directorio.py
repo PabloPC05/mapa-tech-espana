@@ -429,7 +429,9 @@ def enrich(c,doc,entries,mode='card',*,official=(),owner=None):
             continue
         attest(c,ident,url,base,a)
         c.execute('UPDATE organizations SET website=coalesce(website,?) WHERE id=?',(url,ident))
-        collect(ident,name,soup,final,'web')
+        # Las páginas alojadas en el propio portal comparten el pie y sus redes.
+        if mode!='campus' or estilos.host(final).split('.')[-2:]!=estilos.host(base).split('.')[-2:]:
+            collect(ident,name,soup,final,'web')
 
 
 def unsupported(node,title,peers):
@@ -473,6 +475,7 @@ def ingest(c,src,doc):
     url,text,soup=doc
     rows=[]
     adapter=src['adapter']
+    extra=0
     previous=c.execute("""SELECT count(DISTINCT organization_id) FROM evidence
         WHERE source_url=? AND field_path='name'""",(url,)).fetchone()[0]
     if adapter=='ieee':
@@ -495,7 +498,11 @@ def ingest(c,src,doc):
             rows.append((ident,name,node))
     else:
         header=heading(soup.find('main') or soup,src['scope'])
-        for name,block in blocks(src,soup,header):
+        if src.get('campusIndex'):
+            import directorio_cs
+            extra=directorio_cs.ingest(c,src,doc,header)
+        index=blocks(src,soup,header) if not extra or src.get('webIndex') else ()
+        for name,block in index:
             uni=src['university']
             site=next((u for k,u,a in linked(block,url,name,'card') if k=='website'),None)
             if src.get('web_only') and not site:continue
@@ -509,8 +516,9 @@ def ingest(c,src,doc):
             student.proof(c,'organization',ident,doc,'scope',student.plain(header),student.plain(header))
             if src.get('tab'):student.proof(c,'organization',ident,doc,'campus',src['tab'],src['tab'])
             rows.append((ident,name,block))
-    if not rows or len(rows)*2<previous:raise ValueError('Índice sin organizaciones reconocibles o incompleto')
-    enrich(c,doc,rows,'upm' if adapter=='upm' else 'card')
+    total=len(rows)+extra
+    if not total or total*2<previous:raise ValueError('Índice sin organizaciones reconocibles o incompleto')
+    if rows:enrich(c,doc,rows,'upm' if adapter=='upm' else 'card')
 
 
 def own(c,ident,name,doc):
