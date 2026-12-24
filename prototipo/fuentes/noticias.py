@@ -335,6 +335,41 @@ OFFICIAL = re.compile(r'(?:web (?:oficial|del (?:evento|concurso))|página ofici
                       r'más información|més informació|bases (?:legales|del concurso))',re.I)
 
 
+def beside_title(root):
+    """Fecha completa y ya pasada que ocupa sola su texto junto al titular.
+
+    Muchos portales no etiquetan la publicación. Una fecha futura en ese lugar es
+    la del acto, y dos distintas no permiten saber cuál es la editorial."""
+    heading = root.find('h1') or root.find('h2')
+    if not heading:return
+    # En una ficha de agenda la fecha contigua al titular es la del acto.
+    page = root.find_parent('html') or root
+    own = page.select_one('link[rel~=canonical][href],meta[property="og:url"][content]')
+    trail = ' '.join(student.plain(n) for n in page.select('[class*=breadcrumb],[class*=pathway]')[:3])
+    if re.search(r'/(?:[\w-]*event[\w-]*|agenda|actividad(?:es)?|axenda|calendar\w*)(?:/|$)',
+                 (own.get('href') or own.get('content')) if own else '',re.I) or re.search(
+                 r'\b(?:eventos?|agenda|actividades|axenda|calendario|esdeveniments)\b',trail,re.I):return
+    near = [*heading.find_all_next(string=True,limit=40),*heading.find_all_previous(string=True,limit=25)]
+    found = {}
+    for node in near:
+        if type(node) is not NavigableString or not 8<=len(node.strip())<=45:continue
+        if node.find_parent(['script','style','nav','aside','footer','a','title','form','li','table']):continue
+        owners = (node.parent,node.parent.parent)
+        if any(re.search(r'updat|modif|actualiz|event|start|end-date',' '.join(o.get('class',[]))+str(o.get('itemprop','')),re.I)
+               for o in owners if o):continue
+        quote = ' '.join(node.split())
+        line = re.sub(r'^(?:'+'|'.join(fechas.DAYS)+r')\s*,?\s+|[\s,|·-]+(?:a las )?\d{1,2}[:.]\d\d(?: ?h)?$','',quote,flags=re.I)
+        match = fechas.EXPRESSION.fullmatch(line)
+        if not match or match['short'] or match['pair']:continue
+        # Un rótulo previo indica que es un campo del acto.
+        label = node.find_previous(string=lambda s:type(s) is NavigableString and s.strip())
+        if label and re.search(r'(?:actualizad[ao]|actualización|modificación|fecha|cuándo|inicio|fin|data|hasta|plazo|día)\s*:?\s*$',label.strip(),re.I):continue
+        try:resolved = fechas.resolve(match,None,line)
+        except ValueError:continue
+        if resolved and resolved[0]==resolved[1]<=descubrir.today():found[str(resolved[0])] = quote
+    if len(found)==1:return next(iter(found.items()))
+
+
 def editorial(soup):
     """Metadatos de publicación, seguidos de dataciones visibles del propio detalle."""
     dates = {}
@@ -401,6 +436,7 @@ def editorial(soup):
                 match = next(ediciones.intervals(value),None)
                 if match and str(match[1])==day and value[match[0].end():].startswith(')'):
                     dates[day] = value[:match[0].end()+1]
+    if not dates and (found:=beside_title(root)):dates[found[0]] = found[1]
     return dates
 
 

@@ -107,7 +107,7 @@ def resolve(m,anchor,context):
     if len(options)==1:return options[0]
 
 
-def role(left,right,headline,local):
+def role(left,right,headline,local,spans=False):
     """El verbo que rige la fecha pesa más que una hora o un lugar próximos."""
     label = LABEL.search(left)
     verb = CELEBRATES.search(left)
@@ -137,7 +137,7 @@ def role(left,right,headline,local):
         return 'tentative',-10
     score = 7 if label or verb else 6 if after else 0
     if PHASE.search(left) and (place or PLACE.search(left) or ':' in left):score += 5
-    if field:score += 5 if time or place else 4
+    if field:score += 5 if time or place or spans else 4
     if headline:score += 5
     if time and place:score += 3
     if time and weekday:score += 1
@@ -162,7 +162,9 @@ def mentions(text,anchor,title=''):
         right = re.split(r'[;!?\n]|\.(?!\d)',text[m.end():end])[0]
         if re.search(r'\b\d{1,2}(?:,| (?:y|al) el)\s*$',left,re.I):continue
         headline = bool(title and m.start()<len(title) and text.startswith(title))
-        kind,score = role(left,right,headline,local)
+        # «Fecha: del 18 al 21 de noviembre de 2025». Una publicación no dura varios días.
+        spans = not m['short'] and bool(re.search(r'\d'+evidencia.LINK+r'\d',m[0],re.I))
+        kind,score = role(left,right,headline,local,spans)
         context = left+m[0]+right
         try:resolved = resolve(m,anchor,context)
         except ValueError:resolved = None
