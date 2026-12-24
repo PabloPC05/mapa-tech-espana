@@ -368,7 +368,7 @@ def attest(c,ident,url,base,a):
     student.channel(c,ident,url,base)
 
 
-def enrich(c,doc,entries,mode='card',*,official=(),owner=None):
+def enrich(c,doc,entries,mode='card',*,official=(),owner=None,follow=True):
     """Una ficha y una web por entidad, sin recurrir a búsquedas ni a enlaces de terceros."""
     counts=Counter()
     tracked={r[0] for r in c.execute("""SELECT DISTINCT organization_id FROM organization_channels
@@ -430,7 +430,7 @@ def enrich(c,doc,entries,mode='card',*,official=(),owner=None):
         attest(c,ident,url,base,a)
         c.execute('UPDATE organizations SET website=coalesce(website,?) WHERE id=?',(url,ident))
         # Las páginas alojadas en el propio portal comparten el pie y sus redes.
-        if mode!='campus' or estilos.host(final).split('.')[-2:]!=estilos.host(base).split('.')[-2:]:
+        if follow and (mode!='campus' or estilos.host(final).split('.')[-2:]!=estilos.host(base).split('.')[-2:]):
             collect(ident,name,soup,final,'web')
 
 
@@ -472,6 +472,9 @@ IEEE_OTHER=re.compile(r'\b(?:cap[ií]tulo|chapter|secci[oó]n|section|afinidad|a
 
 
 def ingest(c,src,doc):
+    if src.get('northeast'):
+        import directorio_ne
+        return directorio_ne.ingest(c,src,doc)
     url,text,soup=doc
     rows=[]
     adapter=src['adapter']
@@ -503,6 +506,7 @@ def ingest(c,src,doc):
             extra=directorio_cs.ingest(c,src,doc,header)
         index=blocks(src,soup,header) if not extra or src.get('webIndex') else ()
         for name,block in index:
+            if src.get('include') and not re.search(src['include'],student.plain(block),re.I):continue
             uni=src['university']
             site=next((u for k,u,a in linked(block,url,name,'card') if k=='website'),None)
             if src.get('web_only') and not site:continue
