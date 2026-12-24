@@ -77,7 +77,7 @@ def campus_topic(label):
 CAMPUS_PUBLIC = re.compile(
     r'\b(?:(?:destinad[ao]s? a|orientad[ao]s? hacia|dirigid[oa]s? principalmente al?|'
     r'destinatarios?:|dirigid[ao]:) (?:los |el )?(?:estudiantes|alumnado|alumnos)|'
-    r'actividad adecuada para público:? (?:bachillerato, |general y )?universitario|'
+    r'una invitación a estudiantes para|pensada para inspirar a los estudiantes|actividad adecuada para público:? (?:bachillerato, |general y )?universitario|'
     r'dirigid[ao]s? al personal investigador, estudiantado|'
     r'reuniremos a (?:\w+, ){1,3}estudiantes|'
     r'reúne a participantes con perfiles diversos, desde estudiantes|'
@@ -188,7 +188,8 @@ def links(src,doc):
     _,raw,soup = doc
     kind = src['adapter']
     matches = campus_topic if src.get('agenda') else relevant
-    if kind=='adabyron':yield from plataformas.regionals(doc)
+    if kind=='universidad':yield from soup
+    elif kind=='adabyron':yield from plataformas.regionals(doc)
     elif kind=='luma_calendar':yield from plataformas.upcoming(src,doc,relevant)
     elif kind=='mlh':
         node = soup.select_one('script[type="application/json"][data-page]')
@@ -261,7 +262,7 @@ def candidates(src,doc):
         if host in ('docs.google.com','forms.gle','forms.office.com') or host.endswith('.typeform.com'):continue
         if '/forms/' in urlsplit(url).path:continue
         if host in ('mlh.com','mlh.io','hackathonspain.com') and child!='mirror':continue
-        if (src.get('agenda') or kind in ('sitemap','rss','hackathonspain')) and estilos.host(url)!=estilos.host(doc[0]):continue
+        if kind!='universidad' and (src.get('agenda') or kind in ('sitemap','rss','hackathonspain')) and estilos.host(url)!=estilos.host(doc[0]):continue
         if re.search(r'\.(?:pdf|jpg|zip|ics)$',urlsplit(url).path,re.I):continue
         yield url.split('#')[0],child
 
@@ -522,7 +523,11 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     if campus:
         if not row or not row.get('name') or not row.get('startDate') or not row.get('url'):return
         name = conectores.clean(name)
-        if not campus_topic(name):return
+        if not campus_topic(name):
+            # Algunas fichas identifican el formato solo en la descripción.
+            if (not title or not CAMPUS_TECH.search(name) or REPORT.search(name) or CAMPUS_EXCLUDE.search(name)
+                    or not re.search(r'\ben est[ae] (?:conferencia|jornada|taller|encuentro)\b',
+                                     conectores.clean(row.get('description')),re.I)):return
         if not row.get('endDate') or row.get('eventAttendanceMode','').split('/')[-1] not in (
                 'OfflineEventAttendanceMode','OnlineEventAttendanceMode'):return
         if block:=soup.select_one('.tribe-events-single .type-tribe_events'):
@@ -564,6 +569,9 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
             if other.expected or (other.start and (other.start,other.end)!=(d.start,d.end)):return
     if campus and 'OfflineEventAttendanceMode' in str(row.get('eventAttendanceMode')):
         location = campus_location(row,mark)
+        if not row.get('location') and title:
+            from campus import venue_label
+            location = venue_label(url,soup)
     else:
         try:location = place(text,body,ld)
         except ediciones.Conflict as exc:
@@ -607,7 +615,10 @@ def ingest(c,doc,blocked=(),edition=None,*,campus=False):
     organizations = verified_organizations(c) if campus else {}
     try:
         if campus and doc[2].select_one('ul.ag_event'):result = symposium_html(c,doc)
-        else:result = extract(doc,edition,campus=campus,organizations=organizations)
+        elif campus:
+            from campus import detail
+            result = detail(doc,organizations)
+        else:result = extract(doc,edition)
     except ediciones.Conflict:return 'discarded'
     if not result:return 'discarded'
     return save(c,doc,result,blocked,campus=campus)
@@ -706,6 +717,9 @@ def doubt(c,src,doc,result):
 
 
 def read_agenda(src):
+    if src['adapter']=='universidad':
+        import campus
+        return campus.read(src)
     if src['adapter']!='campus':return canales.read(src)
     # student.document descarta XML, pero la plantilla breve es XHTML con prólogo XML.
     raw,url = estilos.fetch(src['url'])

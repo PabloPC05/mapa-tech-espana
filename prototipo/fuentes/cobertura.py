@@ -66,6 +66,12 @@ def report(c, config, stamp):
         add('portadas',src['url'],name=src.get('university'))
         for url in src.get('channels',{}).values():
             add('noticias',url,name=src.get('university'))
+    # El aviso permanece aunque la universidad conserve otra agenda válida.
+    failed = defaultdict(list)
+    if 'aggregate_pages' in tables:
+        for url, in c.execute("SELECT url FROM aggregate_pages WHERE result='failed' ORDER BY url"):
+            for (university,via),observed in sites.items():
+                if via=='agenda' and url in observed:failed[university].append(url)
     legacy = False
     if 'news_pages' in tables:
         legacy = 'kind' not in {r[1] for r in c.execute('PRAGMA table_info(news_pages)')}
@@ -118,6 +124,9 @@ def report(c, config, stamp):
             else:state = 'viva'
             if via=='noticias' and not observations and sites[name,'portadas']:state = 'sin leer' if legacy else 'sin índice'
             row[via] = state
+        if failed.get(name):
+            row['avisosAgenda'] = failed[name]
+            if row['agenda']=='sin leer':row['agenda'] = 'parada'
         result.append(row)
     return result
 
@@ -160,4 +169,5 @@ if __name__ == '__main__':
             if info['sinResultados']:label += f" ({info['sinResultados']} sin resultados)"
             cells.append(via+' '+label)
         print(f"{r['zona']:7}{r['tipo']:8}{r['universidad'][:46]:47}{r['colectivos']:4}  "+'  '.join(cells))
+        for url in r.get('avisosAgenda',[]):print('  Agenda sin lectura válida · '+url)
     print(json.dumps(summary(rows), ensure_ascii=False, indent=1))
