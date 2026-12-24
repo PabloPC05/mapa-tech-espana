@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 from publicacion import atomic, manifest
 import colorsys, hashlib, ipaddress, json, re, socket, subprocess, threading, time, unicodedata
+import turnos
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = 'OSIXAgendaPreview'
@@ -20,6 +21,8 @@ etags = {}
 HTTP_CACHE = ROOT.parent / 'datos' / 'http-cache'
 ETAG = re.compile(rb'(?:W/)?"[!#-~]{0,250}"')
 
+MODIFIED = re.compile(rb'[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT')
+
 def host(url):
     u = urlsplit(url)
     domain = u.hostname or ''
@@ -31,7 +34,7 @@ def _cached(path):
     """El validador y los bytes son una unidad, incluso entre procesos."""
     try:
         tag, ttl, digest, body = path.read_bytes().split(b'\n', 3)
-        if (ETAG.fullmatch(tag) and ttl.isdigit() and int(ttl) <= 30
+        if ((ETAG.fullmatch(tag) or MODIFIED.fullmatch(tag)) and ttl.isdigit() and int(ttl) <= 30
                 and digest == hashlib.sha256(body).hexdigest().encode()):
             return tag, int(ttl), body
     except (OSError, ValueError):
@@ -82,22 +85,27 @@ def prune_cache(max_bytes=256*1024*1024):
 def request(url,binary=False,*,clean=False,robots=False,volatile=False):
     # policy y fetch mantienen el cerrojo del dominio durante la revalidación.
     domain = host(url)
+    turnos.check()
     ip = socket.gethostbyname(domain)
     if not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast:
         raise ValueError('Destino no público')
     path = HTTP_CACHE / hashlib.sha256(url.encode()).hexdigest()
     tag, old_ttl, body = (b'', 0, None) if clean or volatile else _cached(path)
-    headers = ['-H', 'If-None-Match: ' + tag.decode('ascii')] if tag else []
+    condition = 'If-Modified-Since: ' if MODIFIED.fullmatch(tag) else 'If-None-Match: '
+    headers = ['-H', condition + tag.decode('ascii')] if tag else []
     args = ['curl','-q','-gs','--compressed','--noproxy','*','--proto','=https','--max-time','9',
         '--max-filesize','2500000','--resolve',f'{domain}:443:{ip}','-A',AGENT+'/1.0 (+https://osix.tech/; mailto:action@osix.tech)',
-        *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\n%header{cache-control}\n%header{vary}',
+        *headers,'-w','\n%{http_code}\n%{redirect_url}\n%header{etag}\t%header{last-modified}\n%header{cache-control}\n%header{vary}',
         '--',url]
     # Un segundo intento con la misma IP y el mismo validador. Nunca seguir saltos con curl.
     rules = policies.get(domain, (0, None))[1]
     pause = (rules.crawl_delay(AGENT) or 0) if rules else 0
     retry = not robots and urlsplit(url).path != '/robots.txt'
     for attempt in range(2):
-        time.sleep(max(attempt, last[domain]+max(0.65,pause)-time.monotonic(), 0))
+        delay = max(attempt, last[domain]+max(0.65,pause)-time.monotonic(), 0)
+        turnos.check(delay)
+        time.sleep(delay)
+        turnos.check()
         last[domain] = time.monotonic()
         try:
             raw = subprocess.check_output(args,timeout=12)
@@ -106,13 +114,16 @@ def request(url,binary=False,*,clean=False,robots=False,volatile=False):
                 raise
             continue
         text,status,redirect,etag,control,vary=raw.rsplit(b'\n',5)
+        etag,_,modified = etag.partition(b'\t')
         if len(text)>2500000:raise ValueError('Respuesta demasiado grande')
         if not retry or not 500 <= int(status) < 600:break
     etags.pop(url,None)
     ttl = old_ttl if status == b'304' else 30
     if status == b'304':
         if volatile:raise ValueError('HTTP 304 sin copia válida')
-        if body is None or (etag and etag.removeprefix(b'W/') != tag.removeprefix(b'W/')):
+        mismatch = (etag and etag.removeprefix(b'W/') != tag.removeprefix(b'W/')) if ETAG.fullmatch(tag) else (
+            modified and modified != tag)
+        if body is None or mismatch:
             _store(path, b'', 0, None)
             cache.pop(url, None)
             if not clean:
@@ -126,8 +137,11 @@ def request(url,binary=False,*,clean=False,robots=False,volatile=False):
             ttl = 0
         elif age := re.search(rb'(?:^|,)\s*max-age\s*=\s*"?(\d{1,12})', control):
             ttl = min(30, int(age[1]))
-        validator = etag if reusable and ETAG.fullmatch(etag) else b''
-        if validator:
+        validator = b''
+        if reusable:
+            if ETAG.fullmatch(etag) or MODIFIED.fullmatch(etag):validator = etag
+            elif MODIFIED.fullmatch(modified):validator = modified
+        if ETAG.fullmatch(validator):
             etags[url] = validator.decode('ascii')
         if (validator or tag) and (validator != tag or text != body or ttl != old_ttl):
             _store(path, validator, ttl, text)
@@ -180,7 +194,6 @@ def fetch(url,binary=False,*,volatile=False,allow=None):
             cache.pop(url, None)
             pause=rules.crawl_delay(AGENT) or 0
             if pause>10:raise ValueError('espera larga')
-            time.sleep(max(0,last[domain]+pause-time.monotonic()))
             text,code,redirect=request(url,binary,volatile=volatile)
             if code==200:
                 return text,url

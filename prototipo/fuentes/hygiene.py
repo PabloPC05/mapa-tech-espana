@@ -151,6 +151,19 @@ def retain(c, stamp):
         if table in tables:
             c.execute(f'DELETE FROM {table} WHERE julianday({field})<julianday(?)', (cutoff,))
 
+    if 'channel_pending' in tables:
+        # Una pista sin turno no caduca. Retirar errores crónicos ya intentados.
+        c.execute('''DELETE FROM channel_pending WHERE added<? AND EXISTS (
+            SELECT 1 FROM channel_visits WHERE url=channel_pending.url
+            AND last_read>=added AND failures>=3) AND NOT EXISTS (
+            SELECT 1 FROM events WHERE status='active' AND source_url=channel_pending.url)''',(cutoff,))
+    if 'source_state' in tables:
+        # La cola puede seguir necesitando la última lectura correcta o la
+        # huella de un descarte al cabo de más de dos meses.
+        keep = ' UNION '.join('SELECT url FROM '+t for t in
+                              ('news_pages','aggregate_pages','organization_channels','monitored') if t in tables)
+        c.execute(f'''DELETE FROM source_state WHERE julianday(last_ok)<julianday(?)-60
+                      AND url NOT IN ({keep})''',(stamp.isoformat(),))
     # Una respuesta del modelo es una propuesta temporal. Conservar su clave
     # y el error impide volver a pagar por un texto ya visto (SPEC 6.2).
     c.execute("""UPDATE extraction_cache SET result_json='{}'

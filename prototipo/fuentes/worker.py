@@ -38,6 +38,7 @@ def cycle(c,mode,root,report=None,stamp=None):
 
 
 def run(c,mode,root,report,stamp):
+    started=datetime.now(timezone.utc)
     c.commit()
     backup(c,root.parent/'datos/backups',stamp)
     student.setup(c)
@@ -45,6 +46,13 @@ def run(c,mode,root,report,stamp):
     previous=operacion.get(c,'rastreo').get('intento')
     if previous and datetime.fromisoformat(previous)>stamp:
         # El reloj ha retrocedido. Las esperas calculadas en el futuro no son válidas.
+        estilos.last.clear()
+        estilos.policies.clear()
+        estilos.cache.clear()
+        c.execute("DELETE FROM source_state WHERE last_ok>?",(stamp.isoformat(),))
+        for table in ("aggregate_pages","news_pages"):
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name=?",(table,)).fetchone():
+                c.execute(f"UPDATE {table} SET next_read=NULL WHERE last_read>?",(stamp.isoformat(),))
         c.execute("UPDATE organization_channels SET next_check_at=? WHERE next_check_at>?",
                   (stamp.isoformat(),stamp.isoformat()))
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='channel_visits'").fetchone():
@@ -74,7 +82,7 @@ def run(c,mode,root,report,stamp):
     errors=hygiene.maintain(c,stamp,hygiene.send if os.getenv('OSIX_SEND_CONFIRMATIONS')=='1' else None)
     revision.resolve_events(c)
     c.commit()
-    operacion.health(c,stamp,report)
+    operacion.health(c,stamp+(datetime.now(timezone.utc)-started),report)
     c.commit()
     report['alertas'].extend(sorted(set(errors)))
     db.check(c)

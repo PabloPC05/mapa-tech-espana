@@ -14,4 +14,4 @@ PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths=/srv/osix-action/datos /srv/osix-action/prototipo
-TimeoutStartSec=45min
+TimeoutStartSec=15min
