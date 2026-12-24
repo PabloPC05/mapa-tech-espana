@@ -12,6 +12,7 @@ from defusedxml import ElementTree
 from icalendar import Calendar
 
 import canales
+import competiciones
 import conectores
 import descubrir
 import ediciones
@@ -38,7 +39,7 @@ TOPIC = re.compile(r'inform[aáà]tica|videojuego|inteligencia artificial|progra
                    r'ciberseguridad|rob[oó]tica|rediris|\b(?:ia|ai|python|software|datos)\b',re.I)
 REPORT = re.compile(r'graduaci[oó]n|premiados?|ganador|ganan\b|resultados|crónica|éxito de participación|'
                     r'se celebró|ha tenido lugar|clausura de|entrega de premios|recap',re.I)
-CANCELLED = re.compile(r'\b(?:cancelad[ao]|aplazad[ao]|pospuest[ao]|se (?:cancela|aplaza|pospone)|postponed|cancelled)\b',re.I)
+CANCELLED = re.compile(r'\b(?:cancelad[ao]s?|aplazad[ao]s?|pospuest[ao]s?|se (?:cancela|aplaza|pospone)|postponed|cancelled)\b',re.I)
 OFFICIAL = re.compile(r'^(?:sitio web|web (?:oficial|de la hackat[oó])|bases completas|'
                       r'inscripciones|inscríbete|página (?:oficial|del evento))$',re.I)
 
@@ -117,7 +118,7 @@ RESERVED = re.compile(
     r'\b(?:(?:dirigid[ao]s?|destinad[ao]s?|orientad[ao]s?|pensad[ao]s?|formaci[oó]n|exclusiv[ao](?:mente)?|solo|sólo|adreçad[ae]s?|'
     r'invita(?:n|mos)?|convoca(?:n|mos)?|destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
     r'(?:profesor\w*|professor\w*|docentes?|PDI|PAS|PTGAS|personal|investigador\w*|doctorand\w*|empresas?|empresari\w*|profesionales|professionals|'
-    r'directiv\w*|emplead\w*|egresad\w*|alumni|antigu\w*|mayores|familias|escolares|colegios|orientadores|periodistas|abogad\w*|médic\w*|sanitari\w*)|'
+    r'directiv\w*|emplead\w*|egresad\w*|alumni|antigu\w*|mayores|familias|escolares|colegios|orientadores|periodistas|personas en puestos|responsables de|abogad\w*|médic\w*|sanitari\w*)|'
     r'(?:exclusiv[ao]|solo|sólo) (?:para )?(?:invitad\w+|soci\w+|miembros)|(?:por|con) invitación|'
     r'actividad adecuada para público:?(?! [^.:]*(?:universitari|general))|(?:tareas|práctica|innovación|formación) docentes?|futur[oa]s docentes|'
     r'no (?:está |es |se )?(?:dirigid|destinad|abiert)[ao]s?|tarifas?|(?:educación|alumnado de|estudiantes de) (?:primaria|infantil|la ESO|ESO)|'
@@ -577,6 +578,7 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     title = student.plain(heading) if heading else ''
     name = (row.get('name') if row else '') or title
     if not isinstance(name,str) or len(name)>170:return
+    if CANCELLED.search(name) or re.search(r'\bsuspendid[ao]s?\b',name,re.I):return
     if campus:
         if not row or not row.get('name') or not row.get('startDate') or not row.get('url'):return
         name = conectores.clean(name)
@@ -695,6 +697,7 @@ def news_duplicate(c,item,old,doc):
     urls = canales.canonical(item['url']),canales.canonical(old['source_url'])
     pages = c.execute("SELECT key,parent,kind FROM news_pages WHERE key IN (?,?)",urls).fetchall()
     if not any(r['kind']=='article' for r in pages):return False
+    if competiciones.also_announced(c,item,old,doc):return True
     # El salto a la web propia también funciona si se procesó primero el artículo.
     if any(r['parent'] and canales.canonical(r['parent']) in urls for r in pages if r['kind']=='series'):return True
     if not isinstance(doc[2],str) and any(canales.canonical(a['href'])==urls[1]
@@ -798,7 +801,9 @@ def read_agenda(src):
 
 
 def read_batch(sources,agenda):
-    yield from turnos.read(sources,read_agenda if agenda else canales.read,
+    def reader(src):
+        return competiciones.read(src) if src['adapter']=='competicion' else canales.read(src)
+    yield from turnos.read(sources,read_agenda if agenda else reader,
                            AGENDA_TIMEOUT if agenda else None)
 
 def run(c,sources,stats,blocked,seen,*,agenda=False):
@@ -814,6 +819,8 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
                 if src.get('result')=='discarded' and turnos.discarded(c,via,url,fingerprint):
                     result = 'discarded'
                     stats['unchanged'] += 1
+                elif kind=='competicion':
+                    candidates_found = competiciones.ingest(c,doc[3],stats)
                 elif kind in ('official','campus'):
                     if agenda and estilos.host(doc[0])!=estilos.host(url):
                         result = 'discarded'
