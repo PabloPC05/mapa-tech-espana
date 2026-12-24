@@ -224,7 +224,8 @@ class News(TestCase):
         Escuela Técnica Superior de Ingeniería de Sistemas Informáticos</footer>"""
         self.day = date(2026,11,17)
         url = 'https://www.etsisi.upm.es/taller-de-programacion-de-sensores-con-raspberry-pi-en-la-etsisi/'
-        self.assertEqual(self.visit(url,page),'discarded')  # No declara público.
+        self.assertEqual(self.visit(url,page.replace('el taller.', 'el taller exclusivo para docentes.')),'discarded')
+        self.assertTrue(n.notice(doc(url,page),None))  # Taller técnico en el centro que lo anuncia.
         targeted = page.replace('el taller.','el taller dirigido a estudiantes.')
         for text in (targeted.replace('viernes','jueves'),targeted.replace('published_time','modified_time'),
                      targeted.replace('acogerá','abrió las inscripciones'),targeted.replace('acogerá','actualizada')):

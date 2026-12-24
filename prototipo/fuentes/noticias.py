@@ -1,6 +1,6 @@
 """Prensa universitaria. Un índice solo propone URL, nunca datos de una ficha."""
 from collections import Counter
-import turnos
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -12,19 +12,21 @@ import re
 from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
 from defusedxml import ElementTree
 
 import agregadores as agg
 import canales
+import cobertura
 import descubrir
 import ediciones
 import estilos
-import evidencia
+import fechas_noticias as fechas
+from fechas_noticias import CELEBRATES
 import operacion
 import panorama
-import prosa
 import student
+import turnos
 
 # Mínimos para absorber ráfagas pequeñas. El censo fija el cupo en régimen.
 QUOTAS = {'home': 8, 'index': 24, 'article': 32, 'series': 8}
@@ -86,17 +88,79 @@ NOISE = re.compile(r'\b(?:premi[oa]s?|premiad\w*|guanyador\w*|galardon\w*|clasif
                    r'v[ií]deo resumen|[ée]xito de|ha participado|se llev[oó]|suspensi[oó]n)\b',re.I)
 
 
-FORMATS = re.compile(r'\b(?:clase abierta|programa|bootcamp|desafío|ciclo|taller|competición)\b',re.I)
-INNOVATION = re.compile(r'\b(?:emprendimiento|design thinking|innovación tecnológica|hackath?[oó]n)\b',re.I)
+# Raíces por materia y formato. Una mención en el pie o en la biografía de
+# un ponente no basta para decidir qué actividad anuncia el titular.
+SUBJECT = re.compile(
+    r'\b(?:empr[eè]n\w*|entrepreneur\w*|ekintzail\w*|start[ -]?ups?|'
+    r'prototip\w*|design thinking|ideas? de negocio|model\w* de negoci\w*|incuba\w*|pitch|business plan|'
+    r'ciber\w*|cyber\w*|ziber\w*|seguridade inform\w*|software|comput\w*|inform[áàa]ti\w*|'
+    r'programa[cz]\w*|coding|code|algorit\w*|teleco\w*|rob[oóò]t\w*|video[ -]?(?:jueg|xog|joc|game)\w*|'
+    r'ingenier\w*|enxe[ñn]ar\w*|enginy\w*|ingeniar\w*|engineering|tecnol\w*|teknolog\w*|'
+    r'intel\w*(?:[·.]\w*)? artificial|adimen artifizial\w*|machine learning|big data|data science|'
+    r'ia|ai|llms?|gpt\w*|python|raspberry|arduino|linux|blockchain|cloud|open source|'
+    r'drones?|automatiza\w*|electr[oòó]nic\w*|microcontrol\w*|hardware|dades|'
+    r'ciencia de datos|datos abiertos|data analytics|anal[ií]tica de datos|fabricaci[oó]n aditiva|iot|'
+    r'\w*qu[áaà]nti\w*|digi[tz]\w*|tic|stem|steam|3d)\b',re.I)
+CONTEST = re.compile(
+    r'\b(?:\w*hack\w*|(?!marath)\w{3,}ath[oó]n|datat[oó]n|ctfs?|capture the flag|game ?jam|\w+jam|'
+    r'cyberchallenge|install party|ideat[oó])\b',re.I)
+PRACTICAL = re.compile(
+    r'\b(?:taller\w*|obradoiro\w*|workshop\w*|tailer\w*|concurs\w*|certame\w*|lehiaket\w*|contest\w*|'
+    r'competi\w*|olimp[ií]ad\w*|desaf[ií]\w*|retos?|reptes?|erronk\w*|challenges?)\b',re.I)
+MEETING = re.compile(
+    r'\b(?:[jx]ornad\w*|encuentr\w*|encontro\w*|trobada\w*|topaket\w*|meeting\w*|'
+    r'charla\w*|xerrad\w*|faladoir\w*|hitzald\w*|talks?|confer[eè]nci\w*|meetup\w*|'
+    r'feria\w*|feira\w*|fira\w*|fair\w*|mostra\w*|azok\w*|foro\w*|f[oò]rum\w*|'
+    r'semana|setmana|astea|demo day|ekitaldi\w*|evento\w*|programme?|programa|bootcamp|'
+    r'clase abierta|masterclass|caf[eé]|ciclo|sesio\w*|sesi[oó]n|sessi[oó]|'
+    r'networking|summit|festival|presentaci[oó]n?)\b',re.I)
+ASSOCIATIONS = re.compile(
+    r'\b(?:asociacionismo|associacionisme|asocia[cz]i[oó]n\w* (?:estud\w*|de estud\w*)|'
+    r'associacions? (?:d[’\']estudiants?|estudiantils?)|representación estudiantil|'
+    r'conse(?:jo|llo) de estudiant\w*|student societies|ikasle elkarte\w*)\b',re.I)
+OFF_TOPIC = re.compile(
+    r'\b(?:congres\w*|congr[eéè]s\w*|kongres\w*|symposi\w*|simposi\w*|tesi\w*|thesis|doctoral\w*|'
+    r'grado en|grau en|degree in|plan de estudios|asignatura|curso reglado|matriculaci\w*|'
+    r'conciert\w*|concert\w*|teatr\w*|deport\w*|esportiu\w*|kirol\w*|sports?|cultural\w*|'
+    r'exposici[oó]\w*|exhibici[oó]n|cinema|literatur\w*|f[uú]tbol|musical\w*)\b',re.I)
+PAST = re.compile(r'\b(?:victoria|celebraron|reunió|contó con|asistieron|participaron|finalizó|'
+                  r'concluyó|clausuró|acolleu|celebrou\w*|va acollir|va reunir|took place|'
+                  r'was held|hosted|ospatu zen|egin zen|bildu ziren)\b',re.I)
+
+
+@dataclass(frozen=True)
+class Signals:
+    subject: int
+    activity: int
+    practice: bool
+    penalty: int
+
+    @property
+    def score(self):
+        return min(self.subject,self.activity)-self.penalty
+
+
+def classify(title,text=''):
+    lead = text.removeprefix(title).strip()
+    parts = ((title,6),(lead[:420],4),(lead[420:1450],3),(lead[1450:3200],1))
+    subject = activity = 0
+    practice = False
+    for part,weight in parts:
+        contest = CONTEST.search(part)
+        hands_on = contest or PRACTICAL.search(part)
+        if contest or SUBJECT.search(part) or ASSOCIATIONS.search(part):subject = max(subject,weight)
+        if hands_on or MEETING.search(part):activity = max(activity,weight)
+        if hands_on and weight>=4 and (weight==6 or not MEETING.search(title)):practice = True
+    penalty = 8 if OFF_TOPIC.search(title) or PAST.search(title) else 0
+    if OFF_TOPIC.search(lead[:420]) and not (CONTEST.search(title) or ASSOCIATIONS.search(lead[:1450])):penalty += 2
+    if re.search(r'\b(?:congres\w*|symposi\w*|tesis|doctoral)\b',lead[:500],re.I):penalty += 6
+    if PAST.search(lead[:320]):penalty += 5
+    return Signals(subject,activity,practice,penalty)
 
 
 def topic(label):
     if NOISE.search(label) or REPORT.search(label) or agg.REPORT.search(label):return False
-    return (BRAND.search(label) or agg.relevant(label) or agg.campus_topic(label) or
-            re.search(r'\b(?:jornadas de formaci[oó]n|robotics challenge|cyber day|[a-z]+jam|(?:agent|software) engineering)\b',label,re.I)
-            or (TECH.search(label) or agg.CAMPUS_TECH.search(label) or descubrir.COMPUTING_TITLE.search(label))
-            and (PRIORITY.search(label) or agg.MEETING.search(label) or FORMATS.search(label))
-            or re.search(r'\b(?:\w{4,}at[oó]n universitario|programa [^.;]{0,40}digitales|emprendimiento (?:innovador|disruptivo))\b',label,re.I))
+    return classify(label).score>=3 or agg.relevant(label) or agg.campus_topic(label)
 
 
 @lru_cache(maxsize=1)
@@ -267,49 +331,76 @@ REPORT = re.compile(r'\b(?:premio (?:a|para)|premio recibido|guanyador\w*|guanya
                     r'galardon\w+|celebr[oó]|celebraron|celebrat|celebrad[ao]|tuvo lugar|ha acogido|'
                     r'acogi[oó]|participaron|ha organizado|edición finalizada|así fue|va tenir lloc|'
                     r'va començar|agencia|europa press|efe)\b',re.I)
-CALL = re.compile(r'\b(?:inscr[ií]\w+|ap[uú]ntate|participa|tendrá lugar|se celebrará|'
-                  r'celebraremos|tindrà lloc|ven los días|fecha del evento|fecha:)\b',re.I)
 OFFICIAL = re.compile(r'(?:web (?:oficial|del (?:evento|concurso))|página oficial|'
                       r'más información|més informació|bases (?:legales|del concurso))',re.I)
 
 
 def editorial(soup):
-    """Conservar la prueba de la fecha editorial, también si se usa para fijar el año."""
+    """Metadatos de publicación, seguidos de dataciones visibles del propio detalle."""
     dates = {}
-    nodes = soup.select(PUBLISHED)
-    nodes.extend(node for node in soup.select('article h1 + div > ul > li:first-child')
-                 if student.plain(node.parent).endswith(('minutos Noticias','minuto Noticias')))
-    for node in nodes:
-        if node.has_attr('itemprop') and node['itemprop']=='dateModified':continue
+    for node in soup.select(PUBLISHED+',meta[name="pubdate"],meta[name="datePublished"]'):
+        if node.get('itemprop')=='dateModified' or node.find_parent(['aside','nav','footer']):continue
+        if node.name=='time' and re.search(r'\b(?:días?|meses|hours?|ago)\b',student.plain(node),re.I):continue
         value = node.get('content') or node.get('datetime') or student.plain(node)
         iso = descubrir.iso_day(value[:10])
-        if not iso:
-            iso = next((str(a) for _,a,b in ediciones.intervals(value) if a==b),None)
+        if not iso:iso = next((str(a) for _,a,b in ediciones.intervals(value) if a==b),None)
         if iso:dates[iso] = ediciones.Markup(str(node),'fecha de publicación')
-    # La etiqueta genérica date por sí sola puede ser la de modificación.
-    # Exigir además la entradilla de agencia «Municipio, fecha.» con el mismo día.
-    for meta in soup.select('meta[name=date][content]'):
-        try:day = datetime.strptime(meta['content'],'%d/%m/%Y').date()
-        except ValueError:continue
-        for node in soup.select('p'):
-            text = student.plain(node)
-            if not re.match(r'^[A-ZÁÉÍÓÚ][\w -]{2,36}, \d',text):continue
-            match = next(ediciones.intervals(text),None)
-            if match and match[1]==match[2]==day and text[match[0].end():].startswith('.'):
-                dates[str(day)] = text[:match[0].end()]
-    # Fecha visible de prensa y datación de agencia corroborada por un time.
-    for node in soup.find_all(string=re.compile(r'^\s*Publicad[ao] el \d{1,2}\.\w{3}\.20\d\d\s*$',re.I)):
-        if node.find_parent(['script','style','aside','footer','nav']):continue
-        quote = node.strip()
-        for _,a,_ in ediciones.intervals(quote.replace('.',' ')):dates[str(a)] = quote
-    for node in soup.select('article p'):
-        line = student.plain(node)
-        if not re.match(r'^\([A-ZÁÉÍÓÚ][\w -]{2,36}, \d',line):continue
-        stamp = next(ediciones.intervals(line),None)
-        if stamp and line[stamp[0].end():].startswith(')'):
-            day = str(stamp[1])
-            if node.find_parent('article').select_one(f'time[datetime^="{day}"]'):
-                dates[day] = line[:stamp[0].end()+1]
+    for node in soup.select('script[type="application/ld+json"]'):
+        raw = str(node.string or '')
+        if 'datePublished' not in raw:continue
+        try:data = json.loads(raw)
+        except (ValueError,RecursionError):continue
+        rows = data if isinstance(data,list) else [data]
+        if isinstance(data,dict) and isinstance(data.get('@graph'),list):rows += data['@graph']
+        for row in rows:
+            if not isinstance(row,dict) or row.get('@type') not in ('Article','NewsArticle','BlogPosting'):continue
+            if isinstance(row.get('datePublished'),str) and (iso:=descubrir.iso_day(row['datePublished'])):
+                dates[iso] = ediciones.Markup(raw,'fecha de publicación: datePublished')
+    if dates:return dates
+
+    # Fecha genérica solo si coincide con la datación de agencia en la entradilla.
+    generic = soup.select_one('meta[name=date][content]')
+    if generic:
+        for node in soup.find_all('p'):
+            line = student.plain(node)
+            if not re.match(r'^[A-ZÁÉÍÓÚ][\w -]{2,36}, \d',line):continue
+            stamp = next(ediciones.intervals(line),None)
+            if stamp and stamp[1]==stamp[2] and line[stamp[0].end():].startswith('.'):
+                if generic['content']==stamp[1].strftime('%d/%m/%Y'):
+                    dates[str(stamp[1])] = line[:stamp[0].end()]
+    root = soup.select_one('main,[role=main]') or soup.body or soup
+    # Dataciones de prensa. Evitar confundir una etiqueta time de agenda con la publicación.
+    for node in root.find_all(string=re.compile(r'20\d\d'),limit=55):
+        if len(node)>130 or node.find_parent(['script','style','nav','aside','footer','a','title']):continue
+        quote = ' '.join(node.split())
+        line = re.sub(r'(?<=\d)\.(?=\w{3}\.)|(?<=\w)\.(?=20\d\d)',' ',quote)
+        match = next(ediciones.intervals(line),None)
+        if not match or match[1]!=match[2]:continue
+        left,right = line[:match[0].start()],line[match[0].end():]
+        tag = node.parent
+        context = ' '.join(tag.get('class',[])+tag.parent.get('class',[])) if tag.parent else ''
+        if tag.get('itemprop') or re.search(r'updat|modif|event|start|end-date',context,re.I):continue
+        explicit = re.fullmatch(r'(?:publicad[ao]|publicat|published|posted)(?: el| on)?\s*:?\s*',left,re.I)
+        dateline = re.fullmatch(r'\(?[A-ZÁÉÍÓÚ][\w -]{2,36}\. \w+, ',left)
+        press = re.search(r'\b(?:post|entry|article|metadata|news|publica)\w*\b',context,re.I)
+        if not left and tag.name=='li' and 'date' in context and re.search(r'share|compart',str(tag.parent)[:450],re.I):
+            press = True
+        if tag.name=='time' and not left and tag.find_previous(['h1','h2']):
+            following = node.find_next(string=lambda value:type(value) is NavigableString and value.strip())
+            if following and re.match(r'\s*(?:tweet|compartir|share|facebook)\b',following,re.I):press = True
+        if right.strip(' .)') or not (explicit or dateline or not left and press):continue
+        if press and dates:continue
+        dates[str(match[1])] = quote
+    if not dates:
+        for node in root.select('time[datetime]'):
+            day = descubrir.iso_day(node.get('datetime'))
+            if not day:continue
+            for line in root.find_all('p',limit=12):
+                value = student.plain(line)
+                if not re.match(r'^\([A-ZÁÉÍÓÚ][\w -]{2,36}, \d',value):continue
+                match = next(ediciones.intervals(value),None)
+                if match and str(match[1])==day and value[match[0].end():].startswith(')'):
+                    dates[day] = value[:match[0].end()+1]
     return dates
 
 
@@ -354,37 +445,34 @@ def targets(url,body,title):
 
 
 def headline(soup,label=''):
-    main = soup.select_one('main,[role=main]') or soup
-    event_titles = main.select('.event-title h3')
-    if len(event_titles)==1 and main.select_one('h2') and student.plain(main.select_one('h2')).startswith('Información del evento'):
-        return student.plain(event_titles[0])
-    titles = [student.plain(h) for h in main.select('h1') if student.plain(h)]
-    meta = soup.select_one('meta[property="og:title"]')
-    og = ' '.join(meta.get('content','').split()) if meta else ''
-    # En páginas propias el h1 del evento puede estar en la cabecera fuera de main.
-    if not titles and soup.title:
-        page_title = student.plain(soup.title)
-        for node in soup.select('header h1'):
-            name = student.plain(node)
-            if topic(name) and page_title.startswith(name+' – '):return name
-    if len(set(titles))>1 and soup.title:
-        matches = [t for t in titles if topic(t) and estilos.norm(t)==estilos.norm(student.plain(soup.title))]
-        if len(set(matches))==1:return matches[0]
-    for t in titles:
-        if t==label or t==og or og.startswith(t+' - ') or og.startswith(t+' | '):return t
-    if len(set(titles))==1 and topic(titles[0]):return titles[0]
-    primary = [h for h in main.select('article h1') if topic(student.plain(h))]
-    if len(primary)==1 and not og:return student.plain(primary[0])
-    if og:
-        for h in main.select('h2,[itemprop=headline]'):
-            if student.plain(h)==og:return og
-        return re.split(r' [|–-] ',og)[0]
-    if label:
-        for h in main.select('h2,[itemprop=headline]'):
-            if student.plain(h)==label:return label
-    if len(set(titles))==1:return titles[0]
-    if soup.title:return re.split(r' [|–] ',student.plain(soup.title))[0]
-    return ''
+    """Cruzar la jerarquía visible con metadatos y enlace, incluso fuera de main."""
+    meta = soup.select_one('meta[property="og:title"][content]')
+    og = ' '.join(meta['content'].split()) if meta else ''
+    page = student.plain(soup.title) if soup.title else ''
+    references = [estilos.norm(t) for t in (og,page,label) if t]
+    scores = {}
+    for h in soup.select('h1,h2,h3,[itemprop=headline]',limit=90):
+        if h.find_parent(['aside','nav','footer','form']) or h.name!='h1' and h.find_parent('a'):continue
+        if 'visually-hidden' in h.get('class',[]) and h.name=='h1' and student.plain(h)==page:continue
+        name = student.plain(h)
+        key = estilos.norm(name)
+        if len(key)<4 or len(name)>350:continue
+        score = 6 if h.name=='h1' else 2 if h.name=='h2' else 1
+        score += 3*bool(h.find_parent('article') or h.get('itemprop')=='headline')
+        score += 2*bool(h.find_parent('main'))
+        score += 7*any(ref.startswith(key) for ref in references)
+        score += 4*bool(h.name=='h1' and topic(name))
+        score += 4*bool(CONTEST.search(name) or PRACTICAL.search(name) or MEETING.search(name))
+        score += 2*bool(SUBJECT.search(name))
+        if h.find('a',href=True):score -= 5
+        if re.fullmatch(r'noticias?|actualidad|eventos?|convocatoria|agenda|news|inicio|información del evento',name,re.I):
+            score -= 10
+        scores[name] = max(score,scores.get(name,-20))
+    for raw,weight in ((og,8),(page,5)):
+        if not raw:continue
+        name = re.split(r' [|–-] ',raw)[0]
+        if name not in scores:scores[name] = weight+4*bool(topic(name))
+    return max(scores,key=scores.get,default='')
 
 
 def event_name(title):
@@ -401,185 +489,86 @@ def event_name(title):
 
 
 def content(soup,title):
-    """Un único artículo atribuible al titular. No sumar fichas de un listado."""
+    """Una noticia o una ficha, nunca la unión de las tarjetas de una portada."""
     main = soup.select_one('main,[role=main]') or soup.body or soup
-    # En Elementor, los article de una ficha pueden ser solo tarjetas relacionadas.
-    single = main.select('[data-elementor-type="single-post"]')
-    if len(single)==1 and any(student.plain(h)==title for h in single[0].select('h1')):
-        for node in single[0].select('[data-elementor-type="loop"]'):node.decompose()
-        return single[0]
-    articles = [a for a in main.select('article') if not a.find_parent('article') and student.plain(a)]
-    if not articles:return main
+    articles = [a for a in main.find_all('article') if not a.find_parent('article') and student.plain(a)]
+    if not articles:
+        # Portales sin <article> ni <main>. Elegir el ancestro del titular con
+        # párrafos propios y poca navegación, conservando las tablas de la ficha.
+        if main.name not in ('body','[document]'):return main
+        headings = [h for h in main.select('h1,h2,[itemprop=headline]') if student.plain(h)==title]
+        if len(headings)==1:
+            for block in headings[0].parents:
+                if block is main:break
+                if block.name not in ('div','section'):continue
+                paragraphs = block.find_all(['p','td'],limit=15)
+                if sum(len(student.plain(p)) for p in paragraphs if not p.find('a'))<330:continue
+                if len(block.find_all('a',limit=30))<30:return block
+        return main
+    own = [a for a in articles if any(student.plain(h)==title for h in a.select('h1,h2,h3,[itemprop=headline]'))]
+    if len(own)==1:return own[0]
+    # Si el titular y la prosa están fuera de las tarjetas, éstas son relacionadas.
+    external = any(student.plain(h)==title and not h.find_parent('article') for h in main.select('h1,h2,h3'))
+    if external and any(len(student.plain(p))>=85 and not p.find_parent(['article','a']) for p in main.find_all('p')):
+        for a in articles:a.decompose()
+        return main
     if len(articles)==1:return articles[0]
-    matches = [a for a in articles if any(student.plain(h)==title for h in a.select('h1,[itemprop=headline]'))]
-    if len(matches)==1:return matches[0]
-
-
-# Solo fechas gobernadas por una expresión de celebración. Una fecha suelta, incluso
-# en un h1, una tarjeta, la fecha de modificación o una etiqueta time, no convoca.
-CELEBRATES = re.compile(
-    r'\b(?:se (?:celebra(?:rá|rà)?|desarrollará)|celebraremos|celebrará|tendrá lugar|tindrà lloc|'
-    r'acogerá|acoge este |ven los días|fecha y hora(?:rio)?\s*:?|fecha de la fase (?:local|regional)\s*:|'
-    r'fase (?:regional|local) en [^.;!?]{3,72}? el |fechas?(?: del? (?:evento|concurso|celebración|taller|encuentro))?\s*:|cuándo\s*:?|de este año\s*\(|'
-    r'datos de interés 📅|taller (?=(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo)\b)|'
-    r'se convertirá,|gran final\s*:|(?:el|els) pr[oó]xim[oa]s?)'
-    r'[^.;!?]{0,105}$',re.I)
-WEEKDAYS = 'lunes martes miércoles jueves viernes sábado domingo'.split()
-WEEKDAY = re.compile(r'\b('+'|'.join(WEEKDAYS)+r'),?\s*$',re.I)
-SHORT_DATE = re.compile(r'(?<!\w)(?:'+evidencia.DAY+r'(?:'+evidencia.DE+evidencia.MONTH+r')?'
-                        +evidencia.LINK+r')?'+evidencia.DM+r'(?!'+evidencia.YEAR_LINK+evidencia.YEAR+r')',re.I)
-
-
-COURSE = re.compile(r'\bcurso(?: académico| escolar)? (20\d\d)\s*[/–-]\s*(20\d\d|\d\d)\b',re.I)
-
-
-def short_dates(text,day,proof,spans):
-    """El año nunca sale del reloj, la URL o el índice. La ventana editorial es de 120 días."""
-    anchor = date.fromisoformat(day) if proof else None
-    courses = {c.groups() for c in COURSE.finditer(text)}
-    for m in SHORT_DATE.finditer(text):
-        if any(a<=m.start()<b for a,b in spans):continue
-        left,right = ediciones.context(text,m)
-        sentence = left+m[0]+right
-        if re.search(r'\b\d{1,2},\s*$',left) or re.search(r'\b\d{1,2} (?:y|al) el $',left,re.I):continue
-        course = COURSE.search(sentence)
-        if course and len(courses)!=1:continue
-        if not anchor and not course:continue
-        if re.search(r'\b(?:última del programa|otra sede)\b',left,re.I):continue
-        first = int(course[1]) if course else anchor.year
-        if course and course[2] not in (str(first+1),str(first+1)[-2:]):continue
-        options = []
-        for year in (first,first+1):
-            try:a,b = evidencia.interval(m[0]+' de '+str(year))
-            except ValueError:continue
-            if course and not (date(first,9,1)<=a<=b<date(first+1,9,1)):continue
-            if anchor and not 0<(a-anchor).days<=120:continue
-            if any(y!=str(year) for y in re.findall(r'\b20\d\d\b',COURSE.sub('',sentence))):continue
-            options.append((a,b))
-        if len(options)==1:
-            yield m,*options[0],course[0] if course else None
 
 
 def schedule(text,day,proof):
-    candidates = {}
-    period = prosa.labelled_period(text)
-    if period:
-        # El siguiente turno descrito en prosa debe coincidir con la ficha local.
-        for m in SHORT_DATE.finditer(text):
-            left,_ = ediciones.context(text,m)
-            weekday = WEEKDAY.search(left)
-            if not weekday or not re.search(r'\b(?:el próximo )?tendrá lugar el \w+ $',left,re.I):continue
-            try:start = evidencia.interval(m[0]+' de '+period.start[:4])[0]
-            except ValueError:return
-            if str(start)!=period.start or WEEKDAYS[start.weekday()]!=weekday[1].lower():return
-        candidates[period.start,period.end] = period.citation,False,None
-    spans = [m.span() for m in ediciones.INTERVAL.finditer(text)]
-    explicit = [(m,a,b,None) for m,a,b in ediciones.intervals(text)]
-    explicit.extend(short_dates(text,day,proof,spans))
-    for m,a,b,course in explicit:
-        left,right = ediciones.context(text,m)
-        if re.search(r'\b(?:fase|final) nacional\b',left,re.I) and re.search(r'\b(?:fase local|sede occidental|fase regional|semifinales?)\b',text,re.I):continue
-        if re.search(r'\b\d{1,2} (?:y|al) el $',left,re.I):continue
-        # context() puede haber recortado «inscripción» al encontrar un segundo
-        # rótulo. El sujeto de «se celebrará» no puede ser el plazo.
-        preceding = text[max(0,m.start()-135):m.start()]
-        if re.search(r'\b(?:plazo|inscripci[oó]n|registro|cierre) (?:de inscripci[oó]n )?'
-                     r'(?:se celebrar[áà]|tendr[áa] lugar) [^.;!?]*$',preceding,re.I):continue
-        cue = CELEBRATES.search(left)
-        question = re.search(r'\b(?:Cuándo|Dónde (?:se realizará|desarrollaremos) (?:este |el )?taller)\?\s*'
-                             r'(?:(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo),? )?$',
-                             text[max(0,m.start()-65):m.start()],re.I)
-        if question:cue = question
-        if not cue and re.match(r' a las \d{1,2}:\d\d\s*h? en (?:la|el) (?:Facultad|Escuela|Campus|Aula)\b',right,re.I):
-            cue = re.search(r'\b(?:formación|taller|jornada) $',left,re.I)
-        if not cue and m.span() in spans:
-            # Ficha con día de la semana y hora, o bloque «Quan? … Qui?».
-            if re.match(r'\s+\d{1,2}[:.]\d{2}\s*(?:horas?|[-–])',right,re.I):
-                cue = WEEKDAY.search(left)
-            elif re.match(r'\s+Qui\?',text[m.end():]) and re.search(r'\bQuan\?',text[max(0,m.start()-220):m.start()]):
-                cue = re.search(r'\s*$',left)
-        if (not cue and a<b and proof and m.span() not in spans and re.search(r'\bentre los días $',left,re.I)
-                and not (ediciones.TENTATIVE.search(left) or ediciones.PAST.search(left))):
-            # «Entre los días 13 y 14 ... celebra ... El evento comenzará ... del jueves 13».
-            # El día de semana de la segunda mención debe acreditar el inicio de la primera.
-            after = text[m.end():m.end()+650]
-            confirm = re.match(r' [^.;!?]{1,56} celebra en [^.!?]{1,140}',after,re.I)
-            repeat = re.search(r'\b(?:evento|encuentro) comenzará a las \d{1,2}:\d\d del '
-                               r'(\w+) ('+evidencia.DM+r')\b',after,re.I)
-            if confirm and repeat and repeat[1].lower()==WEEKDAYS[a.weekday()] and m[0].startswith(str(a.day)+' '):
-                try:repeated_day = evidencia.interval(repeat[2]+' de '+str(a.year))[0]
-                except ValueError:return
-                if repeated_day==a:
-                    candidates[str(a),str(b)] = (text[m.start()-len('Entre los días '):m.end()+repeat.end()],True,None)
-            continue
-        if not cue:continue
-        if re.match(r'fechas?\s*:',cue[0],re.I) and not re.search(
-                r'\b(?:horario|lugar|hora|sede|aula|inscripción|h\b|\d\d?:\d\d)',text[m.end():m.end()+90],re.I):continue
-        if ediciones.EXCLUDE.search(cue[0]) or ediciones.PAST.search(left):continue
-        if re.search(r'\b(?:publicad[ao]|actualizad[ao])\s+'+prosa.STAMP+r' ',left,re.I):
-            left = cue[0]
-        if re.search(r'\b(?:actualizad[ao]|publicad[ao]|modificad[ao]|fecha de publicación)\s*:?\s*$',left,re.I):continue
-        if re.search(r'\b(?:hasta|cierre|límite|publicaci[oó]n|actualizaci[oó]n|plazo|registro|inscripci[oó]n|solicitudes|publicad[ao]|actualizad[ao])\b',left,re.I):continue
-        if ediciones.TENTATIVE.search(left) or ediciones.TENTATIVE.match(right.strip()):return
-        if re.search(r'\b(?:inscri\w*|solicitudes|entrega de propuestas)\b',right[:22],re.I) and not cue[0].lower().startswith('fecha'):continue
-        if weekday:=WEEKDAY.search(left):
-            if WEEKDAYS.index(weekday[1].lower())!=a.weekday():return
-        inferred = m.span() not in spans
-        if inferred and not (course or WEEKDAY.search(left) or re.search(
-                r'se celebrar[áà]|tendr[áa] lugar|tindrà lloc|acogerá|el próximo',left,re.I)
-                or re.search(r'\bse celebrar[áà] [^.;!?]*$',preceding,re.I)):continue
-        when = cue[0]+m[0]
-        if re.match(r'el próximo',cue[0],re.I) and not re.search(
-                r'celebr|desarrollar|acogerá|tendrá lugar',left+' '+right,re.I):
-            seat = re.match(r' el Campus de [^.;!?]{4,90} acogerá\b',text[m.end():],re.I)
-            if not seat:continue
-            when += seat[0]
-        key = str(a),str(b)
-        if key not in candidates or not inferred:candidates[key] = when,inferred,course
-    # Horas o jornadas del programa dentro de un único intervalo completo.
-    if len(candidates)>1:
-        candidates = {(a,b):v for (a,b),v in candidates.items()
-                      if all(a<=x<=y<=b for x,y in candidates)}
-    if len(candidates)!=1:return
-    (start,end),(quote,inferred,course) = next(iter(candidates.items()))
-    if start<=max(str(descubrir.today()),day or ''):return
-    fields = dict(start=(start,quote),end=(end,quote))
-    if inferred and proof:fields['published'] = day,proof
-    if course:fields['academicYear'] = course,course
-    return start,end,fields
+    return fechas.choose(text,day,proof)[0]
 
 
-PARTICIPANTS = re.compile(
-    r'\b(?:estudiantes, (?:docentes, )?profesionales y [^.;!?]{1,60} se darán cita|'
-    r'(?:dirigid[oa]s? (?:fundamentalmente |principalmente )?al?|pensad[ao]s? para|'
-    r'a quién(?: (?:va dirigido|se dirige))?|destinatarios?|participantes|buscamos|se invita a)\s*[:?]?\s*'
-    r'(?:(?:toda|todo) )?(?:(?:la|el|los|las) )?(?:estudiantes|alumnado|alumnos|estudiantado|comunidad universitaria)|'
-    r'(?:interés de los estudiantes de niveles preuniversitarios|'
-    r'estudiantes (?:de [^.;!?]{1,48} |y jóvenes profesionales )?(?:trabajarán|se han inscrito en (?:esta|la) (?:cita|competición))|'
-    r'diseñado para [^.;!?]{1,45} a estudiantes|puedes participar si estás cursando (?:ESO|bachillerato))|'
-    r'estudiantes (?:de [^.;!?]{1,60} )?pondrán a prueba sus conocimientos|'
-    r'(?:requisitos? |para participar: )estar estudiando (?:ESO|bachillerato|FP)\b|'
-    r'Qui\? [^.;!?]{0,62}\. Universitaris i graduats recents|'
-    r'(?:competición|prueba) [^.;!?]{1,42} que enfrenta a estudiantes)\b',re.I)
+STUDENTS = re.compile(
+    r'\b(?:estudiant\w*|estudant\w*|alumn(?:[oa]s?|at|ado)|universitari(?:os|as|s)|student\w*|ikasle\w*|'
+    r'comuni[dt]a[dt]e? universita\w*|centros educativos de (?:educación secundaria|bachillerato))\b',re.I)
+INVITATION = re.compile(
+    r'\b(?:dirigi\w*|destin\w*|adreç\w*|pensa[dt]\w*|ober[tx]\w*|abiert\w*|abert\w*|deseñ\w*|diseñ\w*|'
+    r'invit\w*|convo[ck]\w*|buscamos|participa\w*|reunir\w*|reunimos|reúne|asistir\w*|'
+    r'a quién|si eres|se darán cita|enfrentar\w*|trabajarán|pondrán|podr\w*|inscri\w*|'
+    r'ide(?:en|arán)|prototip\w*|diseñarán|presentarán|apuntarse|inscriure\w*|'
+    r'aurkeztu\w*|zuzend\w*|attend\w*|invited|for|aimed|open to)\b',re.I)
+RESTRICTED = re.compile(
+    r'\b(?:para|dirigid\w* a|adreçat a|destinatari\w*:?|a quién[^?]{0,20}\?|exclusiv\w*|solo|for|per a|só)\s+'
+    r'(?:(?:el|los|la|las|o|os|els|tots|el personal|personal)\s+){0,3}'
+    r'(?:docent\w*|profes\w*|profess\w*|maestr\w*|investigador\w*|PDI|PAS|PTGAS|personal|'
+    r'primaria|infantil|niñ\w*|mayores|alumni|egresad\w*|empresas?|directiv\w*|teachers?|staff|researchers?)\b|'
+    r'\b(?:no (?:es |está )?dirigid\w*|profesionales únicamente|staff only|descuento para|discount for)\b',re.I)
 
 
 def participants(text):
-    if match:=re.search(r'\b(?:concurso|competición), dirigid[ao] a centros educativos\b',text,re.I):
-        if re.search(r'\b(?:j[uú]nior|secundaria|bachillerato)\b',text[max(0,match.start()-400):match.end()+90],re.I) and not re.search(
-                r'\b(?:infantil|primaria|profesorado|docentes)\b',text[match.start():match.end()+90],re.I):
-            return dict(eligibility=('audience',match[0]))
-    for match in PARTICIPANTS.finditer(text):
-        left = re.split(r'[.;!?]',text[max(0,match.start()-120):match.start()])[-1]
-        # El siguiente campo puede contener créditos o nombrar también a egresados.
-        left = re.split(r'\b(?:dirigido a|destinatarios|datos esenciales)\b',left,flags=re.I)[-1]
-        if (not agg.INCIDENTAL.search(left+match[0])
-                and not re.match(r' (?:de )?(?:infantil|primaria)\b',text[match.end():],re.I)):
-            return dict(eligibility=('audience',match[0]))
+    """Destinatario y acción deben estar próximos y dentro de la misma frase."""
+    if m:=re.search(r'\b(?:requisitos?|para participar)\s*:? estar (?:estudiando|cursando) (?:ESO|bachillerato|FP)\b',text,re.I):
+        return dict(eligibility=('audience',m[0]))
+    for match in STUDENTS.finditer(text):
+        left = re.split(r'[.;!\n]',text[max(0,match.start()-120):match.start()])[-1]
+        right = re.split(r'[.;!?\n]',text[match.end():match.end()+140])[0]
+        quote = (left+match[0]+right).strip()
+        # La respuesta a una pregunta de público puede ocupar varias frases.
+        question = re.search(r'\b(?:qui|a quién|who|para quen|norentzat)\s*\?[^!?\n]{0,80}$',
+                             text[max(0,match.start()-100):match.start()],re.I)
+        if question and not agg.INCIDENTAL.search(question[0]+quote):
+            return dict(eligibility=('audience',question[0]+match[0]))
+        action = re.search(r'\b(?:dirigid\w*|destin\w*|adreç\w*|pensad\w*|invit\w*|convoc\w*)\s*(?:a|al|para)\s*:?\s*(?:(?:todos|los|el|las|tots|els|les) )*$',left,re.I)
+        if action and not agg.INCIDENTAL.search(left[-65:]) and not re.match(r' (?:de )?(?:infantil|primaria|anterior)',right,re.I):
+            return dict(eligibility=('audience',action[0]+match[0]))
+        if agg.INCIDENTAL.search(quote) or PAST.search(quote):continue
+        if INVITATION.search(quote):return dict(eligibility=('audience',quote))
+
+
+def audience(url,title,text,body,organizations,signals):
+    scope = agg.news_scope(body,text,organizations) or participants(text)
+    if scope:return scope
+    if not signals.practice or not cobertura.institution(None,url):return
+    if agg.RESERVED.search(text) or agg.ADMISSION.search(title) or RESTRICTED.search(text):return
+    return dict(eligibility=('audience',ediciones.Markup(url,'convocatoria participativa de la universidad')))
 
 
 def labelled_venue(text):
     """El municipio debe ir en el campo del lugar o en la sede de esa fase."""
     cities = {}
+    for m in re.finditer(r'\b(?:en el|en un|al) [Cc]ampus de ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)(?=[.,;]|$)',text):
+        if city:=agg.geografia.CITY_KEYS.get(estilos.norm(m[1])):cities[city] = m[0]
     pattern = (r'(?:\b(?:[Ll]ugar|[Dd]ónde)\s*[:?]? |\b[Ss]ede\s*: |'
                r'\ben (?:el |la )?(?=Facultad|Escuela|Campus|ETSI)|'
                r'\b[Pp]resencial en )[^.;!?]{0,88}?'
@@ -600,7 +589,7 @@ def phase_place(url,title,text,body,footer,scope):
     if re.search(r'\bfase (?:local|regional)\b',text,re.I):
         text = re.sub(r'\b(?:gran )?(?:final|fase) nacional\b[^.;!?]*','',text,flags=re.I)
     if agg.CAMPUS_CITY.search(title):
-        text = re.sub(r'\bTras la jornada celebrada\b[^.;!?]*','',text,flags=re.I)
+        text = re.sub(r'\b(?:tras|después de) [^.;!?]{0,40}\b(?:celebrad\w*|anterior)\b[^.;!?]*','',text,flags=re.I)
     place = agg.news_place(url,title,text,body,footer,scope)
     if agg.ONLINE.search(text) or re.search(r'\b(?:online|en línea|virtual)\b',title,re.I):return place
     labelled = labelled_venue(text)
@@ -610,113 +599,157 @@ def phase_place(url,title,text,body,footer,scope):
 
 
 def local_venue(url,text,footers):
-    """Prueba de sede sin trasladar el domicilio de la universidad al evento."""
-    if agg.ONLINE.search(text) or re.search(r'\b(?:modalidad a distancia|se (?:celebrará|desarrollará) (?:online|en línea|en el extranjero))\b',text,re.I):return
-    # Una universidad con nombre de ciudad acredita el país del centro, no su municipio.
-    if domain(url) not in campuses() and not estilos.host(url).endswith(('.es','.gal','.cat')):return
-    seat = re.search(r'\b(?:en (?:la )?(?:Escuela|Facultad|Campus) [^.;!?()]{2,90}? de la |'
-                     r'celebra en la |en el Campus de [\w-]+ de la )'
-                     r'Universi(?:dad|tat)(?: Polit[eèé]cnica)? de ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)\b',text)
-    if seat and agg.geografia.CITY_KEYS.get(estilos.norm(seat[1])):
-        return None,dict(country=('ES',seat[0]),modality=('presencial',seat[0]))
-    if acoge:=re.search(r'\b(?:La )?Universidad de ([A-ZÁÉÍÓÚ][\w-]+) acogerá\b',text):
-        if agg.geografia.CITY_KEYS.get(estilos.norm(acoge[1])):
-            return None,dict(country=('ES',acoge[0]),modality=('presencial',acoge[0]))
-    if match:=re.search(r'\bedición de ([\w -]{3,48}?) se celebrará\b',text):
-        if city:=agg.geografia.CITY_KEYS.get(estilos.norm(match[1])):
-            return city,dict(city=(city,match[0]))
-    if match:=re.search(r'\bC/ [^.;]{3,65}?, \d+\. ([A-ZÁÉÍÓÚ][\w-]+) (?=(?:lunes|martes|miércoles|jueves|viernes|sábado|domingo),)',text,re.I):
-        if city:=agg.geografia.CITY_KEYS.get(estilos.norm(match[1])):
-            return city,dict(city=(city,match[0]))
-    venue = re.search(r'(?:Dónde:? (?:Escuela|Facultad)|Escuela de Ingenierías?) [^.;!?]{1,120}?'
-                      r'Universidad de ([A-ZÁÉÍÓÚ][\w-]+)\b',text)
-    if venue and (venue[0].startswith('Dónde') or text[venue.end():].startswith(' acogerá')):
-        if agg.geografia.CITY_KEYS.get(estilos.norm(venue[1])):
-            return None,dict(country=('ES',venue[0]),modality=('presencial',venue[0]))
-    if domain(url) not in campuses():return
-    # El acto nombra el campus y el artículo acredita a qué universidad pertenece.
-    for m in re.finditer(r'\ben el (Campus de [\w-]+)\b',text):
-        university = re.search(re.escape(m[1])+r' de la Universi(?:dad|tat)(?: Polit[eèé]cnica)? de ([\w-]+)',text)
-        if university and agg.geografia.CITY_KEYS.get(estilos.norm(university[1])):
-            return None,dict(country=('ES',university[0]),modality=('presencial',m[0]))
-    # Un centro nombrado en una sesión presencial y el pie institucional español
-    # prueban país. La dirección del rectorado no se traslada a la facultad.
-    if match:=re.search(r'\btendrá lugar [^.;!?]{1,60}? en la (?:Facultad|Escuela) de [\w-]+\b',text):
-        for footer in footers:
-            if postal:=re.search(r'\b(\d{5}) ([\w-]+), España\b',footer):
-                if (agg.geografia.CITY_KEYS.get(estilos.norm(postal[2])) and
-                        re.search(r'Universidad de '+re.escape(postal[2])+r'\b',footer,re.I)):
-                    return None,dict(country=('ES',postal[0]),modality=('presencial',match[0]))
-    # La ciudad describe el propio acto y coincide con la dirección postal del centro.
-    city_event = re.search(r'\b\w+ universitario de la ciudad de ([A-ZÁÉÍÓÚ][\w-]+)',text)
-    if city_event and re.search(r'\ben el edificio de [^.;]{2,70}, donde se celebra el evento',text,re.I):
-        city = agg.geografia.CITY_KEYS.get(estilos.norm(city_event[1]))
-        if city and any(re.search(r'\b\d{5} '+re.escape(city)+r'\b',f) for f in footers):
-            return city,dict(city=(city,city_event[0]))
-    campus = re.search(r'Campus de ([^.;!?]{12,85}?) de la universidad acogerá',text)
-    if campus:
-        for footer in footers:
-            match = re.search(r', ([A-ZÁÉÍÓÚ][\w-]+) \[Campus (?:internacional )?de '+re.escape(campus[1])+r'\]',footer,re.I)
-            if match and (city:=agg.geografia.CITY_KEYS.get(estilos.norm(match[1]))):
-                return city,dict(city=(city,match[0]),venue=(campus[0],campus[0]))
-    # El edificio está identificado en la convocatoria y el pie de la escuela
-    # acredita sedes españolas. No atribuir una de las direcciones ni municipio.
-    hall = re.search(r'📍 Vestíbulo de la Escuela [^.;]{3,90}',text)
-    if hall:
-        for footer in footers:
-            for m in re.finditer(r'\bSEDE [^.;]{0,100}?\b(\d{5}) ([\w-]+)',footer):
-                if m[2] in agg.geografia._POSTAL.get(m[1],()):
-                    return None,dict(country=('ES',m[0]),modality=('presencial',hall[0]))
+    """El censo y la sede acreditan país. Nunca trasladar la dirección del rectorado."""
+    if agg.ONLINE.search(text) or re.search(r'\b(?:extranjero|en el exterior|abroad|'
+                                           r'(?:celebrará|desarrollará|modalidad) (?:online|virtual|en línea|a distancia))\b',text,re.I):return
+    known = cobertura.institution(None,url)
+    if not known and not estilos.host(url).endswith(('.es','.gal','.cat')):return
+    # Edificio, institución y acto en la misma cláusula.
+    campus = re.compile(r'\b(?:campus|faculta\w*|fakultate\w*|universi(?:dad|tat|dade)|escuela|escola|eskola|'
+                        r'centro|centre|instituto|edifici\w*|biblioteca|auditori\w*|sal[oó]n|'
+                        r'sala|aula|aretoa|laboratori\w*|espacio de|parque|parc|fundaci[oó]n|ETSI\w*|EPS\w*)\b',re.I)
+    relation = re.compile(r'\b(?:en|na|no|a la|at|lloc|lugar|dónde|kokapena|sede|presencial|'
+                          r'acog\w*|acoll\w*|albergar\w*|organiza\w*|organitz\w*|convoca\w*|invita\w*)\b|📍',re.I)
+    if m:=re.search(r'\bedición de ([\w -]{3,48}?) se celebrará\b',text,re.I):
+        if city:=agg.geografia.CITY_KEYS.get(estilos.norm(m[1])):
+            return city,dict(city=(city,m[0]))
+    sites = []
+    for m in campus.finditer(text):
+        left = re.split(r'[;.!?\n]',text[max(0,m.start()-110):m.start()])[-1]
+        right = re.split(r'[;.!?\n]',text[m.end():m.end()+120])[0]
+        quote = (left+m[0]+right).strip()
+        quote = re.split(r'\b(?:con la colaboración|con el patrocinio|colaboran\s*:|organiza\s*:)',quote,flags=re.I)[0].strip()
+        if m[0] not in quote or not relation.search(quote):continue
+        if re.search(r'\b(?:no se|información de|patrocin\w*|colabora\w*|curso online)\b',quote,re.I):continue
+        # La indicación de lugar y el sujeto de «acogerá» tienen prioridad sobre
+        # referencias al convocante. Un edificio genérico requiere uso locativo.
+        score = 3 if re.search(r'\b(?:lugar|lloc|dónde|kokapena|acog\w*|acoll\w*|albergar\w*)\b|📍',quote,re.I) else 0
+        if re.search(r"\b(?:en|na|no|a|at|in) (?:la |el |l[’']|the )?$",left,re.I):score += 3
+        if not score and not re.search(r'\b(?:convoca\w*|invita\w*|organiza\w*|organitz\w*|presencial)\b',quote,re.I):continue
+        institution = re.search(r'\bUniversi(?:dad|tat|dade)(?: Polit[eèé]cnica)? (?:de |da |d[’\'])([A-ZÁÉÍÓÚÀ][\w-]+)',quote)
+        if institution and agg.geografia.CITY_KEYS.get(estilos.norm(institution[1])):
+            sites.append((score,quote,quote))
+        elif known and (not re.fullmatch(r'universi\w*|campus',m[0],re.I)
+                      or re.search(r'\b(?:acog\w*|acoll\w*|celebr\w*|tindrà lloc|organiza\w*|convoca\w*|invita\w*)\b',quote,re.I)):
+            sites.append((score,quote,ediciones.Markup(url,'centro universitario español')))
+    if sites:
+        _,quote,country = max(sites,key=lambda site:site[0])
+        return None,dict(country=('ES',country),modality=('presencial',quote))
+    if known:
+        # La sigla solo es prueba del organizador cuando coincide con el dominio
+        # del censo y es sujeto del verbo. No convertir una mención en una sede.
+        names = [re.escape(known)]
+        acronym = campuses().get(domain(url),'').split('.')[0].upper()
+        if 3<=len(acronym)<=8:names.append(re.escape(acronym))
+        owner = r'\b(?:'+'|'.join(names)+r')\b'
+        organizer = re.search(owner+r' (?:organiza|organitza|acoge|acogerá|convoca|hosts)\b',text)
+        if organizer and (physical:=re.search(r'\b(?:presencial|in person|aurrez aurre)\b',text,re.I)):
+            return None,dict(country=('ES',organizer[0]),modality=('presencial',physical[0]))
 
 
-def notice(doc,day,label='',organizations=None):
-    """La noticia misma debe convocar. No tomar fecha, sede ni destinatarios del índice."""
+@dataclass
+class Candidate:
+    title: str
+    text: str
+    score: int
+    missing: tuple
+    scope: dict | None
+    dates: tuple | None
+    place: tuple | None
+    day: str | None
+    proof: object
+
+
+def article_text(body,original):
+    """Un salto separa fragmentos entre los que se ha eliminado HTML visible."""
+    parts = []
+    cursor = 0
+    for node in body.stripped_strings:
+        value = ' '.join(node.split())
+        position = original.find(value,cursor)
+        if parts:parts.append(' ' if position==cursor+1 else '\n')
+        parts.append(value)
+        if position>=0:cursor = position+len(value)
+    return ''.join(parts)
+
+
+def assess(doc,day,label='',organizations=None,*,article=None):
+    """Ficha completa, Candidate para revisión o None ante veto o asunto ajeno."""
     url,original,soup = doc
-    title = headline(soup,label)
-    body = content(soup,title)
-    if not body or not title or len(title)>350:return
-    dates = editorial(soup)
-    if len(dates)>1:return
-    day = next(iter(dates),None) or day
+    if article is None:
+        title = headline(soup,label)
+        body,stamps = content(soup,title),editorial(soup)
+    else:title,body,stamps = article
+    if body is None or len(title)>350 or len(stamps)>1:return
+    if not title:
+        event,_ = agg.structured(soup,url)
+        if not event or not isinstance(event.get('name'),str):return
+        title = event['name']
+    day = next(iter(stamps),None) or day
     if day and day>str(descubrir.today()):return
-    proof = dates.get(day)
+    proof = stamps.get(day)
     footer = [student.plain(f) for f in soup.select('footer,[role=contentinfo],[class$="-footer"]')]
-    for node in body.select(PUBLISHED+',time:not([itemprop]),[itemprop=dateModified],.updated,.related,.sidebar,aside,form,nav,footer,[role=contentinfo],[class$="-footer"]'):
+    for node in body.select(PUBLISHED+',time.updated,[itemprop=dateModified],.updated,.related,.sidebar,aside,form,nav,footer,[role=contentinfo],[class$="-footer"]'):
         node.decompose()
-    text = student.plain(body)
-    if (not topic(title) and not (re.search(r'\binnovación\b',title,re.I) and BRAND.search(text[:1600]))
-            and not (TECH.search(title) and agg.MEETING.search(text[:300]))
-            and not (FORMATS.search(title) and INNOVATION.search(text[:1600]))
-            and not (re.search(r'\bedición\b',title,re.I) and topic(text[:100]))):return
+    text = article_text(body,original)
+    # Omitir el menú previo y las tarjetas posteriores, sin reconstruir el título.
+    position = text.find(title)
+    if position>120 and not fechas.EXPRESSION.search(text[:position]):text = text[position:]
+    text = re.split(r'\b(?:próximos eventos|más noticias|últimas noticias|noticias relacionadas|related news)\b',text,flags=re.I)[0]
+    signals = classify(title,text)
     if (agg.CANCELLED.search(text) or ediciones.withdrawn({},text) or NOISE.search(title)
             or agg.REPORT.search(title) or REPORT.search(title) or REPORT.search(text[:210])
             or re.search(r'\b(?:EFE|Europa Press|agencia de noticias)\b',original,re.I)):return
     if re.search(r'\b(?:multisede|multicampus|doble sede|varias sedes|h[ií]brid[oa]|dos sesiones|curso de pago|'
                  r'(?:precio|coste|tarifa|matrícula|inscripción)\b[^.]{0,20}[1-9]\d*\s*(?:€|euros))',text,re.I):return
     if agg.paid_course_risk(title,text):return
+    if re.search(r'\b(?:exclusivamente|[úu]nicamente|solo|només|só|only)\s+'
+                 r'(?:(?:para|per|a|for|el|los|la|las|els|tots|personal) ){0,3}'
+                 r'(?:docent\w*|investigador\w*|profes\w*|PDI|PAS|empres\w*|staff|teachers?)\b',text,re.I):return
+    # Sesiones simultáneas, sedes dobles y modalidades incompatibles no son una
+    # convocatoria individual. Tampoco una de las fechas aisladas de una lista.
+    if re.search(r'\b(?:modalidades?[^.;]{0,32}online[^.;]{0,65}presencial|'
+                 r'presencial[^.;]{0,40}y online|dos sedes|en cada sede)\b',text,re.I):return
+    if body.select_one('[itemprop=eventStatus]:not([content$=EventScheduled]):not([href$=EventScheduled])'):return
+    for pair in re.finditer(r'\ben ((?:[AL]a? )?[A-ZÁÉÍÓÚ][\w-]+) (?:y|i|e) ([A-ZÁÉÍÓÚ][\w-]+)\b',text):
+        if all(estilos.norm(name) in agg.geografia.CITY_KEYS for name in pair.groups()):return
     if (event:=agg.structured(soup,url)[0]):
-        # Las fichas de agenda sin cuerpo HTML deben acreditar los datos en Event.
-        campus = not body.find('h1') and bool(event.get('url')) and not body.find('article')
+        campus = bool(event.get('url') and (not body.find('h1') and not body.find('article')
+                      or cobertura.institution(None,url) and isinstance(event.get('name'),str)
+                      and estilos.norm(event['name'])==estilos.norm(title)))
         result = agg.extract(doc,campus=campus,organizations=organizations)
         if result and not result[2] and result[0]['start']>max(day or '',str(descubrir.today())):
             item,fields,_ = result
+            if campus and not classify(item['name'],str(event.get('description',''))).practice:
+                if isinstance(fields['eligibility'][1],ediciones.Markup) and fields['eligibility'][1].raw==url:return
             item['occurrence'] = item['url']
             fields['occurrence'] = fields['url']
+            if 'modality' in fields:item['modality'] = fields['modality'][0]
             return result
         return
-    scope = agg.news_scope(body,text,organizations or {}) or participants(text)
-    if not scope:return
-    dates = schedule(text,day,proof)
-    place = phase_place(url,title,text,body,footer,scope)
-    # Punto de revisión de convocatorias incompletas, tras validar tema y público.
+    if signals.score<1:return
+    scope = audience(url,title,text,body,organizations or {},signals)
+    if not scope and (agg.RESERVED.search(text) or RESTRICTED.search(text)):return
+    # La cabecera puede estar fuera del article. No combinar citas de nodos disjuntos.
+    dated = text if text.startswith(title) else title+'\n'+text
+    dates,conflict = fechas.choose(dated,day,proof,title,fechas.marked_dates(body,title))
+    if conflict:return
+    place = phase_place(url,title,text,body,footer,scope or {})
+    if dates:
+        # Un dato estructurado contradictorio tampoco puede pasar a revisión.
+        for attr,expected in zip(('startDate','endDate'),dates[:2]):
+            for node in body.select(f'[itemprop="{attr}"]'):
+                typed = descubrir.iso_day(node.get('datetime') or node.get('content'))
+                if typed and typed!=expected:return
     name = event_name(title)
-    if not dates or not place or not 4<=len(name)<=165:return
+    missing = tuple(key for key,ok in (('topic',signals.score>=3),('audience',scope),('date',dates),
+                                       ('location',place),('name',4<=len(name)<=165)) if not ok)
+    if missing:
+        if len(missing)<=2:
+            return Candidate(title,text,signals.score,missing,scope,dates,place,day,proof)
+        return
+
     start,end,fields = dates
-    # Una etiqueta que contradice la fecha de celebración obliga a revisar.
-    for attr,expected in (('startDate',start),('endDate',end)):
-        for node in body.select(f'[itemprop="{attr}"]'):
-            typed = descubrir.iso_day(node.get('datetime') or node.get('content'))
-            if typed and typed!=expected:return
     city,location = place
     title = name
     category = panorama.category(title)
@@ -740,7 +773,13 @@ def notice(doc,day,label='',organizations=None):
     fields.update(scope)
     fields.update(location)
     fields.update(name=(title,name_quote),url=ref,type=(category,citation),occurrence=ref)
+    if any(isinstance(q,str) and q not in original for _,q in fields.values()):return
     return item,fields,[]
+
+
+def notice(doc,day,label='',organizations=None,*,article=None):
+    result = assess(doc,day,label,organizations,article=article)
+    if not isinstance(result,Candidate):return result
 
 
 def save(c,doc,result,blocked):
@@ -851,7 +890,7 @@ def detail(c,row,doc,blocked):
         for target in sites:enqueue(c,target,'series',url,0,title)
         if day and day>str(descubrir.today()):return 'lead' if sites else 'discarded'
         organizations = agg.verified_organizations(c) if body.select_one('a[href^="https://"]') else {}
-        result = save(c,doc,notice(doc,day,row['title'],organizations),blocked)
+        result = save(c,doc,notice(doc,day,row['title'],organizations,article=(title,body,stamps)),blocked)
         return 'lead' if sites and result=='discarded' else result
 
     if day and day>str(descubrir.today()):return 'discarded'
