@@ -73,7 +73,7 @@ class Operation(TestCase):
             self.c.execute('SAVEPOINT q')
             try:
                 if quote:self.c.execute("""INSERT INTO evidence(event_id,field_path,value_json,source_url,fetched_at,document_sha256,method,quote)
-                    VALUES('e','eligibility','"audience"','https://example.org/','2026-12-24','x','literal',?)""",(quote,))
+                    VALUES('e','eligibility','"audience"','https://example.org/','2026-12-24',?,'literal',?)""",('0'*64,quote))
                 return release.excluded(self.c,'e',dict(name=name))
             finally:
                 self.c.execute('ROLLBACK TO q')
