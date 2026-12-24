@@ -2,6 +2,7 @@
 from datetime import date
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.robotparser import RobotFileParser
 
 import db
 import descubrir
@@ -149,6 +150,19 @@ class Convocatorias(TestCase):
         n.setup(c)
         for i in range(800):n.enqueue(c,f'https://evento{i}.es/','series',NEWS)
         self.assertEqual(len(list(n.select(c,set()))),n.QUOTAS['series'])
+
+    def test_web_lenta_no_alarga_el_ciclo(self):
+        rows = [dict(url=f'https://www.salleurl.edu/ca/noticia-{i}') for i in range(35)]
+        rows += [dict(url=f'https://www.uca.es/noticia-{i}') for i in range(35)]
+        rows += [dict(url='https://www.usal.es/noticia')]
+        def policy(host,*,allow=None):
+            rules = RobotFileParser()
+            rules.parse(['User-agent: *','Crawl-delay: 10'] if 'salle' in host else [])
+            return rules
+        with patch.object(n.estilos,'policy',side_effect=policy) as robots:
+            hosts = [n.estilos.host(r['url']) for r in n.paced(rows)]
+        self.assertEqual([hosts.count(h) for h in ('www.salleurl.edu','www.uca.es','www.usal.es')],[9,35,1])
+        self.assertEqual(robots.call_count,2)
 
     def test_intervalo_repetido_con_dia_de_la_semana(self):
         text = ('Entre los días 13 y 14 de febrero la empresa pública Navantia celebra en la Universidad '

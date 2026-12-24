@@ -31,6 +31,7 @@ import turnos
 # Mínimos para absorber ráfagas pequeñas. El censo fija el cupo en régimen.
 QUOTAS = {'home': 8, 'index': 24, 'article': 32, 'series': 8}
 PER_DOMAIN = 3
+SLOW = 90  # Segundos por ciclo en una web que pide pausas largas en robots.txt.
 TIMEOUT = 35
 INDEX = re.compile(r'\b(?:not[ií]ci[ae]s|actuali[dt]a[dt]e?|novas|news|agenda|axenda|eventos|xornal|diario digital|avisos|actividades|actualitat|'
                    r'sala de pre[nm]sa|rss|novedades|novetats)\b',re.I)
@@ -1028,6 +1029,24 @@ def select(c,blocked):
         yield row
 
 
+def paced(rows):
+    """Una ráfaga de una web con Crawl-delay alto no puede alargar todo el ciclo.
+
+    Las filas sobrantes no se marcan como leídas y conservan su turno."""
+    hosts = Counter(estilos.host(r['url']) for r in rows)
+    limits = {}
+    for host,n in hosts.items():
+        if n<=PER_DOMAIN:continue
+        try:pause = estilos.policy(host,allow=allowed).crawl_delay(estilos.AGENT) or 0
+        except Exception:continue  # El fallo se registra al leer cada fila.
+        if pause*n>SLOW:limits[host] = max(PER_DOMAIN,int(SLOW/pause))
+    used = Counter()
+    for row in rows:
+        host = estilos.host(row['url'])
+        used[host] += 1
+        if used[host]<=limits.get(host,len(rows)):yield row
+
+
 def read(row):
     raw,url = estilos.fetch(row['url'],binary=True,allow=allowed)
     if not related(row['url'],url):raise ValueError('Traslado sin verificar')
@@ -1070,6 +1089,7 @@ def refresh(c,config):
         (student.now(),student.now(),student.now()))
     rows = list(select(c,blocked))
     c.commit()
+    rows = list(paced(rows))
     stats = Counter(reads=0)
     for row,page in turnos.read(rows,read):
         stats['reads'] += 1
