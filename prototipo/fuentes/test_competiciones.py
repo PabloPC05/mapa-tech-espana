@@ -1,4 +1,5 @@
 """Recortes de calendarios oficiales del 24/12/2026. Variaciones adversas sin red."""
+import unittest
 from collections import Counter
 from datetime import date, datetime, timezone
 import os
@@ -79,6 +80,13 @@ ENTRIES = """Elige tu sede regional e inscríbete:
 Los equipos Junior que consigan clasificarse en las fases regionales tendrán la oportunidad de participar en la Final Nacional Junior ."""
 INFO = 'Eurobot es una competición internacional de robótica para jóvenes de todos los niveles (primaria, secundaria, bachillerato, formación profesional y universidad)'
 SEDE = 'Eurobot Spain se organiza en la Escuela Politécnica Superior de la Universidad de Alcalá (Alcalá de Henares – Madrid).'
+
+
+def setUpModule():
+    """Las fichas de ejemplo incluyen olimpiadas. Aquí se prueba su lectura, no su exclusión."""
+    env = patch.dict(os.environ,OSIX_ESCOLAR='1')
+    env.start()
+    unittest.addModuleCleanup(env.stop)
 
 
 class Competitions(TestCase):

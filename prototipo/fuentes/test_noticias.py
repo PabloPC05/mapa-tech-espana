@@ -1,4 +1,6 @@
 """Recortes de FIB, UAB, CITIC, URJC y UPV de diciembre de 2026 y mutaciones adversas."""
+import unittest
+import os
 from datetime import date, datetime, timezone
 from unittest import TestCase
 from unittest.mock import patch
@@ -38,6 +40,13 @@ TEXT = """<article><h1>«Repensando la IA»</h1>24 de noviembre de 2026 a 24 de 
 conocer mejor la inteligencia artificial generativa y aprender a utilizarla de forma crítica y responsable.</p>
 Fecha: martes 24 de noviembre de 2026 Horario: de 16:00 a 18:00 h Lugar: Aula 16, Campus de Gandia
 Inscripción gratuita: https://forms.gle/V2MM9aDdsQ2ySzT98</article>"""
+
+
+def setUpModule():
+    """Las fichas de ejemplo incluyen olimpiadas. Aquí se prueba su lectura, no su exclusión."""
+    env = patch.dict(os.environ,OSIX_ESCOLAR='1')
+    env.start()
+    unittest.addModuleCleanup(env.stop)
 
 
 class News(TestCase):

@@ -1,4 +1,6 @@
 """Recortes de las páginas oficiales del 23-12-2026. Las mutaciones son controles."""
+import unittest
+import os
 from datetime import date
 from unittest import TestCase
 from unittest.mock import patch
@@ -48,6 +50,13 @@ BEYOND = dict(organizer=[{'@type':'Organization','name':'BeyondCode','url':CAL}]
               '@type':'PostalAddress','addressCountry':'ES','addressLocality':'Fuenlabrada'}},
               description='Beyond Code Hackathon 2027 brings together students who are passionate about technology and engineering and love building things.')
 BEYOND['@type'] = 'Event'
+
+
+def setUpModule():
+    """Las fichas de ejemplo incluyen olimpiadas. Aquí se prueba su lectura, no su exclusión."""
+    env = patch.dict(os.environ,OSIX_ESCOLAR='1')
+    env.start()
+    unittest.addModuleCleanup(env.stop)
 
 
 class Platforms(TestCase):

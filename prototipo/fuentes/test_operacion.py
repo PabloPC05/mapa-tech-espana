@@ -60,12 +60,31 @@ class Operation(TestCase):
         self.c.execute("UPDATE events SET payload=json_set(payload,'$.nivel','escolar') WHERE id='e'")
         self.event('fp','2027-01-20')
         self.c.execute("UPDATE events SET payload=json_set(payload,'$.nivel','fp') WHERE id='fp'")
-        self.assertEqual(self.publish()['events'],2)
-        with patch.dict(os.environ,{'OSIX_ESCOLAR':'0'}):
-            self.assertEqual(self.publish()['events'],1)
-            self.assertEqual(release.rows(self.c)['events'][0]['nivel'],'fp')
-            self.assertEqual(self.c.execute("SELECT count(*) FROM events WHERE status='active'").fetchone()[0],2)
-        self.assertEqual(self.publish()['events'],2)
+        self.assertEqual(self.publish()['events'],1)
+        self.assertEqual(release.rows(self.c)['events'][0]['nivel'],'fp')
+        self.assertEqual(self.c.execute("SELECT count(*) FROM events WHERE status='active'").fetchone()[0],2)
+        with patch.dict(os.environ,{'OSIX_ESCOLAR':'1'}):
+            self.assertEqual(self.publish()['events'],2)
+        # Una publicación anterior con fichas escolares no bloquea su retirada.
+        self.assertEqual(self.publish()['events'],1)
+
+    def test_preuniversity_is_recognised_without_level(self):
+        def hidden(name,quote=None):
+            self.c.execute('SAVEPOINT q')
+            try:
+                if quote:self.c.execute("""INSERT INTO evidence(event_id,field_path,value_json,source_url,fetched_at,document_sha256,method,quote)
+                    VALUES('e','eligibility','"audience"','https://example.org/','2026-12-24','x','literal',?)""",(quote,))
+                return release.excluded(self.c,'e',dict(name=name))
+            finally:
+                self.c.execute('ROLLBACK TO q')
+                self.c.execute('RELEASE q')
+        self.assertTrue(hidden('IV Olimpiada Informática de Granada'))
+        self.assertTrue(hidden('Olimpíada Informàtica de les Illes Balears'))
+        self.assertTrue(hidden('Concurso de Robótica','dirigido a centros educativos de Educación Secundaria'))
+        self.assertFalse(hidden('Olimpiada Universitaria de Programación'))
+        self.assertFalse(hidden('Hackathon','para bachillerato, FP y universidad'))
+        self.assertFalse(hidden('Hackathon','dirigido a estudiantes'))
+        self.assertFalse(hidden('HackUDC'))
 
     def test_calendar_until_june_2027(self):
         days=['01-30','02-12','02-28','03-04','04-18','04-22','05-20','06-01']

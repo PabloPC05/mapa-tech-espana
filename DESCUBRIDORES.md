@@ -32,4 +32,4 @@ Cuatro turnos consecutivos sin adelantar el reloj consumieron 7, 5, 5 y 2 lectur
 
 Se consultan los dos índices a diario y se reservan hasta cinco lecturas adicionales por ciclo, una como máximo para un detalle de Sarao. Límite local de 12 segundos de espera de la cola. Las fichas en español con fecha futura suelen omitir `lastmod`. Se usa entonces la huella de la inscripción y del organizador en la lista. Las pistas independientes sin confirmar se reintentan a las 12, 24, 48, 96 y luego cada 168 horas. Caducan a los 30 días. Las fichas verificadas se revisan en la web primaria aunque desaparezca la pista. La prueba de cambio de año usa recortes reales de Datathon FME 2026 y HackUC3M 2027.
 
-El campo `nivel` se guarda en el payload con evidencia y se exporta si consta. Con `OSIX_ESCOLAR=0` se excluyen las fichas escolares de la publicación, incluidas las cancelaciones, sin borrar datos.
+El campo `nivel` se guarda en el payload con evidencia y se exporta si consta. Por defecto, salvo con `OSIX_ESCOLAR=1`, se excluyen las fichas escolares de la publicación, incluidas las cancelaciones, sin borrar datos.

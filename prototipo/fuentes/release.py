@@ -13,8 +13,20 @@ BASES={'organizations':'organizaciones','startups':'startups'}
 MARK='<!-- osix-student -->'
 
 
-def excluded(event):
-    return event.get('nivel')=='escolar' and os.getenv('OSIX_ESCOLAR')=='0'
+PREUNIVERSITY=re.compile(r'\b(?:ESO|primaria|secundaria|secundària|bachillerato|batxillerat|bacharelato|'
+                         r'preuniversitari\w*|ciclos? (?:formativos? )?(?:de grado )?medio|institutos)\b',re.I)
+UNIVERSITY=re.compile(r'\buniversi\w*|\bgrado(?! medio)\b|\bm[aá]ster\w*|\bgrado superior\b|\bFP\b|\bformaci[oó]n profesional\b',re.I)
+
+
+def excluded(c,ident,event):
+    """El catálogo es universitario y de FP. OSIX_ESCOLAR=1 vuelve a mostrar lo preuniversitario."""
+    if os.getenv('OSIX_ESCOLAR')=='1':return False
+    name=event.get('name') or ''
+    if event.get('nivel'):return event['nivel']=='escolar'
+    if re.search(r'\bolimp[ií]ad',name,re.I) and not re.search(r'\buniversitari',name,re.I):return True
+    quotes=[q for q, in c.execute("""SELECT quote FROM evidence WHERE event_id=? AND field_path='eligibility'
+        AND quote IS NOT NULL ORDER BY id DESC LIMIT 1""",(ident,))]
+    return any(PREUNIVERSITY.search(q) and not UNIVERSITY.search(q) for q in quotes)
 
 
 def encoded(data):
@@ -40,7 +52,7 @@ def rows(c):
             if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
-                if excluded(data):continue
+                if excluded(c,r['id'],{**data,'name':r['name']}):continue
                 for field in ('type','city','url','nivel','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 for field in ('place','registration'):
@@ -133,7 +145,7 @@ def cancellations(c,stamp=None):
             AND verified_at IS NOT NULL AND date(updated_at)>=date(?,'-30 days')
             AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')""",(stamp.isoformat(),)):
         data=json.loads(r['payload'])
-        if excluded(data):continue
+        if excluded(c,r['id'],{**data,'name':r['name']}):continue
         estilos.host(r['source_url'])
         result.append(dict(id=r['id'],name=r['name'],city=data.get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
@@ -169,7 +181,7 @@ def generate(stage,records,meta,assets,cancelled):
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
     ident=old['id']
-    if table=='events' and excluded(old):return True
+    if table=='events' and excluded(c,ident,old):return True
     if table=='events' and old.get('verifiedAt') and old.get('end'):
         if hygiene.finished(old['end'],old.get('timezone'),stamp):return True
     if table=='events' and old.get('verifiedAt') and not old.get('start'):

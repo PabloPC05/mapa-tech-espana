@@ -1,4 +1,6 @@
 """Recortes de las convocatorias (23-12-2026) y variaciones adversas, sin red."""
+import unittest
+import os
 from datetime import date, datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
@@ -36,6 +38,13 @@ def ld(data):
 def doc(url,html):
     soup = BeautifulSoup(html,'html.parser')
     return url,student.plain(soup),soup
+
+
+def setUpModule():
+    """Las fichas de ejemplo incluyen olimpiadas. Aquí se prueba su lectura, no su exclusión."""
+    env = patch.dict(os.environ,OSIX_ESCOLAR='1')
+    env.start()
+    unittest.addModuleCleanup(env.stop)
 
 
 class Indexes(TestCase):

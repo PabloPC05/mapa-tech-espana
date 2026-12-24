@@ -1,5 +1,7 @@
 # Competiciones estudiantiles · 24 de diciembre de 2026
 
+> **Decisión del 24 de diciembre de 2026.** El catálogo no incluye actos preuniversitarios. FIRST LEGO League, WRO, Olimpiadas Teleco y CanSat se han quitado de la semilla. Siguen ProgramaMe (FP) y Eurobot, del que solo se publica Senior. Las cifras siguientes son del ensayo previo.
+
 Una pasada real de las seis portadas sobre una copia de c11 pasó de **23 a 58 eventos activos**. Las 35 altas y el duplicado se comprobaron contra las convocatorias oficiales. Ninguna alta tenía un municipio, fecha, socio o nivel sin respaldo en la revisión final. Hubo un solapamiento en el primer ensayo, corregido antes de repetir la medida.
 
 | Fuente | Escolar | Universitario | FP | Ya en c11 |
@@ -14,7 +16,7 @@ Una pasada real de las seis portadas sobre una copia de c11 pasó de **23 a 58 e
 
 La medida aísla F1 mediante `agregadores.refresh` con su semilla. Duró 8,2 s y sumó 17 peticiones en frío (6 robots, 6 portadas, 1 redirección y 4 páginas de detalle). El siguiente turno sin vencimientos no repite lecturas. El coste varía si aparecen regionales de ProgramaMe (hasta 6 páginas enlazadas más sus localizaciones) o torneos de WRO (una página más sobre público y organización). La cola general reparte los índices y aplica sus reintentos, caché y límite temporal.
 
-`OSIX_ESCOLAR=0` excluye de la publicación las fichas marcadas con `nivel=escolar` sin borrar su seguimiento. La publicación y auditoría en un árbol temporal dieron 58, 24 y 58 fichas legibles al desactivar y volver a activar ese nivel. Las 23 previas carecen de nivel. La noticia de la [UPV en Alcoi](https://www.upv.es/entidades/epsa/2026/12/08/abiertas-las-inscripciones-para-el-concurso-de-robotica-movil-del-campus-de-alcoy-de-la-upv-del-5-de-marzo-de-2027/) ya cubre Eurobot Junior el 5 de marzo junto a otras pruebas. Se conserva esa ficha previa sin reclasificarla.
+Por defecto se excluyen de la publicación (`OSIX_ESCOLAR=1` las muestra) las fichas marcadas con `nivel=escolar` sin borrar su seguimiento. La publicación y auditoría en un árbol temporal dieron 58, 24 y 58 fichas legibles al desactivar y volver a activar ese nivel. Las 23 previas carecen de nivel. La noticia de la [UPV en Alcoi](https://www.upv.es/entidades/epsa/2026/12/08/abiertas-las-inscripciones-para-el-concurso-de-robotica-movil-del-campus-de-alcoy-de-la-upv-del-5-de-marzo-de-2027/) ya cubre Eurobot Junior el 5 de marzo junto a otras pruebas. Se conserva esa ficha previa sin reclasificarla.
 
 ## Criterios y límites de la comprobación
 
