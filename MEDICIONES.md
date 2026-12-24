@@ -139,3 +139,26 @@ La prueba aparta las fichas que ya están en el catálogo, incluidas las descubi
 Un primer ciclo completo desde la base de 47 organizaciones termina en 254 s, sin LLM, con 11 eventos (2 descubiertos), 236 organizaciones (232 activas y 148 con canal verificado) y 3 proyectos. Tras varios ciclos la copia de ensayo alcanza 13 eventos, 4 de ellos descubiertos. Los otros 9 parten de series conocidas.
 
 Límites medidos. La mayoría de los eventos de octubre procede de capítulos GDG on Campus. De 32 asociaciones revisadas, 19 no publican nada fechado en su web. Las reglas de proyectos cubren pocas redacciones y dejan el resto en revisión. De 63 propuestas internas, 32 son webs caídas que se reintentan solas.
+
+### Cuarta ronda · todas las universidades · 24 de diciembre de 2026
+
+Seis ciclos reales seguidos sobre una copia (entre 87 y 174 s cada uno, sin LLM). Una vía cuenta si se leyó al menos una de sus fuentes; no implica que cubra toda la universidad.
+
+| Universidades con la vía leída | Públicas (50) | Privadas (39) |
+|---|---:|---:|
+| Agenda | 42 | 27 |
+| Noticias | 41 | 24 |
+| Asociaciones | 29 | 8 |
+| Las tres | 23 | 5 |
+| Ninguna | 1 | 8 |
+
+La copia termina con 23 eventos activos y 321 organizaciones. La rotación de directorios y portadas dura más que los seis ciclos, así que asociaciones y noticias aún pueden subir.
+
+| Prueba con el reloj a 01/10/2026 | Eventos |
+|---|---:|
+| Agendas y agregadores, seis ciclos | 48 |
+| Canales de asociaciones, un ciclo sin cola previa | 39, de ellos 33 de GDG |
+| Canales de asociaciones, un ciclo con 859 enlaces en cola | 7 antes de repartir la tanda, 29 después |
+| Noticias | 0 demostrables |
+
+Las páginas son las de diciembre. No prueba cuántos actos estaban anunciados en octubre. La cola antigua de canales tenía prioridad absoluta y retrasaba las convocatorias recientes más de un día; ahora cada tanda reserva hasta la mitad para ellas.

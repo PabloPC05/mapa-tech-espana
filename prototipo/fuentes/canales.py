@@ -713,14 +713,19 @@ def channels(c,config):
             queue[key]=src
         c.commit()
         if not queue or not remaining:break
-        # Primero pendientes de ciclos anteriores, después nuevas pistas.
+        # Los pendientes avanzan siempre, pero no pueden dejar sin turno una
+        # convocatoria recién anunciada. Se reparten la tanda si hay de ambas.
+        size = min(32,remaining)
+        fresh = sum(not src.get('added') and src['priority']<=1 and src['adapter'] not in SPECULATIVE
+                    for src in queue.values())
+        reserve = size-min(fresh,size//2)
         selected = []
         pending = (src for src in queue.values() if src.get('added'))
         for src in turnos.alternate(pending,turnos.campus):
             selected.append(src)
             del queue[src['organization_id'],canonical(src['url'])]
-            if len(selected)>=min(32,remaining):break
-        selected.extend(fair(queue.values(),min(32,remaining)-len(selected),counts))
+            if len(selected)>=reserve:break
+        selected.extend(fair([s for s in queue.values() if not s.get('added')] or queue.values(),size-len(selected),counts))
         batch = []
         for src in selected:
             queue.pop((src['organization_id'],canonical(src['url'])),None)

@@ -80,6 +80,27 @@ class Turns(TestCase):
         self.assertEqual(sum('/eventos/' in url for url in urls),4)
         self.assertFalse(self.c.execute('SELECT * FROM channel_pending').fetchall())
 
+    def test_backlog_does_not_starve_a_new_call(self):
+        student.organization(self.c,(ROOT,'Club',None),'Club','Club','Club',links=[ROOT])
+        def fetch(url,binary=False):
+            if url==ROOT:return ''.join(f'<a href="/archivo/eventos/{i}">Taller</a>' for i in range(20)),url
+            if url.endswith('sitemap.xml'):return '<urlset/>',url
+            return '<main>Sin fecha</main>',url
+        with patch.object(estilos,'fetch',side_effect=fetch),patch.object(canales,'LIMIT',1):
+            canales.channels(self.c,{})
+        self.assertGreater(self.c.execute('SELECT count(*) FROM channel_pending').fetchone()[0],10)
+        self.c.execute('UPDATE organization_channels SET next_check_at=NULL')
+        root = self.c.execute('SELECT url FROM organization_channels').fetchone()[0]
+        new = ROOT+'eventos/nuevo'
+        def parse(c,src,doc,past):
+            if src['url']==root:yield canales.linked(src,root,new,priority=0)
+        with (patch.object(estilos,'fetch',side_effect=fetch) as reader,patch.object(canales,'LIMIT',4),
+              patch.object(canales,'parse',side_effect=parse)):
+            canales.channels(self.c,{})
+        urls = [call.args[0] for call in reader.call_args_list]
+        self.assertIn(new,urls)
+        self.assertEqual(sum('/archivo/' in u for u in urls),3)
+
     def test_news_burst_and_published_without_stealing_turns(self):
         noticias.setup(self.c)
         for i in range(80):noticias.enqueue(self.c,ROOT+str(i),'article',ROOT)
