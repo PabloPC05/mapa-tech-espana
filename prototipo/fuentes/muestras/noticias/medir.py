@@ -1,6 +1,6 @@
 """Evalúa copias completas por SHA-256 sin red, sin escribir la base ni usar etiquetas como entrada."""
 from argparse import ArgumentParser
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
@@ -14,10 +14,28 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parents[1]))
 import agregadores
 import descubrir
+import ediciones
 import noticias
+import panorama
 import release
 import seguimiento
 import student
+
+
+def replay_day(soup):
+    """Reloj de ensayo, no prueba de que el anuncio existiera entonces.
+
+    Sin fecha editorial usamos 60 días antes del primer inicio Event o, a
+    falta de este, de la primera fecha completa del texto por orden temporal.
+    Acotamos las referencias históricas y las erratas al periodo de la muestra.
+    El mismo cálculo se aplica a todos los controles sin mirar las etiquetas.
+    """
+    if day:=noticias.published(soup):return day
+    starts = [day for event in panorama.structured(str(soup))
+              if (day:=descubrir.iso_day(event.get('startDate')))]
+    days = starts or [str(a) for _,a,_ in ediciones.intervals(student.plain(soup))]
+    first = min((d for d in days if '2025'<=d<'2028'),default=None)
+    return str(date.fromisoformat(first)-timedelta(days=60)) if first else '2025-01-01'
 
 
 def extract(c,url,raw,own):
@@ -27,7 +45,7 @@ def extract(c,url,raw,own):
     soup = page()
     # Ensayo de extracción de la página en su fecha editorial, sin atribuir
     # disponibilidad histórica a fichas sin fecha. Los cortes los mide ciego_not.
-    day = noticias.published(soup) or '2025-01-01'
+    day = replay_day(soup)
     with (patch.object(descubrir,'today',return_value=date.fromisoformat(day)),
           patch.object(student,'now',return_value=day+'T12:00:00+00:00'),
           patch.object(seguimiento,'today',return_value=day)):
