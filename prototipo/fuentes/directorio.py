@@ -16,6 +16,14 @@ EXCLUDE = re.compile(
     r'profe[s]+or(?:ado)?|directorio|facultades|escuelas|centros|recursos|tr[aá]mites|'
     r'empresa[s]?|enlaces|acceso|formaci[oó]n|oficina|prensa|becas|investigaci[oó]n)\b|'
     r'^(?:facultad|escuela|universidad|universitat|instituto|grado|m[aá]ster|unidad)\b', re.I)
+TECHNICAL = re.compile(r'inform[aáà]t|engin|ingenier|tecnol|programaci|rob[oó]t|software|ciberseg|emprend',re.I)
+# Los directorios generales mezclan ocio, política y ramas ajenas. Queda la
+# técnica, la empresa y la representación general o de escuelas técnicas.
+OFFTOPIC = re.compile(
+    r'casteller|sindica|esquerres|alternativa universitaria|alianza universitaria|magna universitaria|joves estudiants|'
+    r'gastronom|c[oó]mic|fotogr[aá]f|\bMUN\b|\bGBU\b|\bAAUP\b|\bADINU\b|\bESN\b|erasmus|movilidad|debat|neurodivers|legal|'
+    r'medicina|enfermer|infermer|farmac|psicol|sociosanit|ciències de (?:la )?salut|derecho|\bdret\b|'
+    r'mestres|educació social|filosof|bellas artes|sociales|jur[ií]dic|geolan|euskalnatura|biotecn|life science|\bESG\b',re.I)
 SKIP = re.compile(r'menu|nav(?:igation)?\b|breadcrumb|sidebar|patrocin|sponsor|partner|'
                   r'colaborador|servic|departament|share|compartir|author|speaker|personal|staff|ponentes|miembros',re.I)
 PROFILES = {'instagram.com':'instagram','github.com':'github','meetup.com':'meetup',

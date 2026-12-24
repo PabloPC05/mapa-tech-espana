@@ -42,17 +42,28 @@ class NorteEste(TestCase):
         html = '''<h1>Asociaciones Registradas en el Hotel de Asociaciones</h1>
           <table summary="asociaciones"><tr><th>ORDEN</th><th>NOMBRE</th>
           <th>FECHA DE INSCRIPCIÓN</th><th>Nº DE REGISTRO</th><th>ESTADO</th></tr>
-          <tr><td>22</td><td>Alicante MUN</td><td>29/02/2024</td><td>22</td><td>Activa</td></tr>
-          <tr><td>23</td><td>GBU</td><td>17/06/2024</td><td>23</td><td>Activa</td></tr>
+          <tr><td>22</td><td>Robótica Alicante</td><td>29/02/2024</td><td>22</td><td>Activa</td></tr>
+          <tr><td>23</td><td>Club de Python</td><td>17/06/2024</td><td>23</td><td>Activa</td></tr>
+          <tr><td>25</td><td>Alicante MUN</td><td>17/06/2024</td><td>25</td><td>Activa</td></tr>
           <tr><td>24</td><td>AECSUA</td><td>17/06/2024</td><td>24</td><td>SUSPENDIDA</td></tr></table>'''
         self.parse('status', html)
-        self.assertEqual(self.names(), {'Alicante MUN', 'GBU'})
+        self.assertEqual(self.names(), {'Robótica Alicante', 'Club de Python'})
         self.parse('status', html.replace('Activa', 'SUSPENDIDA', 1))
-        self.assertEqual(self.names(), {'GBU'})
+        self.assertEqual(self.names(), {'Club de Python'})
         self.assertFalse(self.links())
         self.assertIsNone(self.c.execute('SELECT max(last_activity_at) FROM organizations').fetchone()[0])
         with self.assertRaises(ValueError):
             self.parse('status', html.replace('ESTADO', ''))
+
+    def test_fuera_de_tema(self):
+        import directorio
+        def dropped(name):return bool(directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name))
+        for name in ['Colla Castellera Gambirots de la UIB', 'Delegación de alumnos de Derecho', 'GBU', 'Debat Verbum',
+                     "Sindicat d'Estudiants", 'LUX + Aula Fotográfica']:
+            self.assertTrue(dropped(name), name)
+        for name in ['CodeURV', 'Consejo de Estudiantes', 'Delegación de Informática', 'Pompeu Investment Club',
+                     'Facultad de Educación, Economía y Tecnología de Ceuta', 'Supernova']:
+            self.assertFalse(dropped(name), name)
 
     def test_uib_solo_tabla_en_activo(self):
         html = """<h1>Associacions d'estudiants</h1>

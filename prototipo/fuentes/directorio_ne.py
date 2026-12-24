@@ -243,6 +243,8 @@ def ingest(c, src, doc):
                 or block.find_parent('form') is not header.find_parent('form')):
             continue
         seen.add(key)
+        if directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name):
+            continue
         quote = plain(block) if layout == 'centres' else name
         contacts = [] if register or a else list(fields(layout, block, url, name))
         site = next((target for _, target in contacts if directorio.kind(target) == 'website'), None)

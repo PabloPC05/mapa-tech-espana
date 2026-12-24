@@ -290,6 +290,7 @@ def ingest(c,src,doc,header):
     city=student.town(c,src.get('city'))
     for name,quote,links,url,detail in groups:
         if not 2<=len(name)<=170 or SKIP.search(name) or '://' in name:continue
+        if dr.OFFTOPIC.search(name) and not dr.TECHNICAL.search(name):continue
         usable=[(u,a) for u,a in channels(links,url) if frequency[dr.canonical(u)]==1]
         site=next((u for u,_ in usable if dr.kind(u)=='website'),None)
         ident=dr.identity(c,name,uid,city,site,student.key(src['kind'],uni,estilos.norm(name)))
