@@ -9,10 +9,6 @@
       "url": "https://ceet.org.es/socios/"
     },
     {
-      "adapter": "best",
-      "url": "https://www.best.eu.org/aboutBEST/structure/lbgList.jsp"
-    },
-    {
       "adapter": "euroavia",
       "url": "https://euroavia.eu/country/spain/"
     },

@@ -85,6 +85,8 @@ def ceet(c,doc):
 
 
 def best(c,doc):
+    # Sin semilla: https://www.best.eu.org/terms.jsp prohíbe la extracción automática sin permiso escrito.
+    # Volver a activarla exige ese permiso.
     url,text,soup=doc
     if 'Local BEST Groups' not in text:return
     for card in soup.select('section.lbg'):
