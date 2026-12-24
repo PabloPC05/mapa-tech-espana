@@ -41,12 +41,19 @@ def report(c, config, stamp):
     # Las tres colas guardan sus lecturas en tablas distintas. Un error no es una lectura.
     tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     last = defaultdict(dict)
+    # Una ficha antigua que siga en cola no puede mantener viva una agenda caída.
+    agendas = {s['url'] for group in GROUPS['agenda'] for s in config.get(group, [])}
+    failed = defaultdict(list)
+    if 'aggregate_pages' in tables:
+        for url, in c.execute("SELECT url FROM aggregate_pages WHERE result='failed'"):
+            if url in agendas and (university := owner(url, domains)):failed[university].append(url)
     for via, table, query in [
             ('asociaciones', 'monitored', "SELECT url,last_ok FROM monitored WHERE kind NOT LIKE 'aggregate_%'"),
-            ('agenda', 'aggregate_pages', "SELECT url,last_read FROM aggregate_pages WHERE result!='failed'"),
+            ('agenda', 'aggregate_pages', "SELECT url,last_read FROM aggregate_pages WHERE result='index'"),
             ('noticias', 'news_pages', "SELECT url,last_read FROM news_pages WHERE result!='failed'")]:
         if table not in tables:continue
         for url, day in c.execute(query):
+            if via=='agenda' and url not in agendas:continue
             if day and (university := owner(url, domains)):
                 last[university][via] = max(day, last[university].get(via, ''))
     # Un directorio puede estar en un dominio ajeno a la universidad.
@@ -66,6 +73,9 @@ def report(c, config, stamp):
             fresh = bool(day) and (stamp-datetime.fromisoformat(day)).days < FRESH
             count = sources[r['name']][via]
             row[via] = 'falta' if not count else 'viva' if fresh else 'parada' if day else 'sin leer'
+        if failures:=failed.get(r['name']):
+            row['avisosAgenda'] = sorted(failures)
+            if row['agenda']=='sin leer':row['agenda']='parada'
         result.append(row)
     return result
 
@@ -85,4 +95,5 @@ if __name__ == '__main__':
     for r in rows:
         print(f"{r['zona']:7}{r['tipo']:8}{r['universidad'][:46]:47}{r['colectivos']:4}  "+
               '  '.join(f'{v} {r[v]:9}' for v in GROUPS))
+        for url in r.get('avisosAgenda',[]):print('  Agenda sin lectura válida · '+url)
     print(json.dumps(summary(rows), ensure_ascii=False, indent=1))

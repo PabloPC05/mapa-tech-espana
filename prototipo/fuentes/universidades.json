@@ -31,7 +31,7 @@
   {"name": "CUNEF Universidad", "type": "privada", "zone": "centro", "domains": ["cunef.edu"]},
   {"name": "ESIC University", "type": "privada", "zone": "centro", "domains": ["esic.edu"]},
   {"name": "IE University", "type": "privada", "zone": "centro", "domains": ["ie.edu"]},
-  {"name": "Universidad Nebrija", "type": "privada", "zone": "centro", "domains": ["nebrija.com"]},
+  {"name": "Universidad Nebrija", "type": "privada", "zone": "centro", "domains": ["nebrija.com", "nebrija.es"]},
   {"name": "Universidad Camilo José Cela", "type": "privada", "zone": "centro", "domains": ["ucjc.edu"]},
   {"name": "Universidad a Distancia de Madrid", "type": "privada", "zone": "centro", "domains": ["udima.es"]},
   {"name": "UDIT Universidad de Diseño, Innovación y Tecnología", "type": "privada", "zone": "centro", "domains": ["udit.es"]},
