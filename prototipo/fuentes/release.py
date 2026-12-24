@@ -1,6 +1,6 @@
 """Publicación de una revisión estudiantil auditable y reversible."""
 from collections import defaultdict
-from datetime import datetime,timezone
+from datetime import datetime,timedelta,timezone
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -178,6 +178,10 @@ def generate(stage,records,meta,assets,cancelled):
     (stage/'manifest.json').write_bytes(encoded(dict(**meta,files=manifest)))
 
 
+# Un ciclo de asociaciones y un día de reintentos.
+INHERITED = timedelta(days=8)
+
+
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
     ident=old['id']
@@ -217,10 +221,25 @@ def contradicted(c,ident):
         AND trim(status_reason)!='' AND verified_at IS NOT NULL AND checked>=verified_at""",(ident,)).fetchone())
 
 
+def inherited(c,kind,losses,grown,stamp):
+    """Fichas de un catálogo que publicó otra base y que esta aún no ha leído.
+
+    Una sola web caída no debe retener un censo nuevo que ya supera al anterior.
+    Tampoco una o dos fichas sueltas. En otro caso se espera un ciclo completo.
+    """
+    if c.execute('SELECT 1 FROM student_runs').fetchone():return []
+    unread=[i for i in losses if not c.execute(f'SELECT 1 FROM {kind} WHERE id=?',(i,)).fetchone()]
+    since=operacion.get(c,'instalacion').get('fecha')
+    settled=since and stamp-datetime.fromisoformat(since)>=INHERITED
+    return unread if grown or settled or len(unread)<=2 else []
+
+
 def guard(c,kind,previous,current,stamp):
     active={row['id'] for row in current}
     missing=[row for row in previous if row['id'] not in active]
     losses=[row['id'] for row in missing if not explained(c,kind,row,stamp)]
+    unread=inherited(c,kind,losses,len(current)>=len(previous),stamp)
+    losses=[i for i in losses if i not in unread]
     if kind=='events':
         # Una o dos retiradas son normales. Muchas a la vez apuntan a un fallo del extractor.
         withdrawn=[i for i in losses if contradicted(c,i)]
@@ -288,6 +307,9 @@ def publish(c,root,*,migrate=False,stamp=None):
     if read('agenda.json').get('schemaVersion')!=2:
         if not migrate or not all(counts.values()):raise ValueError('Revisar el cambio de ámbito')
     else:
+        if not c.execute('SELECT 1 FROM student_runs').fetchone() and not operacion.get(c,'instalacion'):
+            operacion.store(c,'instalacion',dict(fecha=stamp.isoformat()))
+            c.commit()
         for kind,name in FILES.items():
             guard(c,kind,read(name)[kind],data[kind],stamp)
     cancelled=cancellations(c,stamp)

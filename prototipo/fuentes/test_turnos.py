@@ -38,6 +38,11 @@ class Turns(TestCase):
 
     def test_directory_rotation_and_recent_error(self):
         sources = [dict(adapter='directory',url=ROOT+str(i)) for i in range(300)]
+        # Instalación nueva: el primer censo no se reparte entre varios días.
+        self.assertEqual(len(turnos.directories(self.c,sources,NOW)),300)
+        self.now = NOW-timedelta(days=30)
+        for src in sources:student.monitored(self.c,src,('',None,None))
+        self.now = NOW
         first = turnos.directories(self.c,sources,NOW)
         self.assertLess(len(first),12)
         for src in first:student.monitored(self.c,src,('',None,None))

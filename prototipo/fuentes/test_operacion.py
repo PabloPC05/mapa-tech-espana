@@ -117,6 +117,23 @@ class Operation(TestCase):
         with self.assertRaisesRegex(ValueError,'3/9'):
             release.guard(self.c,'events',old,old[3:9],BASE)
 
+    def test_catalog_inherited_from_another_base_does_not_block_forever(self):
+        old=[dict(id='heredada%d'%n) for n in range(10)]
+        self.c.execute('DELETE FROM student_runs')
+        operacion.store(self.c,'instalacion',dict(fecha=BASE.isoformat()))
+        with self.assertRaisesRegex(ValueError,'30 %'):
+            release.guard(self.c,'organizations',old,[],BASE+timedelta(days=7))
+        release.guard(self.c,'organizations',old,[],BASE+timedelta(days=8))
+        release.guard(self.c,'startups',old[:3],old[:2],BASE)
+        grown=[dict(id='nueva%d'%n) for n in range(10)]
+        release.guard(self.c,'organizations',old,grown,BASE)
+        with self.assertRaisesRegex(ValueError,'30 %'):
+            release.guard(self.c,'organizations',old,grown[1:],BASE)
+        # Con una publicación propia la pérdida vuelve a ser sospechosa.
+        self.c.execute("INSERT INTO student_runs VALUES('r','2027-01-01','{}')")
+        with self.assertRaisesRegex(ValueError,'30 %'):
+            release.guard(self.c,'organizations',old,grown,BASE+timedelta(days=8))
+
     def test_drop_requires_matching_evidence_and_recovers(self):
         self.publish()
         self.c.execute("UPDATE events SET state='cancelled'")

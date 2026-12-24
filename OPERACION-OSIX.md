@@ -2,7 +2,7 @@
 
 ## Preparación
 
-Instalar Python 3.12, curl, Cairo y SQLite con JSON y `RETURNING` (3.35 o posterior). Desde la raíz, crear el entorno virtual e instalar `requirements-ci.txt`. Conservar `datos/` en disco persistente y con permisos 0700. Mantener el árbol público v2 de referencia. La primera sustitución del ámbito anterior requiere una migración revisada.
+Instalar Python 3.12, curl, Cairo y SQLite con JSON y `RETURNING` (3.35 o posterior). Desde la raíz, crear el entorno virtual e instalar `requirements-ci.txt`. Conservar `datos/` en disco persistente y con permisos 0700. Mantener el árbol público v2 de referencia. En una instalación sin base previa, el primer rastreo lee el censo completo de directorios y publica al terminar. Si entonces faltan más del 30 % de las fichas del catálogo de referencia y el censo nuevo no lo supera, se conserva el catálogo anterior hasta ocho días. La primera sustitución del ámbito anterior requiere una migración revisada.
 
 ```sh
 .venv/bin/python -m unittest discover -s prototipo/fuentes

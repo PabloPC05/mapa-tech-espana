@@ -138,7 +138,12 @@ def directories(c, sources, now):
     due.sort(key=lambda pair:pair[0] or '')
     ordered = alternate((src for _,src in due),campus)
     retries.sort(key=lambda pair:pair[0])
-    return singles+list(ordered)[:quota(len(roots),window('asociaciones'))]+[src for _,src in retries]
+    limit = quota(len(roots),window('asociaciones'))
+    # Instalación nueva. Repartir el primer censo en varios días dejaría la base por
+    # debajo del catálogo publicado y la protección contra caídas no publicaría nada.
+    pending = sum(not attempted for attempted,_ in due)
+    if pending*3>=len(roots):limit = max(limit,pending)
+    return singles+list(ordered)[:limit]+[src for _,src in retries]
 
 
 def digest(page):
