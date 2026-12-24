@@ -12,6 +12,7 @@ from defusedxml import ElementTree
 from icalendar import Calendar
 
 import canales
+import competiciones
 import conectores
 import descubrir
 import ediciones
@@ -695,6 +696,7 @@ def news_duplicate(c,item,old,doc):
     urls = canales.canonical(item['url']),canales.canonical(old['source_url'])
     pages = c.execute("SELECT key,parent,kind FROM news_pages WHERE key IN (?,?)",urls).fetchall()
     if not any(r['kind']=='article' for r in pages):return False
+    if competiciones.also_announced(c,item,old,doc):return True
     # El salto a la web propia también funciona si se procesó primero el artículo.
     if any(r['parent'] and canales.canonical(r['parent']) in urls for r in pages if r['kind']=='series'):return True
     if not isinstance(doc[2],str) and any(canales.canonical(a['href'])==urls[1]
@@ -798,7 +800,9 @@ def read_agenda(src):
 
 
 def read_batch(sources,agenda):
-    yield from turnos.read(sources,read_agenda if agenda else canales.read,
+    def reader(src):
+        return competiciones.read(src) if src['adapter']=='competicion' else canales.read(src)
+    yield from turnos.read(sources,read_agenda if agenda else reader,
                            AGENDA_TIMEOUT if agenda else None)
 
 def run(c,sources,stats,blocked,seen,*,agenda=False):
@@ -814,6 +818,8 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
                 if src.get('result')=='discarded' and turnos.discarded(c,via,url,fingerprint):
                     result = 'discarded'
                     stats['unchanged'] += 1
+                elif kind=='competicion':
+                    candidates_found = competiciones.ingest(c,doc[3],stats)
                 elif kind in ('official','campus'):
                     if agenda and estilos.host(doc[0])!=estilos.host(url):
                         result = 'discarded'

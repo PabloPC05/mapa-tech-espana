@@ -15,6 +15,10 @@ def encoded(data):
     return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 
 
+def hidden_level(data):
+    return data.get('nivel')=='escolar' and os.getenv('OSIX_INCLUIR_ESCOLARES')=='0'
+
+
 def rows(c):
     result={name:[] for name in FILES}
     for singular,table in student.TABLE.items():
@@ -34,7 +38,8 @@ def rows(c):
             if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
-                for field in ('type','city','url','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
+                if hidden_level(data):continue
+                for field in ('type','city','url','nivel','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 for field in ('place','registration'):
                     for k in ('url','source'):
@@ -126,7 +131,9 @@ def cancellations(c,stamp=None):
             AND verified_at IS NOT NULL AND date(updated_at)>=date(?,'-30 days')
             AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')""",(stamp.isoformat(),)):
         estilos.host(r['source_url'])
-        result.append(dict(id=r['id'],name=r['name'],city=json.loads(r['payload']).get('city'),
+        data=json.loads(r['payload'])
+        if hidden_level(data):continue
+        result.append(dict(id=r['id'],name=r['name'],city=data.get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
                 eventState='cancelled',verifiedAt=r['verified_at']))
     return result
@@ -159,6 +166,7 @@ def generate(stage,records,meta,assets,cancelled):
 
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
+    if table=='events' and hidden_level(old):return True
     ident=old['id']
     if table=='events' and old.get('verifiedAt') and old.get('end'):
         if hygiene.finished(old['end'],old.get('timezone'),stamp):return True

@@ -1,0 +1,10 @@
+{
+  "agregadores": [
+    {"adapter": "competicion", "url": "https://firstlegoleague.soy/"},
+    {"adapter": "competicion", "url": "https://www.wroboto.es/torneos/"},
+    {"adapter": "competicion", "url": "https://programame.com/"},
+    {"adapter": "competicion", "url": "https://olimpiadasteleco.com/"},
+    {"adapter": "competicion", "url": "https://www.eurobot.es/"},
+    {"adapter": "competicion", "url": "https://esero.es/desafios/cansat/"}
+  ]
+}
