@@ -1,0 +1,174 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://www.ucm.es/la-casa-del-estudiante/asociaciones-de-estudiantes-ucm",
+      "university": "Universidad Complutense de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones activas por centros",
+      "campusIndex": "complutense",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uam.es/eps/estudiantes/representacion/asociaciones-estudiantes",
+      "university": "Universidad Autónoma de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de la EPS",
+      "campusIndex": "eps",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://consejoestudiantes.uah.es/quienes-somos/delegaciones/",
+      "university": "Universidad de Alcalá",
+      "kind": "Delegación de estudiantes",
+      "scope": "Delegaciones",
+      "campusIndex": "alcala"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://futurosalumnos.etsin.upm.es/asociacionesAlumnos.html",
+      "university": "Universidad Politécnica de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "No todo es estudiar",
+      "campusIndex": "navales",
+      "city": "Madrid"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://etsi.us.es/estudiantes/asociaciones",
+      "university": "Universidad de Sevilla",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones",
+      "campusIndex": "sevilla",
+      "city": "Sevilla"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://esingenieria.uca.es/estudiantes/asociaciones/",
+      "university": "Universidad de Cádiz",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones",
+      "campusIndex": "cadiz"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uma.es/escuela-de-ingenierias-industriales/info/155818/asociaciones-de-estudiantes/",
+      "university": "Universidad de Málaga",
+      "kind": "Asociación estudiantil",
+      "scope": "Consejo y Asociaciones de Estudiantes",
+      "campusIndex": "malaga",
+      "city": "Málaga"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uma.es/etsi-de-telecomunicacion/info/42140/otras-asociaciones/",
+      "university": "Universidad de Málaga",
+      "kind": "Asociación estudiantil",
+      "scope": "Otras asociaciones de estudiantes",
+      "campusIndex": "teleco",
+      "city": "Málaga"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://dge.ugr.es/representantes/delegaciones-centro",
+      "university": "Universidad de Granada",
+      "kind": "Delegación de estudiantes",
+      "scope": "Delegaciones de Centro",
+      "campusIndex": "granada"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://cest.ulpgc.es/delegaciones-de-estudiantes-2/",
+      "university": "Universidad de Las Palmas de Gran Canaria",
+      "kind": "Delegación de estudiantes",
+      "scope": "Delegaciones de Estudiantes",
+      "campusIndex": "palmas"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ull.es/centros/escuela-superior-de-ingenieria-y-tecnologia/informacion-general/organizacion-estudiantil/",
+      "university": "Universidad de La Laguna",
+      "kind": "Delegación de estudiantes",
+      "scope": "Organización estudiantil",
+      "campusIndex": "laguna",
+      "city": "San Cristóbal de La Laguna"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ufv.es/vida-universitaria-sociedades-de-alumnos/",
+      "university": "Universidad Francisco de Vitoria",
+      "kind": "Asociación estudiantil",
+      "scope": "Innovación, empresa y tecnología",
+      "campusIndex": "sociedades"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://universidadeuropea.com/conocenos/escuela-arquitectura-ingenieria-ciencia-computacion-steam-madrid/nuestros-estudiantes/",
+      "university": "Universidad Europea",
+      "kind": "Asociación estudiantil",
+      "scope": "Clubes y asociaciones",
+      "campusIndex": "steam"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://vrestudiantes.unex.es/funciones/estudiantes/asociaciones/",
+      "university": "Universidad de Extremadura",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de Alumnos",
+      "campusIndex": "named",
+      "selector": "li > a[href]",
+      "label": "Asociación Acho UEx"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ie.edu/es/universidad/estudios/proyectos/ie-robotics-and-ai-club-website-for-growth/",
+      "university": "IE University",
+      "kind": "Asociación estudiantil",
+      "scope": "Una plataforma para todo el club",
+      "campusIndex": "named",
+      "selector": "p a[href]",
+      "label": "IE Robotics & AI Club"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upo.es/estudiantes/es/durante-el-grado/vida-universitaria/y-que-puedo-hacer-yo/Asociaciones-estudiantiles/",
+      "university": "Universidad Pablo de Olavide",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones en la UPO",
+      "campusIndex": "olavide"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uax.com/clubes-asociaciones",
+      "university": "Universidad Alfonso X el Sabio",
+      "kind": "Club estudiantil",
+      "scope": "Conoce todos los detalles de nuestros clubes y asociaciones",
+      "campusIndex": "uax"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://esi.uclm.es/index.php/vida-en-la-esi/deportes-y-ocio/clubes-de-estudiantes/",
+      "university": "Universidad de Castilla-La Mancha",
+      "kind": "Delegación de estudiantes",
+      "scope": "Clubes de estudiantes",
+      "campusIndex": "named",
+      "selector": "p.wp-block-paragraph strong a[href]",
+      "label": "Delegación de Alumnos de Informática",
+      "roster": "https://esi.uclm.es/index.php/personal/representantes-estudiantes/",
+      "city": "Ciudad Real"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://fisicas.ucm.es/asociaciones-de-estudiantes",
+      "university": "Universidad Complutense de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de Estudiantes",
+      "campusIndex": "named",
+      "selector": "ul.menu_pag li > a[href]",
+      "label": "Robodinámica",
+      "city": "Madrid"
+    }
+  ]
+}
