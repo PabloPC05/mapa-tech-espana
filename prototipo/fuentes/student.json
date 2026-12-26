@@ -97,6 +97,12 @@
       "university": "Universitat Politècnica de Catalunya",
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones",
+      "northeast": "roster",
+      "entry": "article.node--type-associaci-",
+      "title": "h2",
+      "required": "President[ae] .*Objetivos",
+      "exclude": "Club d'Esports",
+      "enrich": ".",
       "city": "Barcelona"
     },
     {

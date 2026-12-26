@@ -6,7 +6,10 @@
       "university": "Universidade da Coruña",
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones Estudiantiles en la UDC",
-      "web_only": true
+      "northeast": "roster",
+      "entry": ".ap-section.udc-user-content",
+      "title": ".ap-plain > h4",
+      "web_cards": true
     },
     {
       "adapter": "directory",
@@ -22,8 +25,11 @@
       "university": "Universitat de Lleida",
       "kind": "Asociación estudiantil",
       "scope": "Participa en la vida universitària",
-      "web_only": true,
-      "city": "Lleida"
+      "city": "Lleida",
+      "northeast": "roster",
+      "entry": ".association-card",
+      "title": "h4.association-title",
+      "web_cards": true
     },
     {
       "adapter": "directory",
@@ -31,8 +37,10 @@
       "university": "Universitat Ramon Llull",
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones de Grados y Masters Universitarios",
-      "layout": "accordion",
-      "web_only": true
+      "northeast": "roster",
+      "entry": ".accordion-item",
+      "title": "[role=button][aria-expanded]",
+      "web_cards": true
     },
     {
       "adapter": "directory",
@@ -40,8 +48,10 @@
       "university": "Universitat de Barcelona",
       "kind": "Asociación estudiantil",
       "scope": "Associacions i grups d’estudiants",
-      "layout": "accordion",
-      "web_only": true
+      "northeast": "roster",
+      "entry": ".collapse-container",
+      "title": "button[aria-controls][aria-expanded]",
+      "web_cards": true
     },
     {
       "adapter": "directory",
@@ -49,6 +59,13 @@
       "university": "Universitat Politècnica de València",
       "kind": "Equipo estudiantil",
       "scope": "Ciencia y tecnología",
+      "northeast": "roster",
+      "entry": ".upv-tarjeta",
+      "title": "a[href*='/entidades/adge/'][title] > h3",
+      "sections": ["Motor y aviación", "Asociaciones", "Cultural", "Diseño y arte", "Medioambiental y sostenibilidad"],
+      "section_kinds": {"Asociaciones": "Asociación estudiantil"},
+      "exclude": "^(?:Google Developer Groups|EUROAVIA|Ensamble Musical)\\b",
+      "enrich": ".",
       "city": "València"
     },
     {
@@ -65,7 +82,11 @@
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones de estudiantes",
       "city": "Zaragoza",
-      "web_only": true
+      "northeast": "roster",
+      "entry": "table.tabla2h tr",
+      "title": "td strong",
+      "web_cards": true,
+      "exclude": "\\bIEEE\\b|ingeniería sin fronteras"
     }
   ]
 }
