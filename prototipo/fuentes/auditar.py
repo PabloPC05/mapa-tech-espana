@@ -8,9 +8,9 @@ from urllib.parse import urljoin, urlsplit, unquote
 from urllib.request import urlopen
 
 if __package__:
-    from .event_schema import schema, when, registration
+    from .event_schema import COMMUNITY, activity_cutoff, schema, when, registration
 else:
-    from event_schema import schema, when, registration
+    from event_schema import COMMUNITY, activity_cutoff, schema, when, registration
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = 'http://127.0.0.1:8753/'
@@ -133,6 +133,8 @@ def audit(base=None, root=ROOT):
         doc = page(url)
         city_links.update(u for u in doc.links if u.startswith(agenda+'ciudades/'))
         visible = check(text(event['name']) in doc.body, url, 'nombre ausente')
+        if event.get('kind')==COMMUNITY:
+            check(text(COMMUNITY) in doc.body,url,'falta la marca de comunidad')
         if event.get('city'):
             visible &= check(text(event['city']) in doc.body, url, 'ciudad ausente')
         expected = schema(event, doc.canonicals[0] if doc.canonicals else None)
@@ -169,6 +171,9 @@ def audit(base=None, root=ROOT):
     check(len(domains) == 1, agenda, 'dominios canónicos inconsistentes')
     if data.get('schemaVersion')==2:
         org_ids=set()
+        communities=set()
+        future={e.get('organizationId') for e in rows if e.get('kind')==COMMUNITY and
+                e.get('start') and e['start']>=data['asOf']}
         for folder,field in [('organizaciones','organizations'),('startups','startups')]:
             index=page(origin+folder+'/')
             body=json.loads(read(origin+folder+'.json'))
@@ -181,9 +186,23 @@ def audit(base=None, root=ROOT):
                       target,'ficha sin enlace, nombre o fuente')
                 check(item['id'] not in seen and item['status']=='active' and item['verifiedAt'] and item['sources'],
                       target,'identidad o estado inválido')
+                if field=='organizations' and item.get('kind')==COMMUNITY:
+                    communities.add(item['id'])
+                    fields={field for source in item['sources'] for field in source['fields']}
+                    last=item.get('lastActivityAt') or ''
+                    check(item.get('city') and item.get('university') is None and text(COMMUNITY) in doc.body
+                          and {'city','activityDate','eligibility'}<=fields and
+                          (activity_cutoff(data['asOf'])<last<=data['asOf'] or item['id'] in future),
+                          target,'comunidad sin municipio o actividad, o atribuida a una universidad')
                 seen.add(item['id'])
             if field=='organizations':org_ids=seen
         for row in rows:
+            if row.get('kind')==COMMUNITY or row.get('organizationId') in communities:
+                fields={field for source in row['sources'] for field in source['fields']}
+                check(row.get('kind')==COMMUNITY and row.get('organizationId') in communities
+                      and row.get('city') and row.get('modality')=='presencial' and row.get('start')
+                      and row['eventState']=='confirmed' and row['eligibility']=='organizer'
+                      and {'start','city','modality','kind'}<=fields,agenda,'evento de comunidad sin acreditar')
             check(row.get('organizationId') in org_ids|{None} and row['status']=='active' and row['verifiedAt']
                   and row['sources'] and row['eligibility'] in ('organizer','audience','both'),agenda,'vínculo sin verificar')
     return dict(modo=base or 'disco', fecha=dt.datetime.now().astimezone().isoformat(timespec='seconds'),

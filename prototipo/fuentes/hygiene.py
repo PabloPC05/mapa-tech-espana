@@ -63,6 +63,7 @@ def undated_expired(row, today):
 def maintain(c,stamp,mail=None):
     from operacion import STALE_DAYS
     from student import TABLE
+    import comunidades_red
     today=local_day(stamp)
     when=stamp.isoformat()
     errors=[]
@@ -84,6 +85,7 @@ def maintain(c,stamp,mail=None):
         SELECT max(day) FROM activity WHERE organization_id=organizations.id AND day<=?)
         WHERE EXISTS(SELECT 1 FROM activity WHERE organization_id=organizations.id
                      AND day<=? AND day>coalesce(organizations.last_activity_at,''))""",(today,today))
+    comunidades_red.expire(c,today)
     c.execute("""UPDATE organizations SET status_reason=CASE WHEN julianday(verified_at)<=julianday(?)
                     THEN 'stale_verification' END
         WHERE status='active' AND status_reason='activity_unverified'

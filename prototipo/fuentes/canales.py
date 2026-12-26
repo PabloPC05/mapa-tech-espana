@@ -144,7 +144,7 @@ def save(c, src, item, doc, count=1):
     if old and canonical(old['source_url']) == canonical(item['url']):
         item['url'] = old['source_url']
     fields = {k:(v,doc[1]) for k,v in dict(eligibility='organizer', **item).items()
-              if k in ('eligibility','name','start','end','startAt','endAt','timezone','city','modality',
+              if k in ('eligibility','kind','name','start','end','startAt','endAt','timezone','city','modality',
                        'place','registration','sourceId','occurrence','organizer') and v is not None}
     if old:
         before = json.loads(old['payload'])

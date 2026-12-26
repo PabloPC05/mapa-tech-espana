@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+COMMUNITY = 'Comunidad tecnológica'
 MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
 STATES = {
     'confirmed': ('Confirmado', 'EventScheduled'),
@@ -17,6 +18,13 @@ SIGNUP = {
     'preregistration': 'Preinscripción', 'interest': 'Lista de interés',
     'soldout': 'Plazas agotadas', 'waitlist': 'Lista de espera',
 }
+
+
+def activity_cutoff(today):
+    """Fecha límite exclusiva para los últimos doce meses civiles."""
+    day = date.fromisoformat(today)
+    try:return day.replace(year=day.year-1).isoformat()
+    except ValueError:return day.replace(year=day.year-1,day=28).isoformat()
 
 
 def _zone(item):

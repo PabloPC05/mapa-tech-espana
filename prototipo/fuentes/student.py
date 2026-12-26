@@ -30,8 +30,8 @@ def key(*parts):
 def plain(node):
     return ' '.join(' '.join(node.stripped_strings).split())
 
-def document(url):
-    html,final=estilos.fetch(url,binary=True)
+def document(url, *, allow=None):
+    html,final=estilos.fetch(url,binary=True,**({'allow':allow} if allow else {}))
     if isinstance(html,bytes):
         encoding='iso-8859-15' if b'iso-8859-15' in html[:6000].lower() else 'cp1252' if re.search(br'charset=["\s\']*(?:iso-8859-1|windows-1252)',html[:6000],re.I) else 'utf8'
         html=html.decode(encoding,'replace')
@@ -49,7 +49,8 @@ def setup(c):
         'CREATE TABLE IF NOT EXISTS student_runs(revision TEXT PRIMARY KEY, published_at TEXT,counts TEXT)']:
         c.execute(sql)
 
-    import operacion,revision
+    import operacion,revision,comunidades_red
+    comunidades_red.setup(c)
     operacion.setup(c)
     turnos.setup(c)
     revision.setup(c)
@@ -99,6 +100,7 @@ def verify(c,kind,ident,doc,fields):
         revision=c.execute(f"""INSERT INTO revisions({col},status,reason,actor,payload)
             VALUES(?,'active','evidence','student',?)""",(ident,payload)).lastrowid
     c.executemany('INSERT OR IGNORE INTO revision_evidence VALUES(?,?)',[(revision,i) for i in ids])
+    return revision
 
 def university(c,name,url=None):
     if not name:return None
@@ -131,12 +133,15 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
     url,text,_=doc
     if not name or len(name)>170 or quote not in text:raise ValueError('Nombre de grupo sin respaldo')
     import directorio
+    import comunidades_red
+    if kind==comunidades_red.KIND:raise ValueError("Falta acreditar actividad de la comunidad")
     uid=university(c,uni)
     mid=town(c,city)
     anchors=directorio.backed(doc,links)
     site=next((x for x in anchors if directorio.kind(x)=='website'),None)
     ident=ident or directorio.identity(c,name,uid,mid,site,key(kind,uni,estilos.norm(name)))
     old=c.execute("SELECT * FROM organizations WHERE id=?",(ident,)).fetchone()
+    if old and old['kind']==comunidades_red.KIND:raise ValueError('Comunidad independiente')
     if old and old['status']=='archived':return ident
     if old and uid and old['university_id'] and uid!=old['university_id']:
         previous=c.execute('SELECT name FROM universities WHERE id=?',(old['university_id'],)).fetchone()
@@ -159,6 +164,11 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
             channel(c,ident,link,url)
     return ident
 
+def gdg_rows(soup):
+    script=next(x.string for x in soup.select('script') if x.string and 'localChapters =' in x.string)
+    return json.JSONDecoder().raw_decode(script,re.search(r'localChapters\s*=\s*',script).end())[0]
+
+
 def directories(c,src,doc):
     url,text,soup=doc
     kind=src['adapter']
@@ -169,8 +179,9 @@ def directories(c,src,doc):
     elif kind in ('ieee','upm','directory'):
         directorio.ingest(c,src,doc)
     elif kind=='gdg':
-        script=next(x.string for x in soup.select('script') if x.string and 'localChapters =' in x.string)
-        rows=json.JSONDecoder().raw_decode(script,re.search(r'localChapters\s*=\s*',script).end())[0]
+        import comunidades_red
+        rows=gdg_rows(soup)
+        comunidades_red.gdg_index(c,rows)
         confirmed=0
         for row in rows:
             if row.get('country')!='Spain' or not row.get('url','').startswith('https://gdg.community.dev/gdg-on-campus-'):continue
@@ -206,9 +217,9 @@ def read(src):
     try:return document(src['url'])
     except Exception as exc:return exc
 
-def each(c,sources,process):
+def each(c,sources,process,*,reader=None):
     import revision,evidencia
-    for src,doc in turnos.read(sources,read):
+    for src,doc in turnos.read(sources,reader or read):
         origin=dict(url=src['url'],adapter=src['adapter'])
         if not isinstance(doc,Exception):
             c.execute('SAVEPOINT one_source')
@@ -245,6 +256,12 @@ def startup(c,src,doc):
 
 def save_event(c,ident,item,org,doc,fields,*,continuity=None,from_channel=False):
     import seguimiento
+    if org:
+        import comunidades_red
+        if c.execute("SELECT 1 FROM organizations WHERE id=? AND kind=?",(org,comunidades_red.KIND)).fetchone():
+            if (item.get('kind')!=comunidades_red.KIND or item.get('modality')!='presencial'
+                    or not item.get('start') or not comunidades_red.municipality(c,item.get('city'))):
+                raise ValueError('Evento de comunidad sin convocatoria presencial acreditada')
     online=item.get('modality')=='online'
     unlocated=from_channel and org and item.get('start') and not item.get('city') and (
         isinstance(doc[2],str) or {'name','organizer','eligibility','start','end','url'} <= fields.keys())
@@ -315,7 +332,7 @@ def watch(c,src,doc):
 
 
 def refresh(c):
-    import operacion,revision,agregadores,noticias
+    import operacion,revision,agregadores,noticias,comunidades_red
     operacion.begin(c)
     c.commit()
     config=revision.approved(c,load())
@@ -329,16 +346,18 @@ def refresh(c):
     elapsed={}
     deferred=[]
     # Los grupos siguientes pueden aprovechar tiempo sobrante de los anteriores.
-    shares=dict(directories=.20,events=.27,startups=.30,watch=.38,channels=.65,
+    shares=dict(directories=.20,events=.27,startups=.30,watch=.38,comunidades=.43,channels=.65,
                 agregadores=.80,review=.83,noticias=1)
     for name,handler in [('directories',directories),('events',event),('startups',startup),
-                         ('watch',watch),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit),
+                         ('watch',watch),('comunidades',comunidades_red.refresh),('channels',channels),('agregadores',agregadores.refresh),('review',revision.revisit),
                          ('noticias',noticias.refresh)]:
         begin=monotonic()
         try:
             with turnos.until(started+turnos.SECONDS*shares[name]):
                 turnos.check()
-                if name in ('channels','agregadores','review','noticias'):handler(c,config)
+                if name=='comunidades':
+                    with turnos.until(begin+30):handler(c,config)
+                elif name in ('channels','agregadores','review','noticias'):handler(c,config)
                 elif name=='events':each(c,ediciones.sources(c,config),handler)
                 elif name=='directories':
                     import redes_eventos

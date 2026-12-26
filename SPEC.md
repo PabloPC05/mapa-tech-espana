@@ -4,15 +4,18 @@
 
 ## 1. Qué entra en el catálogo
 
-OSIX Action permite descubrir qué organizan los estudiantes, a qué grupos unirse y qué proyectos han creado. La unidad de cobertura es el municipio, en toda España, incluidas las islas, Ceuta y Melilla. Se medirá la cobertura observada por entidad, municipio, provincia y territorio. Una zona vacía significa «sin registros verificados».
+OSIX Action permite descubrir qué organizan los estudiantes y las comunidades tecnológicas locales, a qué grupos unirse y qué proyectos han creado. La unidad de cobertura es el municipio, en toda España, incluidas las islas, Ceuta y Melilla. Se medirá la cobertura observada por entidad, municipio, provincia y territorio. Una zona vacía significa «sin registros verificados».
 
 Se propone un único ámbito público `student`. Se detiene la ingesta generalista y se conserva el historial privado de los registros anteriores. La pertenencia al catálogo exige vínculo con España y una prueba positiva del criterio correspondiente.
 
 | Entidad | Criterio de publicación | Evidencia insuficiente |
 |---|---|---|
-| Organización | Colectivo liderado por estudiantes o capítulo estudiantil acreditado en un centro español. Incluye asociaciones, delegaciones, clubes de emprendimiento, GDG on Campus, IEEE Student Branches y equipos de Formula Student, robótica y CTF. | GDG de ciudad, patrocinador, universidad o departamento por sí solos. |
-| Evento | Convocatoria en España organizada por uno de esos colectivos **o** dirigida explícitamente a estudiantes, **o** cuya web declare un ambiente o público estudiantil o universitario, aunque admita a más personas. Una convocatoria online necesita vinculación expresa con España. | Celebrarse en un campus, ofrecer un descuento estudiantil o admitir a cualquiera. |
+| Organización estudiantil | Colectivo liderado por estudiantes o capítulo estudiantil acreditado en un centro español. Incluye asociaciones, delegaciones, clubes de emprendimiento, GDG on Campus, IEEE Student Branches y equipos de Formula Student, robótica y CTF. | Patrocinador, universidad o departamento por sí solos. |
+| Comunidad tecnológica | Grupo local abierto y sin ánimo de lucro, con municipio español acreditado. Organiza encuentros de tecnología, ciencia, creación digital o emprendimiento. Se exige una cita fechada de un encuentro propio en los últimos 12 meses o una convocatoria futura verificada. Incluye GDG de ciudad. | Empresa, academia, administración, coworking, red de contactos comerciales, capítulo inactivo o aparición en un directorio sin actividad. |
+| Evento | Convocatoria en España organizada por un colectivo estudiantil **o** dirigida explícitamente a estudiantes, **o** cuya web declare un ambiente o público estudiantil o universitario, aunque admita a más personas. Una convocatoria estudiantil online necesita vinculación expresa con España. De las comunidades locales entran únicamente los encuentros propios abiertos y presenciales en España. | Celebrarse en un campus, ofrecer un descuento estudiantil o admitir a cualquiera. |
 | Startup | Proyecto nacido en una universidad española, programa de emprendimiento universitario español o hackathon elegible, con al menos una persona fundadora acreditada como estudiante o graduada en los 24 meses anteriores al nacimiento del proyecto. | Aparecer en una incubadora, ganar un premio o tener una persona mentora universitaria sin acreditar el vínculo fundador. |
+
+Las comunidades y sus eventos llevan `kind="Comunidad tecnológica"`. La comunidad tiene `university=null` aunque una universidad preste el local. `OSIX_COMUNIDADES=0` oculta ambos en la publicación. Los capítulos universitarios mantienen el criterio estudiantil.
 
 Una universidad puede documentar una asociación. Un taller institucional solo entra por la vía de público estudiantil explícito. Se registra por separado quién organiza, quién patrocina y quién cede la sede. Las condiciones de origen de una startup se evalúan al nacer el proyecto. El seguimiento posterior mide si sigue activa. Si se desconoce el mes de graduación y el intervalo es ambiguo, se pide revisión.
 
@@ -115,7 +118,7 @@ Las siguientes páginas son puntos de partida públicos. La existencia de una p�
 
 | Prioridad | Fuentes iniciales | Información que se debe comprobar |
 |---|---|---|
-| A1 · Organizaciones nacionales | [Socios de RITSI](https://ritsi.org/socios/), [ramas estudiantiles de IEEE España](https://ieeespain.org/grupos/ramas-estudiantes/), [directorio GDG](https://gdg.community.dev/chapters/) limitado a capítulos universitarios españoles. | Nombre de la delegación o rama, centro, ciudad y enlaces propios. Comprobar el capítulo aunque la ciudad tenga otro GDG. |
+| A1 · Organizaciones nacionales | [Socios de RITSI](https://ritsi.org/socios/), [ramas estudiantiles de IEEE España](https://ieeespain.org/grupos/ramas-estudiantes/), [directorio GDG](https://gdg.community.dev/chapters/) con circuitos separados para campus y comunidades de ciudad en España. | Nombre de la delegación o rama, centro, ciudad y enlaces propios. Comprobar el capítulo aunque la ciudad tenga otro GDG. |
 | A2 · Directorios locales | [Asociaciones de Industriales UPM](https://www.industriales.upm.es/estudiantes/participacion-de-estudiantes/asociaciones-de-estudiantes/), [GPUL](https://gpul.org/sobre-nos/), directorios oficiales de asociaciones, clubes de emprendimiento y equipos técnicos de cada campus. | Identidad, vínculo estudiantil vigente, actividad y canales. Ampliar la lista por territorios con menor cobertura. |
 | A3 · Eventos | [HackUPC](https://hackupc.com/), [Captura a Bandeira](https://capturaabandeira.es/), [MLH](https://mlh.io/) y calendarios enlazados por las organizaciones. | Comprobar edición, público, fechas, inscripción, lugar y cancelaciones. Los agregadores generan candidatos que se contrastan con la convocatoria. |
 | A4 · Startups | [ActúaUPM](https://www.upm.es/UPM/SalaPrensa/Noticias?fmt=detail&id=728cf16ef0605810VgnVCM10000009c7648a____&prefmt=articulo), [IDEAS UPV](https://www.upv.es/entidades/ideas/informacion-challenge-campus-gandia/), [Emprèn UPC](https://www.upc.edu/emprenupc/es/empren-upc/empren-upc), [Compluemprende](https://www.ucm.es/compluemprende/premios-emprendimiento-ucm), [Explorer](https://explorerbyx.org/es/) y resultados oficiales de hackathones elegibles. | Proyecto, cohorte española, origen, etapa y condición de al menos un fundador. Localizar un listado estable por programa, incluidos USC Emprende y Santander X, antes de automatizarlo. |
@@ -138,7 +141,8 @@ Las siguientes páginas son puntos de partida públicos. La existencia de una p�
 |---|---|
 | Evento finalizado | Tras la última fecha local verificada, `event_state=past` y `status=archived`. Si solo se conoce el inicio de una edición de duración incierta, revisar antes de darla por terminada. |
 | Cancelación o aplazamiento | Cancelación acreditada, archivar y mostrar aviso de cambio hasta 30 días en la antigua URL. Aplazamiento, retirar la fecha del calendario y conservar el seguimiento. |
-| Organización inactiva | Tras más de 18 meses desde la última actividad verificada, `dormant` y `archived`. Una visita HTTP correcta no es actividad. Sin fecha fiable, revisar y mantener pendiente. Reactivar ante nueva actividad acreditada. |
+| Comunidad inactiva | Archivar al cumplir doce meses sin actividad propia y sin convocatoria futura. Reactivar con nueva evidencia. |
+| Organización estudiantil inactiva | Tras más de 18 meses desde la última actividad verificada, `dormant` y `archived`. Una visita HTTP correcta no es actividad. Sin fecha fiable, revisar y mantener pendiente. Reactivar ante nueva actividad acreditada. |
 | Startup | Solicitar reconfirmación cada seis meses a un contacto autorizado. Guardar solo el hash de un token aleatorio de un uso, con caducidad de 30 días. El enlace abre una pantalla de confirmación con un botón POST, para que una previsualización automática no reconfirme el proyecto. |
 | Web caída | Propuesta de tres fallos en días distintos, reinicio tras éxito. Bloqueos de acceso, límites de tasa y errores del rastreador no cuentan. Archivar solo si se agotó el plazo tras un envío aceptado sin respuesta **y** persisten los fallos. Si falta correo o web, revisión manual. |
 
@@ -172,7 +176,7 @@ Inspección de la copia local del 21 de diciembre. Las rutas siguientes son rela
 
 | Decisión | Propuesta de Fase 0 |
 |---|---|
-| Alcance | 100 % estudiantil en España. Archivar lo general fuera del catálogo. No mantener una segunda ingesta oculta. |
+| Alcance | Colectivos estudiantiles y comunidades tecnológicas locales en España. Archivar lo general fuera del catálogo. No mantener una segunda ingesta oculta. |
 | Eventos institucionales | Admitir solamente los que acrediten que se dirigen a estudiantes o que un colectivo estudiantil los organiza. |
 | Startups | Al menos una persona fundadora elegible al inicio del proyecto. Mantener el vínculo histórico al graduarse. |
 | Arquitectura y mapa | Python, SQLite y JSON estáticos versionados. MapLibre autoalojado y cartografía actual. Interfaz clara, mapa nocturno. |

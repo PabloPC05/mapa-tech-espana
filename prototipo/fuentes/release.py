@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
+import comunidades_red
 import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -35,10 +36,14 @@ def encoded(data):
 
 def rows(c):
     result={name:[] for name in FILES}
+    communities={r[0] for r in c.execute('SELECT id FROM organizations WHERE kind=?',(comunidades_red.KIND,))}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
             if table=='events' and r['status_reason']=='date_unconfirmed':continue
             ident=r['id']
+            community=(table=='organizations' and ident in communities or
+                       table=='events' and r['organization_id'] in communities)
+            if community and not comunidades_red.enabled():continue
             if not re.fullmatch('[a-zA-Z0-9_-]+',ident):raise ValueError('ID no válido')
             sources=defaultdict(set)
             for e in c.execute(f"SELECT * FROM evidence WHERE {singular}_id=?",(ident,)):
@@ -52,6 +57,9 @@ def rows(c):
             if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
+                if community:
+                    item['kind']=comunidades_red.KIND
+                    if r['modality']!='presencial' or not r['municipality_id'] or r['state']!='confirmed':continue
                 if excluded(c,r['id'],{**data,'name':r['name']}):continue
                 for field in ('type','city','url','nivel','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
@@ -113,7 +121,7 @@ def directory(root,kind,records,events):
     path=BASES[kind]+'/'
     groups=kind=='organizations'
     title='Organizaciones' if groups else 'Startups y proyectos'
-    subtitle='Encuentra un grupo de estudiantes y sigue sus próximas convocatorias.' if groups else 'Descubre proyectos nacidos en universidades y hackathones de España.'
+    subtitle='Encuentra colectivos estudiantiles y comunidades tecnológicas y sigue sus convocatorias.' if groups else 'Descubre proyectos nacidos en universidades y hackathones de España.'
     cards=[]
     for r in records:
         name=r['name'];slug=r['id']+'/'
@@ -122,6 +130,8 @@ def directory(root,kind,records,events):
         area=r.get('city') or r.get('programOrHackathon') or uni or 'España'
         cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"><small>{escape(tag)}</small><strong>{escape(name)} ↗</strong><span>{escape(area)}</span></a>')
         fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),('Municipio',r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
+        if tag==comunidades_red.KIND and r.get('lastActivityAt'):
+            fields.append(('Última actividad',r['lastActivityAt']))
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)
         links={v['url']:v['kind'].capitalize() for v in r.get('channels',[])}
         if r['website']:links[r['website']]='Sitio web'
@@ -146,6 +156,8 @@ def cancellations(c,stamp=None):
             AND EXISTS(SELECT 1 FROM evidence WHERE event_id=events.id AND field_path='eventState')""",(stamp.isoformat(),)):
         data=json.loads(r['payload'])
         if excluded(c,r['id'],{**data,'name':r['name']}):continue
+        if not comunidades_red.enabled() and c.execute('SELECT 1 FROM organizations WHERE id=? AND kind=?',
+                (r['organization_id'],comunidades_red.KIND)).fetchone():continue
         estilos.host(r['source_url'])
         result.append(dict(id=r['id'],name=r['name'],city=data.get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
@@ -185,6 +197,7 @@ INHERITED = timedelta(days=8)
 def explained(c,table,old,stamp):
     """Solo descontar bajas demostrables de la última publicación comparable."""
     ident=old['id']
+    if table in ('organizations','events') and old.get('kind')==comunidades_red.KIND and not comunidades_red.enabled():return True
     if table=='events' and excluded(c,ident,old):return True
     if table=='events' and old.get('verifiedAt') and old.get('end'):
         if hygiene.finished(old['end'],old.get('timezone'),stamp):return True
@@ -204,6 +217,11 @@ def explained(c,table,old,stamp):
     if table=='events' and row['state']=='cancelled':
         return proof('eventState','EventCancelled') or proof('eventState','cancelled')
     if table=='organizations' and reason=='no_activity':
+        if row['kind']==comunidades_red.KIND and row['activity_state']=='dormant':
+            day=row['last_activity_at']
+            if day and day<=comunidades_red.cutoff(hygiene.local_day(stamp)) and proof('activityDate',day):return True
+            return not day and any(explained(c,'events',dict(id=e[0]),stamp) for e in c.execute(
+                "SELECT id FROM events WHERE organization_id=? AND state='cancelled'",(ident,)))
         known=row['last_activity_at']==old.get('lastActivityAt') or c.execute(
             "SELECT 1 FROM activity WHERE organization_id=? AND day=?",(ident,row['last_activity_at'])).fetchone()
         return row['activity_state']=='dormant' and known and c.execute(
