@@ -59,7 +59,9 @@ def cards(layout, root, header):
     if layout == 'students':
         for block in root.select('article .libros'):
             title = block.select_one('p > strong')
-            if title and re.search(r'formula student|cohetería|maker club|desarrollo de software', plain(block), re.I):
+            if title and re.search(r'formula student|cohetería|maker club|desarrollo de software|'
+                                   r'asociación|organización sin ánimo de lucro|formado por estudiantes',
+                                   plain(block), re.I):
                 yield plain(title), block, None
     elif layout == 'social':
         table = header.find_next('table')
@@ -243,7 +245,7 @@ def ingest(c, src, doc):
                 or block.find_parent('form') is not header.find_parent('form')):
             continue
         seen.add(key)
-        if directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name):
+        if layout != 'students' and directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name):
             continue
         quote = plain(block) if layout == 'centres' else name
         contacts = [] if register or a else list(fields(layout, block, url, name))

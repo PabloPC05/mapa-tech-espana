@@ -7,7 +7,8 @@
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones",
       "webIndex": "list",
-      "city": "Fuenlabrada"
+      "city": "Fuenlabrada",
+      "registry": "lines"
     },
     {
       "adapter": "directory",
@@ -16,7 +17,8 @@
       "kind": "Asociación estudiantil",
       "scope": "ETS DE INGENIERIA Y DISEÑO INDUSTRIAL",
       "webIndex": "panels",
-      "city": "Madrid"
+      "city": "Madrid",
+      "registry": "panels"
     },
     {
       "adapter": "directory",
@@ -26,7 +28,8 @@
       "scope": "Nuestras asociaciones",
       "webIndex": "headings",
       "city": "Leganés",
-      "tab": "Leganés"
+      "tab": "Leganés",
+      "registry": "tabs"
     },
     {
       "adapter": "directory",
@@ -35,7 +38,9 @@
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones de alumnos",
       "webIndex": "headings",
-      "city": "Móstoles"
+      "city": "Móstoles",
+      "registry": "titles",
+      "selector": "[itemprop=\"articleBody\"] > h2"
     },
     {
       "adapter": "directory",
@@ -44,6 +49,7 @@
       "kind": "Asociación estudiantil",
       "scope": "Delegaciones de Alumnos y Asociaciones",
       "webIndex": "cells",
+      "registry": "cells",
       "city": "Valladolid"
     },
     {
@@ -53,7 +59,9 @@
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones de estudiantes",
       "webIndex": "headings",
-      "city": "Burgos"
+      "city": "Burgos",
+      "registry": "titles",
+      "selector": ".news-container > h2"
     },
     {
       "adapter": "directory",
@@ -79,6 +87,7 @@
       "kind": "Asociación estudiantil",
       "scope": "ASOCIACIONES TECNOLóGICAS",
       "webIndex": "logos",
+      "allSubjects": true,
       "campusIndex": "cartagena",
       "city": "Cartagena"
     }

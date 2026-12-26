@@ -6,6 +6,7 @@
       "university": "Universidad Complutense de Madrid",
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones activas por centros",
+      "allSubjects": true,
       "campusIndex": "complutense",
       "city": "Madrid"
     },
@@ -76,6 +77,7 @@
       "university": "Universidad de Granada",
       "kind": "Delegación de estudiantes",
       "scope": "Delegaciones de Centro",
+      "allSubjects": true,
       "campusIndex": "granada"
     },
     {
@@ -84,6 +86,7 @@
       "university": "Universidad de Las Palmas de Gran Canaria",
       "kind": "Delegación de estudiantes",
       "scope": "Delegaciones de Estudiantes",
+      "allSubjects": true,
       "campusIndex": "palmas"
     },
     {
@@ -101,6 +104,7 @@
       "university": "Universidad Francisco de Vitoria",
       "kind": "Asociación estudiantil",
       "scope": "Innovación, empresa y tecnología",
+      "allSubjects": true,
       "campusIndex": "sociedades"
     },
     {
@@ -119,6 +123,8 @@
       "scope": "Asociaciones de Alumnos",
       "campusIndex": "named",
       "selector": "li > a[href]",
+      "allSubjects": true,
+      "listSelector": "article .single_content > ul > li",
       "label": "Asociación Acho UEx"
     },
     {
@@ -137,6 +143,7 @@
       "university": "Universidad Pablo de Olavide",
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones en la UPO",
+      "allSubjects": true,
       "campusIndex": "olavide"
     },
     {
