@@ -19,6 +19,7 @@ import ediciones
 import estilos
 import evidencia
 import geografia
+import menciones
 import panorama
 from organizaciones import REGIONES
 import plataformas
@@ -95,6 +96,14 @@ def campus_scope(name,text,row,mark,organizations):
         key = (estilos.norm(str(organizer.get('name'))),canales.canonical(organizer['url']))
         if organizations.get(key):
             return ('organizer',ediciones.Markup(mark.raw,mark.selector+'.organizer')),organizations[key]
+    for entry in organizer if isinstance(organizer,list) else [organizer]:
+        if not isinstance(entry,dict) or entry.get('@type')!='Organization':continue
+        if found:=menciones.organizer(conectores.clean(entry.get('name')),organizations,structured=True):
+            return ('organizer',ediciones.Markup(mark.raw,mark.selector+'.organizer')),found[0]
+    for part in (description,text):
+        if found:=menciones.organizer(part,organizations,title=name):
+            quote = ediciones.Markup(mark.raw,mark.selector+'.description') if part==description else found[1]
+            return ('organizer',quote),found[0]
     if row.get('audience'):
         scope = ediciones.eligibility({},'',({'audience':row['audience']},mark),name)
         if scope and not ediciones.OPEN.search(description):return scope,None
@@ -116,7 +125,7 @@ def campus_scope(name,text,row,mark,organizations):
 # salvo que la ficha lo reserve a otro público. Decisión de alcance de la ronda 4.
 RESERVED = re.compile(
     r'\b(?:(?:dirigid[ao]s?|destinad[ao]s?|orientad[ao]s?|pensad[ao]s?|formaci[oó]n|exclusiv[ao](?:mente)?|solo|sólo|adreçad[ae]s?|'
-    r'invita(?:n|mos)?|convoca(?:n|mos)?|destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
+    r'invita(?:n|mos)?|convoca(?:n|mos)?|ofrece(?:mos|n)?|destinatari[oa]s?:?|público objetivo:?)(?: (?:exclusivamente|especialmente|principalmente|al?|para|els?|los|las|el|la|les|de|del)){0,4} '
     r'(?:profesor\w*|professor\w*|docentes?|PDI|PAS|PTGAS|personal|investigador\w*|doctorand\w*|empresas?|empresari\w*|profesionales|professionals|'
     r'directiv\w*|emplead\w*|egresad\w*|alumni|antigu\w*|mayores|familias|escolares|colegios|orientadores|periodistas|personas en puestos|responsables de|abogad\w*|médic\w*|sanitari\w*)|'
     r'(?:exclusiv[ao]|solo|sólo) (?:para )?(?:invitad\w+|soci\w+|miembros)|(?:por|con) invitación|'
@@ -149,7 +158,7 @@ def campus_open(url,name,text):
         return dict(eligibility=('audience',ediciones.Markup(url,'agenda de la universidad')))
 
 
-def symposium_html(c,doc):
+def symposium_html(c,doc,organizations=None):
     """Ficha breve de Symposium. El calendario sin año solo sirve para contrastar la fecha."""
     url,_,soup = doc
     blocks = soup.select('ul.ag_event')
@@ -173,7 +182,7 @@ def symposium_html(c,doc):
     campus = re.search(r'\bCampus de ([\w -]+)$',place_label,re.I)
     city = geografia.CITY_KEYS.get(estilos.norm(campus[1])) if campus else None
     if not city or campus[0] not in text:return
-    # La atribución y un enlace al dominio exclusivo del colectivo deben coincidir.
+    # Preferir el enlace propio. Sin él, exigir nombre inequívoco dentro de la universidad.
     labels = [student.plain(p) for p in description.select('p') if student.plain(p).startswith('Organiza:')]
     if len(labels)!=1:return
     label = labels[0].partition(':')[2].strip()
@@ -190,6 +199,9 @@ def symposium_html(c,doc):
         aliases = names+[re.sub('Artificial Intelligence','AI',n,flags=re.I) for n in names]
         if estilos.norm(label) in {estilos.norm(n) for n in aliases}:
             found[ident] = org[0],ediciones.Markup(str(anchor),'.ag_description a[href]')
+    if not found and (match:=menciones.organizer(labels[0],organizations)):
+        (ident,organizer),quote = match
+        found[ident] = organizer,quote
     if len(found)!=1:return
     ident,(organizer,proof) = found.popitem()
     item = dict(name=name,url=url,start=day.start,end=day.end,city=city,type=panorama.category(name))
@@ -347,12 +359,12 @@ def structured(soup,url):
     return next(iter(found.values()),(None,None))
 
 
-def dates(text,body,row,mark):
+def dates(text,body,row,mark,*,past=False):
     if row and row.get('startDate'):
         start = descubrir.iso_day(row['startDate'])
         end = descubrir.iso_day(row.get('endDate',row['startDate']))
         if not start or not end or end<start:raise ediciones.Conflict('invalid_dates')
-        if end<str(descubrir.today()):raise ediciones.Conflict('past')
+        if not past and end<str(descubrir.today()):raise ediciones.Conflict('past')
         ld = row,mark,start,end
     else:ld = None
     # Un <time> sin semántica puede ser la publicación de la noticia.
@@ -448,8 +460,11 @@ INCIDENTAL = re.compile(
     r'asistieron|participaron|asistentes a la anterior|pasad[ao]|anterior|no|not|sin ser)\b',re.I)
 
 
-def news_scope(body,text,organizations):
-    """El rol y el enlace del organizador deben corresponder al mismo colectivo verificado."""
+def news_scope(body,text,organizations,title=""):
+    """Exigir el rol junto al nombre local inequívoco o al enlace verificado del grupo."""
+    if found:=menciones.organizer(text,organizations,title=title):
+        (ident,name),quote = found
+        return dict(eligibility=('organizer',quote),organizationId=(ident,quote),organizer=(name,quote))
     for a in body.select('a[href^="https://"]'):
         name = student.plain(a)
         org = organizations.get((estilos.norm(name),canales.canonical(a['href'])))
@@ -459,7 +474,8 @@ def news_scope(body,text,organizations):
         if sentence.count(name)!=1:continue
         left = re.split(r'[.;!?]',sentence.partition(name)[0])[-1]
         m = re.search(r'\b(?:co)?organiza(?:n|d[ao]s? por|n?:)\s+[^.;]{0,135}$',left,re.I)
-        if re.search(r'patrocin|apoyo|colabora|gracias|\bno\b',left,re.I):continue
+        right = re.split(r'[.;!?]',sentence.partition(name)[2])[0]
+        if menciones.PREVIOUS.search(left+' '+right) or menciones.OTHER_ROLE.search(left) or re.search('gracias',left,re.I):continue
         if m:quote = m[0]+name
         elif m:=re.match(r' (?:co)?organiza(?:n|rá)?\b',sentence.partition(name)[2],re.I):
             quote = name+m[0]
@@ -556,7 +572,7 @@ def news_place(url,title,text,body,footers,scope):
     return None,dict(country=('ES',country[0]),modality=('presencial',physical[0] if physical else venue))
 
 
-def extract(doc,edition=None,*,campus=False,organizations=None):
+def extract(doc,edition=None,*,campus=False,organizations=None,past=False):
     """Construir la ficha y sus citas sin recibir ningún dato del índice."""
     url,_,soup = doc
     if estilos.host(url) in (plataformas.ADA,plataformas.MADRID,plataformas.CANTABRIA):
@@ -610,7 +626,7 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     if CANCELLED.search(student.plain(soup)):return
     ld = (row,mark) if row else None
     if campus:
-        result = campus_scope(name,text,row,mark,organizations or {})
+        result = campus_scope(name,text,row,mark,organizations if organizations is not None else {})
         if not (result and result[0]) and 'OfflineEventAttendanceMode' in str(row.get('eventAttendanceMode')):
             fallback = campus_open(url,name,description+' '+text)
             if fallback:result = fallback['eligibility'],None
@@ -625,7 +641,7 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
         target = re.search(r'¿A quién va dirigido\?[\s\u200b]*'+ediciones.STUDENTS+r'\b',text,re.I)
         if target:scope = 'audience',target[0]
         elif not re.search(r'\b'+ediciones.STUDENTS+r'\b',text,re.I):return
-    d = dates(text,body,row,mark)
+    d = dates(text,body,row,mark,past=bool(past and campus and org))
     if campus and d:
         # Una errata de año coloca el acto a varios cursos vista.
         if d.start>str(descubrir.today()+timedelta(days=450)):return
@@ -667,8 +683,8 @@ def extract(doc,edition=None,*,campus=False,organizations=None):
     return item,fields,missing
 
 
-def verified_organizations(c):
-    organizations = {}
+def verified_organizations(c,url=None):
+    organizations = menciones.Catalog(c,url)
     for ident,name,website in c.execute("""SELECT id,name,website FROM organizations
             WHERE status='active' AND verified_at IS NOT NULL AND website IS NOT NULL"""):
         key = estilos.norm(name),canales.canonical(website)
@@ -677,12 +693,12 @@ def verified_organizations(c):
 
 
 def ingest(c,doc,blocked=(),edition=None,*,campus=False):
-    organizations = verified_organizations(c) if campus else {}
+    organizations = verified_organizations(c,doc[0]) if campus else {}
     try:
-        if campus and doc[2].select_one('ul.ag_event'):result = symposium_html(c,doc)
+        if campus and doc[2].select_one('ul.ag_event'):result = symposium_html(c,doc,organizations)
         elif campus:
             from campus import detail
-            result = detail(doc,organizations)
+            result = detail(doc,organizations,past=True)
         else:result = extract(doc,edition)
     except ediciones.Conflict:return 'discarded'
     if not result:return 'discarded'
@@ -734,6 +750,12 @@ def save(c,doc,result,blocked=(),*,campus=False):
     org = fields.get('organizationId',(None,))[0]
     key = canales.canonical(item['url'])
     if key in blocked:return 'duplicate'
+    if item.get('end') and item['end']<str(descubrir.today()):
+        if org and (not missing or tuple(missing)==('location',)):
+            import prosa
+            dates = ediciones.Dates(item['start'],item['end'],fields['start'][1])
+            prosa.activity(c,org,doc,item['name'],fields['organizationId'][1],dates,name_quote=fields['name'][1])
+        return 'discarded'
     matches = []
     for old in c.execute("""SELECT id,name,start,end,source_url,status,status_reason,organization_id,
                          json_extract(payload,'$.seriesId') series_id,

@@ -48,6 +48,10 @@ FIELD = re.compile(r'inform[áàa]ti|comput|teleco|industri|polit[eéè]cn|matem
 UNIT = re.compile(r'^(?:[\w-]*empr(?:en|èn)\w*|(?:oficina|centro|unidad|club|servicio|programa|'
                   r'empleo|empleabilidad|innovación|prácticas|\w{2,9}) [^./]{0,40}empr[éeè]n\w*|'
                   r'(?:\w+ )?(?:joven|jove|preuniversitari[oa]s?)|entrepreneurship)\b',re.I)
+STUDENT_SECTION = re.compile(
+    r'(?:asociacionismo|associacionisme|asociaciones|associacions|asociacións|'
+    r'(?:delegaci[oó]n?(?: general)?|consejo|consell|consello)(?= ))'
+    r"(?: (?:de |do |d[’']|del |da )?(?:estudia\w*|estuda\w*|alum\w*))?",re.I)
 CENTRE = re.compile(r'^(?:c[áà]tedras?$|c[áà]tedra[s]? (?:de )?(?:ciber|inform|tecnol|inteligencia)|'
                     r'(?:web del )?par(?:que|c) cient.fic|centros? de investigaci.n|centro .*\bTIC\b)',re.I)
 WEBSITE = re.compile(r'^(?:ir a (?:la )?|visitar |acceder a )?(?:p[áà]g(?:ina)?\.? |sitio |lloc )?web'
@@ -225,7 +229,14 @@ def branches(base,soup,role=''):
         if not label or len(label)>145:continue
         url = link(base,node['href'])
         if not url or not related(base,url):continue
-        if re.search(r'/(?:20\d\d|grados|titulaciones|fps|departamento-[^/]+|masters?|masteres|doctorado|masters-y-postgrados|noticias?)(?:/|$)',url,re.I):continue
+        if re.search(r'/(?:20\d\d|grados|titulaciones|fps|departamento-[^/]+|masters?|masteres|doctorado|masters-y-postgrados)(?:/|$)',url,re.I):continue
+        if STUDENT_SECTION.fullmatch(label) and domain(base) in campuses():
+            # No abrir directorios de asociaciones estáticos ni otra copia de la portada.
+            if (estilos.host(base)!=estilos.host(url) or
+                    re.search(r'/(?:actividades|agenda|noticias|eventos|actualidad|noticies|activitats)/',url)):
+                yield 'students',url
+            continue
+        if re.search(r'/noticias?(?:/|$)',url,re.I):continue
         if role in ('school','site'):
             if role=='school' and (WEBSITE.fullmatch(label) or (label.startswith(('http://','https://','www.'))
                     and estilos.host(url) in label and not urlsplit(url).path.strip('/'))):
@@ -380,6 +391,9 @@ def editorial(soup):
         value = node.get('content') or node.get('datetime') or student.plain(node)
         iso = descubrir.iso_day(value[:10])
         if not iso:iso = next((str(a) for _,a,b in ediciones.intervals(value) if a==b),None)
+        if not iso and (short:=re.fullmatch(r'(\d{1,2}) (gen|febr|set|des)\.?,? (20\d\d)',value,re.I)):
+            month = {'gen':1,'febr':2,'set':9,'des':12}[short[2].lower()]
+            iso = descubrir.iso_day(f'{short[3]}-{month:02}-{int(short[1]):02}')
         if iso:dates[iso] = ediciones.Markup(str(node),'fecha de publicación')
     for node in soup.select('script[type="application/ld+json"]'):
         raw = str(node.string or '')
@@ -594,7 +608,8 @@ def participants(text):
 
 
 def audience(url,title,text,body,organizations,signals):
-    scope = agg.news_scope(body,text,organizations) or participants(text)
+    if organizations is None:organizations = {}
+    scope = agg.news_scope(body,text,organizations,title) or participants(text)
     if scope:return scope
     if not signals.practice or not cobertura.institution(None,url):return
     if agg.RESERVED.search(text) or agg.ADMISSION.search(title) or RESTRICTED.search(text):return
@@ -606,7 +621,12 @@ def labelled_venue(text):
     cities = {}
     for m in re.finditer(r'\b(?:en el|en un|al) [Cc]ampus de ([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]+)(?=[.,;]|$)',text):
         if city:=agg.geografia.CITY_KEYS.get(estilos.norm(m[1])):cities[city] = m[0]
-    pattern = (r'(?:\b(?:[Ll]ugar|[Dd]ónde)\s*[:?]? |\b[Ss]ede\s*: |'
+    for m in re.finditer(r'\b(?:Lugar|Lloc|Dirección|Adreça)\s*:? [^;!?]{1,125}?\b(\d{5}) +([A-ZÀ-Ý][\w-]+)(?=[,.]|$)',text):
+        city = agg.geografia.CITY_KEYS.get(estilos.norm(m[2]))
+        if city and (possible:=agg.geografia._POSTAL.get(m[1])):
+            if city not in possible:return
+            cities[city] = m[0]
+    pattern = (r'(?:\b(?:[Ll]ugar|[Dd]ónde|On)\s*[:?]? |\b[Ss]ede\s*: |'
                r'\ben (?:el |la )?(?=Facultad|Escuela|Campus|ETSI)|'
                r'\b[Pp]resencial en )[^.;!?]{0,88}?'
                r'(?:\(| · |, |\bCampus de |\bETSI\w* de )([A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*(?: [A-ZÁÉÍÓÚÀ][\wÀ-ÿ-]*){0,2})'
@@ -632,10 +652,10 @@ def phase_place(url,title,text,body,footer,scope):
     labelled = labelled_venue(text)
     if place and place[0] and labelled and labelled[0]!=place[0]:
         raise ediciones.Conflict('ambiguous_location')
-    return labelled or place or local_venue(url,text,footer)
+    return labelled or place or local_venue(url,text,footer,organizer='organizationId' in scope)
 
 
-def local_venue(url,text,footers):
+def local_venue(url,text,footers,*,organizer=False):
     """El censo y la sede acreditan país. Nunca trasladar la dirección del rectorado."""
     if agg.ONLINE.search(text) or re.search(r'\b(?:extranjero|en el exterior|abroad|'
                                            r'(?:celebrará|desarrollará|modalidad) (?:online|virtual|en línea|a distancia))\b',text,re.I):return
@@ -662,12 +682,14 @@ def local_venue(url,text,footers):
         # referencias al convocante. Un edificio genérico requiere uso locativo.
         score = 3 if re.search(r'\b(?:lugar|lloc|dónde|kokapena|acog\w*|acoll\w*|albergar\w*)\b|📍',quote,re.I) else 0
         if re.search(r"\b(?:en|na|no|a|at|in) (?:la |el |l[’']|the )?$",left,re.I):score += 3
+        if organizer and not score:continue
         if not score and not re.search(r'\b(?:convoca\w*|invita\w*|organiza\w*|organitz\w*|presencial)\b',quote,re.I):continue
         institution = re.search(r'\bUniversi(?:dad|tat|dade)(?: Polit[eèé]cnica)? (?:de |da |d[’\'])([A-ZÁÉÍÓÚÀ][\w-]+)',quote)
         if institution and agg.geografia.CITY_KEYS.get(estilos.norm(institution[1])):
             sites.append((score,quote,quote))
         elif known and (not re.fullmatch(r'universi\w*|campus',m[0],re.I)
-                      or re.search(r'\b(?:acog\w*|acoll\w*|celebr\w*|tindrà lloc|organiza\w*|convoca\w*|invita\w*)\b',quote,re.I)):
+                      or re.search(r'\b(?:acog\w*|acoll\w*|celebr\w*|tindrà lloc|organiza\w*|convoca\w*|invita\w*)\b',quote,re.I)
+                      or re.search(r'\b(?:Lugar|Lloc): Campus [A-ZÀ-Ý][\w-]+ [A-Z]{2,8}\b',quote)):
             sites.append((score,quote,ediciones.Markup(url,'centro universitario español')))
     if sites:
         _,quote,country = max(sites,key=lambda site:site[0])
@@ -710,7 +732,7 @@ def article_text(body,original):
     return ''.join(parts)
 
 
-def assess(doc,day,label='',organizations=None,*,article=None):
+def assess(doc,day,label='',organizations=None,*,article=None,past=False):
     """Ficha completa, Candidate para revisión o None ante veto o asunto ajeno."""
     url,original,soup = doc
     if article is None:
@@ -754,8 +776,9 @@ def assess(doc,day,label='',organizations=None,*,article=None):
         campus = bool(event.get('url') and (not body.find('h1') and not body.find('article')
                       or cobertura.institution(None,url) and isinstance(event.get('name'),str)
                       and estilos.norm(event['name'])==estilos.norm(title)))
-        result = agg.extract(doc,campus=campus,organizations=organizations)
-        if result and not result[2] and result[0]['start']>max(day or '',str(descubrir.today())):
+        result = agg.extract(doc,campus=campus,organizations=organizations,past=past)
+        if result and not result[2] and result[0]['start']>(day or '') and (
+                result[0]['start']>str(descubrir.today()) or past and result[0]['end']<str(descubrir.today())):
             item,fields,_ = result
             if campus and not classify(item['name'],str(event.get('description',''))).practice:
                 if isinstance(fields['eligibility'][1],ediciones.Markup) and fields['eligibility'][1].raw==url:return
@@ -765,11 +788,12 @@ def assess(doc,day,label='',organizations=None,*,article=None):
             return result
         return
     if signals.score<1:return
-    scope = audience(url,title,text,body,organizations or {},signals)
+    scope = audience(url,title,text,body,organizations,signals)
     if not scope and (agg.RESERVED.search(text) or RESTRICTED.search(text)):return
     # La cabecera puede estar fuera del article. No combinar citas de nodos disjuntos.
     dated = text if text.startswith(title) else title+'\n'+text
-    dates,conflict = fechas.choose(dated,day,proof,title,fechas.marked_dates(body,title))
+    dates,conflict = fechas.choose(dated,day,proof,title,fechas.marked_dates(body,title),
+                                  past=bool(past and scope and 'organizationId' in scope))
     if conflict:return
     place = phase_place(url,title,text,body,footer,scope or {})
     if dates:
@@ -849,6 +873,7 @@ def candidate(kind,href,label):
     if not label or len(label)>350:return False
     if topic(label):return True
     if NOISE.search(label) or REPORT.search(label) or agg.REPORT.search(label):return False
+    if re.search(r'\bjornadas de formación (?:de|para) representantes\b',label,re.I):return True
     if re.search(r'/eventos?/',href or '') and TECH.search(label):return True
     if re.search(r'\btaller\b',label,re.I):
         return bool(kind=='agenda' or re.search(r'/actividades/',href or '')
@@ -856,11 +881,26 @@ def candidate(kind,href,label):
     return bool(re.search(r'\b(?:regresa|vuelve|nueva edici[oó]n)\b.{0,32}\bcampus\b.{0,60}\binnovaci[oó]n\b',label,re.I))
 
 
+def student_index(c,source,doc):
+    """Reutilizar la agenda que ya ha leído el canal verificado de un grupo del campus."""
+    url,_,soup = doc
+    if not re.search(r'/(?:actividades|agenda|eventos|noticias|noticies|activitats|events)/?$',urlsplit(url).path):return
+    university = cobertura.institution(None,url)
+    if not university or cobertura.lookup()[1].get(estilos.norm(source['university']))!=university:return
+    setup(c)
+    index(c,dict(kind='students',depth=0),url,soup,())
+
+
 def index(c,row,url,raw,maps):
     kind = row['kind']
     if kind=='home':
         role = row['title'] if 'title' in row.keys() else ''
-        if role not in ('directory','structure'):
+        if role=='students':
+            # Solo el tablón de la sección. Los mapas y el RSS suelen ser los del portal entero.
+            for k,target in channels(url,raw).items():
+                if k in ('html','agenda') and target.startswith(url.rstrip('/')+'/'):
+                    enqueue(c,target,k,url)
+        elif role not in ('directory','structure'):
             for k,target in channels(url,raw,maps).items():
                 enqueue(c,target,k,url)
             # En algunas escuelas coexisten prensa y un tablón del alumnado.
@@ -871,7 +911,7 @@ def index(c,row,url,raw,maps):
                 if target and related(url,target):
                     enqueue(c,target,'html',url)
                     break
-        if row['depth']<4:
+        if row['depth']<4 and role!='students':
             legacy = 0
             for child,target in dict.fromkeys(branches(url,raw,role)):
                 if child=='centre':
@@ -881,6 +921,8 @@ def index(c,row,url,raw,maps):
         if role in ('directory','structure'):return 'index'
     count = 0
     for child,href,label,day in entries(kind,url,raw):
+        if kind=='students' and (child!='article' or not re.search(
+                r'/(?:noticias?|eventos?|actividades|noticies|activitats|events?)/',href,re.I)):continue
         if child=='article' and not candidate(kind,href,label):continue
         if not (target:=link(url,href)) or not related(url,target):continue
         if child=='archive':
@@ -926,8 +968,18 @@ def detail(c,row,doc,blocked):
         sites = sites[:1]
         for target in sites:enqueue(c,target,'series',url,0,title)
         if day and day>str(descubrir.today()):return 'lead' if sites else 'discarded'
-        organizations = agg.verified_organizations(c) if body.select_one('a[href^="https://"]') else {}
-        result = save(c,doc,notice(doc,day,row['title'],organizations,article=(title,body,stamps)),blocked)
+        organizations = agg.verified_organizations(c,url)
+        result = assess(doc,day,row['title'],organizations,article=(title,body,stamps),past=True)
+        if isinstance(result,Candidate):
+            # La sede es obligatoria para publicar, no para acreditar una actividad cerrada.
+            if (result.missing==('location',) and result.dates[1]<str(descubrir.today())
+                    and 'organizationId' in result.scope and title in text):
+                import prosa
+                ident,quote = result.scope['organizationId']
+                start,end,fields = result.dates
+                prosa.activity(c,ident,doc,title,quote,ediciones.Dates(start,end,fields['start'][1]))
+            result = None
+        result = save(c,doc,result,blocked)
         return 'lead' if sites and result=='discarded' else result
 
     if day and day>str(descubrir.today()):return 'discarded'

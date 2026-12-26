@@ -38,14 +38,14 @@ def replay_day(soup):
     return str(date.fromisoformat(first)-timedelta(days=60)) if first else '2025-01-01'
 
 
-def extract(c,url,raw,own):
+def extract(c,url,raw,own,clock=None):
     def page():
         return BeautifulSoup(raw.decode('utf-8','replace'),'html.parser')
 
     soup = page()
     # Ensayo de extracción de la página en su fecha editorial, sin atribuir
     # disponibilidad histórica a fichas sin fecha. Los cortes los mide ciego_not.
-    day = replay_day(soup)
+    day = clock or replay_day(soup)
     with (patch.object(descubrir,'today',return_value=date.fromisoformat(day)),
           patch.object(student,'now',return_value=day+'T12:00:00+00:00'),
           patch.object(seguimiento,'today',return_value=day)):
@@ -70,7 +70,7 @@ def measure(c,rows,folder):
         raw = (folder/digest).read_bytes()
         if sha256(raw).hexdigest()!=digest:raise ValueError('Ha cambiado '+row['url'])
         c.execute('SAVEPOINT page')
-        extract(c,row['url'],raw,row['clase']=='propia')
+        extract(c,row['url'],raw,row.get('clase')=='propia',row.get('reloj'))
         events = release.rows(c)['events']
         c.execute('ROLLBACK TO page')
         c.execute('RELEASE page')
@@ -91,7 +91,7 @@ def measure(c,rows,folder):
 
 if __name__=='__main__':
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('muestra',choices=('desarrollo','reservado','p4'))
+    parser.add_argument('muestra',choices=('desarrollo','reservado','p4','e2'))
     parser.add_argument('capturas',type=Path)
     parser.add_argument('base',type=Path)
     args = parser.parse_args()

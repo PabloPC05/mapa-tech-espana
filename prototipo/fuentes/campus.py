@@ -291,10 +291,12 @@ def pairs(body,labels):
             yield student.plain(value)
 
 
-def labelled_dates(body,text,title):
+def labelled_dates(body,text,title,*,past=False):
     # Sin inferencias editoriales. La fecha rotulada y la de la prosa deben coincidir.
     dates = {}
-    if schedule:=noticias.schedule(text,None,None):
+    schedule,conflict = noticias.fechas.choose(text,None,None,past=past)
+    if past and conflict:return
+    if schedule:
         start,end,fields = schedule
         dates[start,end] = fields
     labels = list(pairs(body,'Fecha|Fecha del evento'))
@@ -306,7 +308,7 @@ def labelled_dates(body,text,title):
         intervals = list(ediciones.intervals(label))
         if not intervals:return
         for match,a,b in intervals:
-            if a<=descubrir.today() or match[0] not in text:return
+            if (a<=descubrir.today() and not (past and b<descubrir.today())) or match[0] not in text:return
             key = str(a),str(b)
             dates[key] = dict(start=(key[0],match[0]),end=(key[1],match[0]))
     if len(dates)!=1:return
@@ -330,11 +332,11 @@ def venue_label(url,soup):
         return None,dict(country=('ES',value),modality=('presencial',value))
 
 
-def detail(doc,organizations):
+def detail(doc,organizations,*,past=False):
     """Nunca completar una ficha con la tarjeta, la fecha editorial ni el pie de otra."""
     url,original,soup = doc
     if agg.structured(soup,url)[0]:
-        return agg.extract(doc,campus=True,organizations=organizations)
+        return agg.extract(doc,campus=True,organizations=organizations,past=past)
     for node in soup.select('nav,aside,footer,.related,.sidebar,.breadcrumb,[role=navigation]'):
         node.decompose()
     if single:=soup.select_one('.elementor-location-single'):
@@ -358,7 +360,7 @@ def detail(doc,organizations):
             or re.search(r'\b(?:multisede|multicampus|varias sedes|h[ií]brid[oa]|dos sesiones|curso de pago|'
                          r'(?:precio|coste|tarifa|matrícula|inscripción)\b[^.]{0,20}[1-9]\d*\s*(?:€|euros))',text,re.I)):return
     if re.search(r'\bcurso\b',title,re.I) and not re.search(r'gratuit[ao]|sin coste',text,re.I):return
-    scope = agg.news_scope(body,text,organizations)
+    scope = agg.news_scope(body,text,organizations,title)
     if not scope:
         for sentence in re.split(r'(?<=[.!?;])\s+',text):
             if re.search(r'\b(?:no|anterior|pasad[ao]|beca|primaria|infantil|créditos?|tarifa|descuento)\b',sentence,re.I):continue
@@ -367,7 +369,7 @@ def detail(doc,organizations):
                 break
     if not scope and not agg.ONLINE.search(text):scope = agg.campus_open(url,title,text)
     if not scope or title not in original:return
-    schedule = labelled_dates(body,text,title)
+    schedule = labelled_dates(body,text,title,past=past and "organizationId" in scope)
     if not schedule:return
     start,end,fields = schedule
     for m,a,b in ediciones.intervals(text):

@@ -1,6 +1,6 @@
 """Fechas de prensa. Se conserva la expresión entera y su contexto en el documento."""
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 import re
 
 import descubrir
@@ -35,7 +35,7 @@ CELEBRATES = re.compile(
     r'comenzará|arrancará|impartirá|reunirán?|se enfrentarán|se darán cita|te esperamos|'
     r'dará inicio|será o día|celebrarase|se fará|es farà|es durà a terme|'
     r'will (?:host|run|be held)|takes? place|egingo da|izango da|ospatuko|'
-    r'será (?:un[ao]? |la |el )?(?:jornada|evento|encuentro|sede)|ven los días)\b',re.I)
+    r'será (?:un[ao]? |la |el )?(?:jornada|evento|encuentro|sede)|ven los días|vine els dies)\b',re.I)
 LABEL = re.compile(
     r'\b(?:fechas? (?:y hora\w*|del? (?:evento|encuentro|taller|concurso|celebración|la fase\w*))|'
     r'cuándo|quan|cando|when|noiz|event dates?|día\s*:|gran final\s*:)|📅',re.I)
@@ -141,7 +141,7 @@ def role(left,right,headline,local,spans=False):
     if headline:score += 5
     if time and place:score += 3
     if time and weekday:score += 1
-    if re.search(r'\b(?:edici[oó]n|edici[oó]|este año)\b[^.!?]{0,40}[(·]\s*$',left,re.I):score += 5
+    if re.search(r'\b(?:edici[oó]n|edici[oó]|este año|enguany)\b[^.!?]{0,40}[(·]\s*$',left,re.I):score += 5
     if re.search(r'\bd[oó]nde\b.{0,50}\?\s*$',left,re.I) and place:score += 4
     if weekday:score += 2
     if time:score += 2
@@ -181,7 +181,7 @@ def mentions(text,anchor,title=''):
         if inferred and not (headline or course or WEEKDAY.search(left) or
                 CELEBRATES.search(context) or LABEL.search(left)):
             continue
-        if inferred and re.search(r'\bven los días\b',left,re.I) and not WEEKDAY.search(left):continue
+        if inferred and re.search(r'\b(?:ven los días|vine els dies)\b',left,re.I) and not WEEKDAY.search(left):continue
         # Mantener el verbo en la cita sin arrastrar cabeceras ni otras cláusulas.
         cue = CELEBRATES.search(left) or LABEL.search(left)
         if cue and kind=='event':context = left[cue.start():]+m[0]
@@ -210,7 +210,7 @@ def marked_dates(body,title):
     return Mention(a,b,ediciones.Markup(str(event),'Event.startDate, Event.endDate'),'event',10)
 
 
-def choose(text,day,proof,title='',typed=None):
+def choose(text,day,proof,title='',typed=None,*,past=False):
     """Una celebración debe superar a cualquier alternativa independiente por tres puntos."""
     anchor = date.fromisoformat(day) if day and proof else None
     period = prosa.labelled_period(text)
@@ -249,7 +249,14 @@ def choose(text,day,proof,title='',typed=None):
             continue
         if m.score>=5 or best.score-m.score<3:return None,True
     start,end = str(best.start),str(best.end)
-    if start<=max(str(descubrir.today()),day or ''):return None,True
+    if start==end and isinstance(best.quote,str):
+        # Una única franja rotulada junto a la fecha puede terminar de madrugada.
+        night = re.search(r'\bHorari(?:o)?: de (?:1[89]|2[0-3]) h a [0-7] h\b',best.quote)
+        if night:
+            if typed:return None,True
+            end = str(best.end+timedelta(days=1))
+    if start<=max(str(descubrir.today()),day or ''):
+        if not past or best.inferred or end>=str(descubrir.today()) or start<=(day or ''):return None,True
     fields = dict(start=(start,best.quote),end=(end,best.quote))
     if best.inferred and proof:fields['published'] = day,proof
     if best.course:fields['academicYear'] = best.course,best.course
