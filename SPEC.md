@@ -17,6 +17,8 @@ Se propone un único ámbito público `student`. Se detiene la ingesta generalis
 
 Las comunidades y sus eventos llevan `kind="Comunidad tecnológica"`. La comunidad tiene `university=null` aunque una universidad preste el local. `OSIX_COMUNIDADES=0` oculta ambos en la publicación. Los capítulos universitarios mantienen el criterio estudiantil.
 
+La agenda incluye FP y público mixto con participación estudiantil explícita. Quedan fuera las quedadas exclusivamente sociales, incluidas cenas, verbenas y networking sin contenido. Si el título o la descripción acreditan una charla, taller, proyecto o reto, se conserva el encuentro. La actividad propia sigue contando al llegar la fecha aunque la cita no salga en la agenda. Se limpian los caracteres de formato invisibles en la salida y se conserva la cita original.
+
 Una universidad puede documentar una asociación. Un taller institucional solo entra por la vía de público estudiantil explícito. Se registra por separado quién organiza, quién patrocina y quién cede la sede. Las condiciones de origen de una startup se evalúan al nacer el proyecto. El seguimiento posterior mide si sigue activa. Si se desconoce el mes de graduación y el intervalo es ambiguo, se pide revisión.
 
 **Casos de control.** [Captura a Bandeira](https://capturaabandeira.es/) tiene una [convocatoria dirigida a estudiantes](https://es.linkedin.com/posts/mart%C3%ADn-gonz%C3%A1lez-dios_captura-a-bandeira-v2-evento-ctf-activity-7538538889855045632-dtzE). La migración debe revisar el año inferido de su fecha antes de publicarla en el calendario. [Exponential en Santiago](https://luma.com/8guec93e) necesita prueba del vínculo estudiantil. Impacthon y Vixía pasan el mismo control. Los anuncios y noticias se vinculan a registros elegibles. La fecha de publicación de una noticia nunca sustituye a la de celebración.
@@ -99,10 +101,14 @@ Cada archivo de entidades contiene `schemaVersion: 2`, `revision` común, `scope
 
 | Archivo | Colección y campos |
 |---|---|
-| `organizaciones.json` | `organizations[]` con `kind, university, parentId, city, province, region, website, channels[{kind,url}], lastActivityAt`. |
+| `organizaciones.json` | `organizations[]` con `kind, university, parentId, city, cityBasis, province, region, website, channels[{kind,url}], lastActivityAt, activityStatus, nextEventAt`. |
 | `agenda.json` | `events[]` con `organizationId, organizer, organizationRoles[], eligibility, type, seriesId, eventState, start, end, startAt, endAt, timezone, modality, city, province, region, coords, place, registration, expected, news`. Se mantienen `url`, identidad gráfica, enlaces y patrocinadores verificados. `place` incluye sede, dirección, punto y fuente. `registration` incluye URL, apertura, cierre, estado y fuente. |
 | `startups.json` | `startups[]` con `university, programOrHackathon, originEventId, stage, website, lastConfirmedAt, organizationIds[]`. |
 | `manifest.json` | `schemaVersion, revision, files` con ruta de versión, SHA-256 y tamaño en bytes por archivo, incluidas paletas y marcas. Conservar `mtimeMs` durante la transición. |
+
+`activityStatus` distingue `confirmed` (actividad propia en los últimos doce meses civiles), `listed` (solo presencia en un censo vigente) y `null` (sin prueba suficiente). Una participación acreditada en la edición del año en curso lleva `activityEdition` cuando falta una fecha reciente. No se convierte el año en día. El curso del registro solo acredita pertenencia. `lastActivityAt` excluye visitas, revisiones y actos futuros. `nextEventAt` es el primer día anunciado en la agenda pública para el grupo. Una comunidad que solo tenga prevista una actividad social puede acreditar vigencia con `scheduledActivityAt`. El evento vinculado incluye `organizerActivityStatus`.
+
+El directorio prioriza la actividad confirmada y, dentro de cada bloque, las próximas citas. El resto de fichas indica «Actividad sin confirmar». El filtro municipal solo cuenta `cityBasis="evidence"`. Con `cityBasis="university"` se identifica en la ficha la ciudad de la universidad y se deja la sede sin confirmar. El mapa y el calendario usan únicamente la ubicación del evento.
 
 Cada ficha incluye `id, name, status, sourceUrl, checkedAt, verifiedAt, sources[]`. Cada fuente pública indica URL y campos respaldados. `university` es un objeto con ID y nombre o nulo. Coordenadas en orden longitud, latitud. `coords` representa el municipio y `place.point` la sede. Toda relación publicada debe resolverse dentro de la versión. Un evento histórico de origen puede citarse mediante URL aunque su ID público sea nulo.
 

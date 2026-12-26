@@ -31,6 +31,7 @@ function install({data,colors,logos,revision}){
   const first=!stamp
   const rows=data.events.filter(a=>!['past','cancelled'].includes(a.eventState||a.status)&&(!a.end||a.end>=localDay(a)))
   agenda=rows.map(a=>{
+    if(a.cityBasis==='university')a={...a,city:null,region:null,province:null,place:null,coords:null}
     const location=a.city?(a.place||logos[a.id]):null
     const date=a.start?dates.formatRange(new Date(a.start),new Date(a.end||a.start)):a.expected||'Fecha por confirmar'
     const coords=a.city?(location?.point||a.coords):null
@@ -832,7 +833,14 @@ function setupTicket(a){
   }
   if(a.organizer){
     const organizer=document.createElement('p')
-    organizer.textContent=[a.kind,'Organiza',a.organizer].filter(Boolean).join(' · ')
+    organizer.textContent=[a.kind,'Organiza'].filter(Boolean).join(' · ')+' · '
+    if(a.organizationId){
+      const link=document.createElement('a')
+      link.href='organizaciones/'+encodeURIComponent(a.organizationId)+'/'
+      if(embedded)link.target='_top'
+      link.textContent=a.organizer+' ↗'
+      organizer.append(link,' · ',a.organizerActivityStatus==='confirmed'?'Actividad confirmada':'Actividad sin confirmar')
+    }else organizer.append(a.organizer)
     $('#actions').before(organizer)
   }
   if(a.communitySource&&a.communitySource!==a.url){
