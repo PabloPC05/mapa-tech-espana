@@ -40,6 +40,14 @@ Se publican de forma predeterminada. Para ocultarlas y retirar también su agend
 
 Consultar `rastreo.segundos.comunidades`, `monitored` y `community_pages` para distinguir fallos, espera de turno y capítulos que ya no reciben enlaces del índice. Las redes acreditan la actividad con datos públicos fechados. La clase por sí sola en una propuesta manual no permite activarla. Véase [la medición y los límites por red](MEDICIONES.md#comunidades-de-ciudad).
 
+### Actividad del directorio
+
+El estado se recalcula al publicar con el día de Madrid. Consultar `organizations.last_activity_at`, `activity` y la evidencia del grupo. La participación en Formula Student o Eurobot se comprueba por la edición anual. El curso de un censo va de septiembre a agosto. Las demás pruebas de presencia en directorio caducan a los 18 meses. Para revisar una convocatoria excluida, comparar el título y el documento de `evidence` con `convocatoria.social`. `OSIX_ESCOLAR=1` solo cambia el ámbito educativo.
+
+En el turno de canales se consulta como máximo una cuenta de organización de GitHub cada cuatro horas, con siete días entre intentos por perfil. Solo se leen [eventos públicos de la organización](https://docs.github.com/en/rest/activity/events#list-public-organization-events) en un canal verificado y exclusivo. La primera página de 30 entradas puede no contener cambios antiguos. Un `PushEvent` público sobre una rama de un repositorio propio acredita el día de publicación de código. Se conserva el enlace al commit y una proyección sin actores ni mensajes. La respuesta completa se descarta sin caché. Los fallos quedan en `monitored` con `kind='github_activity'`. Se respeta el límite de la [sección H de las condiciones de GitHub](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms), que advierte de «Abuse or excessively frequent requests to GitHub via the API». No se usa token.
+
+Para validar filtros, portada y mapa sin navegador, ejecutar `node pruebas/actividad.cjs`. Pasar como argumento la ruta de un índice temporal de organizaciones para medir 200 filtrados. La prueba mide JavaScript en memoria y excluye la maquetación.
+
 ### Vigilancia
 
 `python prototipo/fuentes/cobertura.py datos/agenda.sqlite3` lee la base sin modificarla. La columna de horas muestra la lectura correcta más antigua de la vía. El informe de salud incluye `universidades[].frescura` con extremos de edad, objetivo y recuentos de fuentes sin leer, atrasadas o sin resultados. Una vía parcial tiene fuentes pendientes. Una vacía carece de resultados acreditados. Se separan índices, portadas y convocatorias para que una página reciente no oculte otras vencidas.

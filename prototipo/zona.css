@@ -244,3 +244,8 @@ h2{font-size:clamp(28px,2.7vw,54px);letter-spacing:-.055em}
 }
 
 #features>.spot:only-child{grid-column:1/-1}
+#groups ul{list-style:none;padding:0 var(--edge);margin:0;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+#groups li a{display:grid;gap:6px;padding:16px 0;border-top:2px solid;overflow-wrap:anywhere}
+#groups strong{font-size:20px;letter-spacing:-.03em}
+#groups small{font:13px/1.5 ui-monospace,monospace}
+#groups li a:hover strong,#groups li a:focus-visible strong{text-decoration:underline}

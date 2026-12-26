@@ -21,6 +21,7 @@ import geografia
 import panorama
 import redes
 import student
+import convocatoria
 import turnos
 
 HOST = 'events.vtools.ieee.org'
@@ -142,6 +143,7 @@ def ingest(c,api,row,related,blocked):
                 'city','address1','postal-code','building','primary-host','cohosts','publish','cancelled')}
         data.update(country=country.get('abbreviation'),category=category['name'])
         if quote:data['audienceExcerpt'] = quote
+        data.update(convocatoria.excerpt(text))
         raw = json.dumps(data,ensure_ascii=False,sort_keys=True)
         doc = url,raw,f'{api} data[id={ident}].attributes (title, description) + relationships.country/category → included'
         fields = {k:(v,raw) for k,v in item.items() if v is not None}

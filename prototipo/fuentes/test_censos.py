@@ -50,6 +50,10 @@ class Censos(TestCase):
         with TemporaryDirectory() as tmp:
             release.directory(Path(tmp),'organizations',list(rows.values()),[])
             html=(Path(tmp)/'organizaciones'/rows['IE SDGs Club']['id']/'index.html').read_text()
+            directory=(Path(tmp)/'organizaciones'/'index.html').read_text()
+            self.assertIn('data-city="Madrid|Segovia"',directory)
+            for city in ('Madrid','Segovia'):
+                self.assertIn(f'<option>{city}</option>',directory)
             self.assertIn('Madrid, Segovia',html)
             self.assertNotIn('Ciudad de la universidad',html)
         after=read(['IE SDGs Club MC','IE SDGs Club'])
@@ -166,5 +170,6 @@ class Censos(TestCase):
         for _ in range(2):student.directories(self.c,src,page(src['url'],html))
         rows=release.rows(self.c)['organizations']
         self.assertEqual(len(rows),2)
+        self.assertTrue(all(o['activityStatus']!='confirmed' for o in rows))
         self.assertEqual(next(o for o in rows if o['name']=='eMUF')['city'],'Arrasate')
         self.assertEqual(next(o for o in rows if o['name']=='Equipo')['cityBasis'],'university')

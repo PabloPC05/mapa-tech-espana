@@ -186,11 +186,25 @@ def audit(base=None, root=ROOT):
                       target,'ficha sin enlace, nombre o fuente')
                 check(item['id'] not in seen and item['status']=='active' and item['verifiedAt'] and item['sources'],
                       target,'identidad o estado inválido')
+                if field=='organizations' and 'activityStatus' in item:
+                    status=item['activityStatus']
+                    last=item.get('lastActivityAt') or ''
+                    recent=activity_cutoff(data['asOf'])<last<=data['asOf']
+                    season=item.get('activityEdition')==data['asOf'][:4] and any(
+                        'network' in source['fields'] for source in item['sources'])
+                    check(status in (None,'listed','confirmed') and (status=='confirmed')==(recent or season)
+                          and last<=data['asOf'],target,'actividad incoherente')
+                    label='Actividad confirmada' if status=='confirmed' else 'Actividad sin confirmar'
+                    check(text(label) in doc.body,target,'estado de actividad ausente')
                 if field=='organizations' and item.get('kind')==COMMUNITY:
                     communities.add(item['id'])
                     fields={field for source in item['sources'] for field in source['fields']}
                     last=item.get('lastActivityAt') or ''
-                    active='activityDate' in fields and (activity_cutoff(data['asOf'])<last<=data['asOf'] or item['id'] in future)
+                    scheduled=item.get('scheduledActivityAt')
+                    try:scheduled=dt.date.fromisoformat(scheduled).isoformat() if scheduled else ''
+                    except (ValueError,TypeError):scheduled=''
+                    active='activityDate' in fields and (activity_cutoff(data['asOf'])<last<=data['asOf']
+                            or item['id'] in future or scheduled>data['asOf'])
                     registry=item.get('communityBuilders')
                     current=False
                     if registry:

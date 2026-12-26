@@ -29,3 +29,10 @@ footer{padding:20px 0;border-top:2px solid}
 .find{display:grid;gap:10px;font-size:14px;font-weight:800}
 .find input{width:100%;min-width:0;background:#f6f6f5;padding:17px;border-radius:10px;border:1px solid #ccc;font:500 16px "Plus Jakarta Sans",sans-serif}
 .find input:focus{outline:2px solid #111}
+.find:has(select){grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.find label{display:grid;gap:8px;min-width:0}
+.find select{width:100%;padding:12px;border:1px solid #777;border-radius:6px;color:#101010;background:white;font:inherit}
+.find select:focus-visible,section a:focus-visible{outline:2px solid;outline-offset:3px}
+section a[data-status]{content-visibility:auto;contain-intrinsic-block-size:auto 68px}
+section a div span{display:block;text-align:left;margin-top:4px}
+section a[data-status="confirmed"] div span:first-of-type{font-weight:800}

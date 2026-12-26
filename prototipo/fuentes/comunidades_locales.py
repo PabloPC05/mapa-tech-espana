@@ -24,6 +24,7 @@ import evidencia
 import geografia
 import panorama
 import student
+import convocatoria
 import turnos
 
 
@@ -610,6 +611,7 @@ def structured(c,src,doc):
         if (dates['end']>=str(descubrir.today()) and target and (allowed(target) or luma and plataformas.LUMA_EVENT.fullmatch(target)) and
                 (access:=PUBLIC.search(description)) and (TECH.search(name) or descubrir.TOPIC.search(name))):
             fields['access'] = access[0]
+            fields.update(convocatoria.excerpt(description))
             proof = url,json.dumps(fields,ensure_ascii=False),proof[2]
             event = dict(name=name,url=target,city=city,modality='presencial',type=panorama.category(name),
                          sourceId='local-'+student.key(target,name),**dates)

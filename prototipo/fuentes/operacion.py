@@ -127,7 +127,7 @@ def record(c,stamp,run,new):
     # Una organización observada y verificada por el adaptador del directorio.
     # Nunca tomar el éxito HTTP de su propio canal como actividad.
     c.execute('''INSERT OR REPLACE INTO directory_presence SELECT id,url,? FROM observations
-        WHERE collection='organizations' AND adapter IN ('directory','ieee','upm','gdg','ritsi')
+        WHERE collection='organizations' AND adapter IN ('directory','ieee','upm','gdg','ritsi','ceet','ceune','best','euroavia')
         AND url IS NOT NULL''',(stamp.isoformat(),))
     old=get(c,'rastreo')
     since=old.get('sinEventosDesde')
