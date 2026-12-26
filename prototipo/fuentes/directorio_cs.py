@@ -3,7 +3,9 @@ from collections import Counter
 import re
 from urllib.parse import urlsplit
 
+import ciudades
 import directorio as dr
+import redes_estudiantiles
 import estilos
 import student
 from registros_cs import INVALID
@@ -94,7 +96,7 @@ def detail_links(src,name,doc):
     yield links
 
 
-def complutense(src,root,header):
+def complutense(src,root,header,faculties):
     # Título, descripción y lista de contacto son hermanos. La UCM publica
     # también enlaces erróneos repetidos en dos clubes distintos.
     occurrences=Counter(dr.canonical(u) for a in root.select('ul a[href]') if (u:=dr.target(a,src['url'])))
@@ -109,6 +111,7 @@ def complutense(src,root,header):
                 or re.search(r'\b(?:inactiv[ao]|sin actividad|disuelta)\b',plain(desc),re.I)):continue
         contacts=desc if desc.name=='ul' else desc.find_next_sibling() if desc.select_one('.fa-info') else None
         if not contacts or contacts.name!='ul' or not plain(contacts) or 'actualización' in plain(contacts):continue
+        faculties.setdefault(estilos.norm(name),set()).add(plain(centre))
         # Puede figurar en varias facultades con una ampliación de las siglas.
         short=re.match(r'^([A-Z]{4,}) \(',name)
         if short:
@@ -163,10 +166,10 @@ def cartagena(src,root,header):
             yield name,name,links
 
 
-def cards(src,root,header):
+def cards(src,root,header,teams=None,faculties=None):
     layout=src['campusIndex']
     if layout=='complutense':
-        yield from complutense(src,root,header)
+        yield from complutense(src,root,header,faculties if faculties is not None else {})
     elif layout=='cartagena':
         yield from cartagena(src,root,header)
     elif layout in ('granada','palmas'):
@@ -214,6 +217,7 @@ def cards(src,root,header):
             if not title or not re.search(r'\b(?:club|equipo)\b',plain(tab),re.I):continue
             if re.search('actividad docente|voluntariado social',plain(tab),re.I):continue
             if not re.search(r'\b(?:estudiantes|alumnos)\b',plain(tab),re.I):continue
+            if teams is not None:teams[plain(title)]=redes_estudiantiles.team_domain(tab)
             links=[a for a in tab.select('.asessor__rrss-link[href]') if instagram(a,src['url'])]
             yield plain(title),plain(title),links
     elif layout=='navales':
@@ -292,6 +296,8 @@ def ingest(c,src,doc,header):
         scope=dr.heading(root,'Asociaciones Universitarias')
         if not scope or header.find_previous('h1') is not scope:raise ValueError('Índice UPCT sin ámbito')
     groups=[]
+    teams={}
+    faculties={}
     if src['campusIndex'] in ('sevilla','alcala'):
         targets=dict(details(src,root,header))
         if len(targets)>16:raise ValueError('Demasiadas fichas de escuela')
@@ -306,7 +312,7 @@ def ingest(c,src,doc,header):
             for links in detail_links(src,name,detail):
                 groups.append((name,name,links,detail[0],a))
     else:
-        groups=[(name,quote,links,base,None) for name,quote,links in cards(src,root,header)]
+        groups=[(name,quote,links,base,None) for name,quote,links in cards(src,root,header,teams,faculties)]
 
     def channels(links,url):
         for a in links:
@@ -328,12 +334,17 @@ def ingest(c,src,doc,header):
         location=src.get('city')
         if src['campusIndex']=='granada':
             location=next((x for x in ('Melilla','Ceuta') if x.upper() in quote),None)
-        ident=dr.identity(c,name,uid,student.town(c,location),site,student.key(src['kind'],uni,estilos.norm(name)))
+        ident=dr.identity(c,name,uid,student.town(c,location),site,student.key(src['kind'],uni,estilos.norm(name)),team_domain=teams.get(name))
         if conflict(c,ident,uid,name,site):continue
         # No guardar la relación de teléfonos y correos del registro.
         evidence=(base,quote,None) if src.get('allSubjects') else doc
         if quote not in doc[1] or plain(scope) not in doc[1]:raise ValueError('Registro sin cita')
         student.organization(c,evidence,name,src['kind'],quote,uni,location,ident=ident)
+        redes_estudiantiles.prove_domain(c,ident,base,teams.get(name))
+        if labels:=faculties.get(estilos.norm(name)):
+            for label in sorted(labels):
+                student.proof(c,'organization',ident,(base,label,None),'faculty',label,label)
+            ciudades.faculties(c,ident,base,uni,labels)
         ids.add(ident)
         source=(base,plain(scope),None) if src.get('allSubjects') else doc
         student.proof(c,'organization',ident,source,'scope',plain(scope),plain(scope))

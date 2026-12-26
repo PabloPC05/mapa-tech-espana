@@ -64,7 +64,7 @@ def canonical(url):
     return (domain,parts.path.rstrip('/'),query)
 
 
-def identity(c,name,uid,city,site,default):
+def identity(c,name,uid,city,site,default,*,team_domain=None):
     """Una web exacta puede unir dos grafías, nunca un dominio compartido."""
     existing=c.execute('SELECT municipality_id FROM organizations WHERE id=?',(default,)).fetchone()
     if existing:
@@ -96,7 +96,7 @@ def identity(c,name,uid,city,site,default):
     if uid and not matches:
         # La red pudo llegar antes que el directorio universitario.
         import redes_estudiantiles
-        matches=redes_estudiantiles.from_network(c,uid,name,city,site)
+        matches=redes_estudiantiles.from_network(c,uid,name,city,site,team_domain)
     return matches[0] if len(matches)==1 else default
 
 

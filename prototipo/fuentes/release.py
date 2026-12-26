@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
 import comunidades_red
+import ciudades
 import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -75,9 +76,9 @@ def rows(c):
                 item.update(website=r['website'],university=dict(uni) if uni else None)
                 if item['website']:estilos.host(item['website'])
                 if table=='organizations':
-                    geo=c.execute('SELECT * FROM municipalities WHERE id=?',(r['municipality_id'],)).fetchone()
+                    geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
                     item.update(kind=r['kind'],parentId=r['parent_id'],lastActivityAt=r['last_activity_at'],
-                        city=geo['name'] if geo else None,region=geo['region'] if geo else None,province=geo['province'] if geo else None,
+                        city=geo.get('city'),region=geo.get('region'),province=geo.get('province'),cityBasis=geo.get('cityBasis'),
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
                     for link in item['channels']:estilos.host(link['url'])
                 else:
@@ -129,7 +130,8 @@ def directory(root,kind,records,events):
         tag=r.get('kind') or r['stage']
         area=r.get('city') or r.get('programOrHackathon') or uni or 'España'
         cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"><small>{escape(tag)}</small><strong>{escape(name)} ↗</strong><span>{escape(area)}</span></a>')
-        fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),('Municipio',r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
+        place='Ciudad de la universidad' if r.get('cityBasis')=='university' else 'Municipio'
+        fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),(place,r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
         if tag==comunidades_red.KIND and r.get('lastActivityAt'):
             fields.append(('Última actividad',r['lastActivityAt']))
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)

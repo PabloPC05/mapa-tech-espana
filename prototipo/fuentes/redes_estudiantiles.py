@@ -4,6 +4,7 @@ import json
 import re
 
 import cobertura
+import ciudades
 import descubrir
 import directorio
 import estilos
@@ -169,35 +170,74 @@ def consulting(c,src,doc):
         yield (link,quote,None),'180 Degrees Consulting '+label,uni,CITY.get(city,city),quote,None
 
 
-def same_section(network,short,label,site):
+def team_domain(block):
+    """Dominio del equipo de Formula Student. Descartar buzones y servicios de correo."""
+    if not re.search(r'\bf[oóò]rmula student\b',student.plain(block),re.I):return
+    domains={m[1].lower() for a in block.select('a[href^="mailto:"]')
+             if (m:=re.fullmatch(r'mailto:[^@?]+@([a-z0-9-]{8,}\.(?:es|cat|org|com|net))',a['href'],re.I))}
+    if len(domains)==1:return domains.pop()
+
+
+def prove_domain(c,ident,url,domain):
+    if domain:
+        student.proof(c,'organization',ident,(url,domain,'a[href^="mailto:"] (dominio del equipo)'),
+                      'teamDomain',domain,domain)
+
+
+def same_section(network,short,label,site,uni,team=None):
+    """La sigla debe figurar expresamente y pertenecer a la misma universidad."""
     if network=='180dc':
-        return label in ('180 Degrees Consulting','180 Degrees Consulting- 180DC')
+        local=short.replace(' '+uni+' ',' ') if uni else short
+        return label in ('180 Degrees Consulting','180 Degrees Consulting- 180DC',local)
     if network=='ifmsa':
-        return re.fullmatch(r'[A-Z]{4,}',short) and label.startswith(short+' - ')
+        acronym,_,suffix=short.partition(' ')
+        if not re.fullmatch(r'[A-Z.]{4,}',acronym):return False
+        if suffix:
+            # La red califica algunos comités con el acrónimo o nombre universitario.
+            domains=ciudades.universities().get(uni,{}).get('domains',[])
+            return label==acronym and (suffix in uni.split() or suffix.lower() in [d.split('.')[0] for d in domains])
+        return (label.startswith(short+' - ') or label.endswith('('+short+')')
+                or re.fullmatch(r'(?:Asociación|Associació) '+re.escape(short),label,re.I)
+                or ('medicina' in label.casefold() and re.search(r' - '+re.escape(short)+r' / [A-Z]+$',label)))
+    if network=='eurobot':
+        return (len(short)>=8 and estilos.norm(re.sub(r'^Equipo de robótica ','',label,flags=re.I))==estilos.norm(short))
     if network!='formula':return False
-    stripped=re.sub(r'^Asociación Estudiantil ','',label).split(' - ')[0].split(' (')[0]
+    stripped=re.sub(r'^(?:Asociación(?: Estudiantil)?|Associació) ','',label,flags=re.I).split(' - ')[0].split(' (')[0]
     domain=directorio.canonical(site)[0].split('.')[0] if site else ''
     return (estilos.norm(stripped)==estilos.norm(short)
             or (re.fullmatch(r'[A-Z]{4,}',short) and label.startswith(short+' '))
-            or (len(short)>=8 and estilos.norm(short)==domain))
+            or (len(short)>=8 and estilos.norm(short) in (domain,(team or '').split('.')[0])))
 
 
-def from_network(c,uid,name,city,site):
-    rows=c.execute("""SELECT DISTINCT o.id,o.name,json_extract(e.value_json,'$') FROM organizations o
+def from_network(c,uid,name,city,site,team_domain=None):
+    rows=c.execute("""SELECT DISTINCT o.id,o.name,json_extract(e.value_json,'$'),u.name FROM organizations o
                       JOIN evidence e ON e.organization_id=o.id AND e.field_path='network'
-                      WHERE o.university_id=? AND (? IS NULL OR o.municipality_id IS NULL OR o.municipality_id=?)""",
-                   (uid,city,city))
-    return [ident for ident,short,network in rows if same_section(network,short,name,site)]
+                      JOIN universities u ON u.id=?
+                      WHERE (o.university_id=u.id OR (o.university_id IS NULL AND e.value_json='"180dc"'
+                             AND o.name=? AND o.municipality_id=?))
+                      AND (? IS NULL OR o.municipality_id IS NULL OR o.municipality_id=?)""",
+                   (uid,name,city,city,city))
+    return [ident for ident,short,network,uni in rows if same_section(network,short,name,site,uni,team_domain)]
 
 
-def existing(c,network,name,uni):
-    """Comparar siglas y nombres largos únicamente dentro de la misma universidad."""
+def existing(c,network,name,uni,city):
+    """Una sede sin universidad solo se contrasta por nombre y municipio exactos."""
+    if network=='180dc' and not uni:
+        matches=c.execute("SELECT id FROM organizations WHERE name=? AND municipality_id=?",
+                          (name,student.town(c,city))).fetchall()
+        if len(matches)>1:raise ValueError('Varias sedes posibles')
+        return matches[0][0] if matches else None
     matches=[]
     possible=[]
     for ident,label,site in c.execute("""SELECT o.id,o.name,o.website FROM organizations o JOIN universities u
                                         ON u.id=o.university_id WHERE u.name=?""",(uni,)):
         if estilos.norm(name)==estilos.norm(label):return ident
-        if same_section(network,name,label,site):
+        team=None
+        if network=='formula':
+            row=c.execute("""SELECT json_extract(value_json,'$') FROM evidence
+                             WHERE organization_id=? AND field_path='teamDomain' ORDER BY id DESC LIMIT 1""",(ident,)).fetchone()
+            if row:team=row[0]
+        if same_section(network,name,label,site,uni,team):
             matches.append(ident)
         elif network=='formula' and re.search(r'\bf[oóò]rmula\b|\bracing\b|\bmotorsport\b',label,re.I):
             possible.append(ident)
@@ -230,7 +270,7 @@ def ingest(c,src,doc):
     elif network=='180dc':entries=consulting(c,src,doc)
     else:entries=cards(src,doc)
     for source,name,uni,city,quote,link in entries:
-        try:ident=existing(c,network,name,uni)
+        try:ident=existing(c,network,name,uni,city)
         except ValueError:
             student.hold(c,'organization',doc[0],'directory_mismatch',dict(name=name,university=uni))
             continue
@@ -343,6 +383,12 @@ def campus(url,quote,text):
 
 
 def locate_missing(c):
+    for ident,uni,label in c.execute("""SELECT o.id,u.name,e.quote FROM organizations o
+            JOIN universities u ON u.id=o.university_id
+            JOIN evidence e ON e.id=(SELECT max(id) FROM evidence WHERE organization_id=o.id
+                AND source_url=o.source_url AND field_path='scope')
+            WHERE o.status='active' AND o.municipality_id IS NULL AND e.quote IS NOT NULL"""):
+        ciudades.scope(c,ident,uni,label)
     # Reutilizar la última prueba de nombre de la propia fuente. No renovar verificación.
     rows=c.execute("""SELECT o.id,o.source_url,e.quote,d.body,e.fetched_at FROM organizations o
         JOIN evidence e ON e.id=(SELECT max(id) FROM evidence WHERE organization_id=o.id
@@ -370,9 +416,5 @@ def locate(c,ident,doc,quote,stamp=None):
         city=tabs[key]
         address=str(node)
         proof=url,address,'#'+key+' .listadodelegaciones h3'
-    else:return
-    mid=student.town(c,city)
-    if not mid:return
-    student.proof(c,'organization',ident,proof,'city',city,address,fetched_at=stamp if proof[0]==url else None)
-    c.execute('UPDATE organizations SET municipality_id=?,updated_at=? WHERE id=? AND municipality_id IS NULL',
-              (mid,student.now(),ident))
+    else:return ciudades.locate(c,ident,doc,quote,stamp)
+    ciudades.assign(c,ident,city,proof,address,stamp if proof[0]==url else None)

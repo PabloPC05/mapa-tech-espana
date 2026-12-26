@@ -7,8 +7,7 @@
       "kind": "Asociación estudiantil",
       "scope": "Asociaciones activas por centros",
       "allSubjects": true,
-      "campusIndex": "complutense",
-      "city": "Madrid"
+      "campusIndex": "complutense"
     },
     {
       "adapter": "directory",

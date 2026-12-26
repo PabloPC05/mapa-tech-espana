@@ -99,11 +99,11 @@ class Sections(TestCase):
 
     def test_formula_pais_y_universidad_son_necesarios(self):
         self.ingest('formula',FORMULA)
-        self.assertEqual(self.active(),{'UJI Motorsport':None})
+        self.assertEqual(self.active(),{'UJI Motorsport':'Castelló de la Plana'})
         for altered in (FORMULA.replace('title="Spain"','title="Slovenia"'),
                         FORMULA.replace('2026','2023'),FORMULA.replace('UJI Motorsport','Withdrawn')):
             with self.assertRaises(ValueError):self.ingest('formula',altered)
-        self.assertEqual(self.active(),{'UJI Motorsport':None})
+        self.assertEqual(self.active(),{'UJI Motorsport':'Castelló de la Plana'})
 
     def test_dominio_de_equipo_funciona_en_ambos_ordenes(self):
         name='UJI Fòrmula Student'
@@ -152,7 +152,9 @@ class Sections(TestCase):
             payload=json.dumps(dict(countries=[dict(name=country,orgs=[record])]),separators=(',',':'))
             return 'Junior Enterprises Europe<script>self.__next_f.push('+json.dumps([1,payload])+')</script>'
         self.ingest('junior',markup('Spain',row))
-        self.assertEqual(self.active(),{row['name']:None})
+        self.assertEqual(self.active(),{row['name']:'Barcelona'})
+        self.ingest('junior',markup('Spain',dict(row,name='Dawn Advisory')))
+        self.assertIsNone(self.active()['Dawn Advisory'])
         for html in (markup('Austria',row),markup('Spain',dict(row,lists=[])),markup('Spain',dict(row,paragraphs=[]))):
             with self.assertRaises(ValueError):self.ingest('junior',html)
 
