@@ -25,7 +25,7 @@ RESTRICTED = re.compile(r'(?:^|\.)(?:x\.com|twitter\.com|devpost\.com|eventbrite
 TRIBE = '/wp-json/tribe/events/v1/events'
 # Lecturas por ciclo además de las raíces. Las fichas de convocatorias pasan primero.
 LIMIT = 120
-SPECULATIVE = ('feed','rss','atom','sitemap','tribe')
+SPECULATIVE = ('github_activity','feed','rss','atom','sitemap','tribe')
 
 
 def canonical(url):
@@ -739,3 +739,5 @@ def channels(c,config):
         remaining -= len(batch)
         links = crawl(c,batch,past,seen)
     social.prefer_details(c)
+    import actividad
+    actividad.github(c)

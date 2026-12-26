@@ -10,19 +10,33 @@ const find=document.querySelector('.find')
 if(find){
   const input=find.querySelector('input')
   const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()
-  const records=Array.from(document.querySelectorAll('[data-search]'),row=>[
-    row,normalize([...row.children].map(node=>node.textContent).join(' ')+' '+row.dataset.search)
-  ])
+  const selects=Array.from(find.querySelectorAll('select'))
+  const status=document.querySelector('[role=status]')
+  const records=Array.from(document.querySelectorAll('[data-search]'),row=>({
+    row,kind:row.firstElementChild.textContent,city:row.dataset.city,state:row.dataset.status,
+    upcoming:row.hasAttribute('data-upcoming'),
+    text:normalize([...row.children].map(node=>node.textContent).join(' ')+' '+row.dataset.search)
+  }))
   function filter(){
-    const tokens=normalize(input.value).split(/\s+/)
+    const tokens=normalize(input.value).split(/\s+/).filter(Boolean)
+    const {status:state,kind,city}=Object.fromEntries(selects.map(s=>[s.name,s.value]))
     let matches=0
-    for(const [row,text] of records){
-      row.hidden=!tokens.every(term=>text.includes(term))
-      if(!row.hidden)matches++
+    for(const entry of records){
+      const active=!state||(state==='upcoming'?entry.upcoming:
+        state==='unconfirmed'?entry.state!=='confirmed':entry.state===state)
+      const show=active&&(!kind||kind===entry.kind)&&(!city||city===entry.city)
+        &&tokens.every(term=>entry.text.includes(term))
+      if(entry.row.hidden===show)entry.row.hidden=!show
+      if(show)matches++
     }
-    document.querySelector('[role=status]').hidden=matches>0
+    if(selects.length){
+      status.textContent=matches?matches+' de '+records.length+' organizaciones':'No hay coincidencias.'
+      status.hidden=false
+    }else status.hidden=matches>0
   }
   input.addEventListener('input',filter)
+  for(const select of selects)select.addEventListener('change',filter)
   window.addEventListener('pageshow',filter)
   find.hidden=false
+  filter()
 }

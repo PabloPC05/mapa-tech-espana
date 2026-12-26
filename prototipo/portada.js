@@ -29,7 +29,7 @@ function showFeatured(event){
   const dates=document.createElement('span')
   const format=new Intl.DateTimeFormat('es-ES',{dateStyle:'medium',timeZone:'UTC'})
   const when=event.start?format.formatRange(new Date(event.start),new Date(event.end||event.start)):event.expected
-  const place=event.modality==='online'?'Online':event.city||event.region||'Sede por confirmar'
+  const place=event.modality==='online'?'Online':event.cityBasis==='university'?'Sede por confirmar':event.city||event.region||'Sede por confirmar'
   dates.textContent=[when,place].filter(Boolean).join(' · ')
   const arrow=document.createElement('b')
   arrow.textContent='↗'
@@ -48,6 +48,29 @@ function showFeatured(event){
   }
   return link
 }
+function upcomingGroups(events,today){
+  const groups=new Map()
+  for(const event of events){
+    if(!event.organizationId||!event.organizer||event.eventState!=='confirmed'||!event.start||event.start<today)continue
+    const prior=groups.get(event.organizationId)
+    if(!prior||prior.start>event.start)groups.set(event.organizationId,event)
+  }
+  return [...groups.values()].sort((a,b)=>(b.organizerActivityStatus==='confirmed')-(a.organizerActivityStatus==='confirmed')
+    ||a.start.localeCompare(b.start)).slice(0,3)
+}
+function showGroup(event){
+  const li=document.createElement('li')
+  const link=document.createElement('a')
+  link.href='organizaciones/'+encodeURIComponent(event.organizationId)+'/'
+  const name=document.createElement('strong')
+  name.textContent=event.organizer+' ↗'
+  const activity=document.createElement('small')
+  activity.textContent=event.organizerActivityStatus==='confirmed'?'Actividad confirmada':'Actividad sin confirmar'
+  const date=new Date(event.start).toLocaleDateString('es-ES',{dateStyle:'medium',timeZone:'UTC'})
+  link.append(name,activity,date+' · '+event.name)
+  li.append(link)
+  return li
+}
 async function featuredEvents(){
   try{
     const response=await fetch('agenda.json',{cache:'no-cache'})
@@ -55,10 +78,13 @@ async function featuredEvents(){
     const feed=await response.json()
     const items=feed.events.filter(e=>e.osixAction).sort((a,b)=>
       (a.start||a.expectedMonth||'9999').localeCompare(b.start||b.expectedMonth||'9999','es'))
-    const key=JSON.stringify(items)
+    const groups=upcomingGroups(feed.events,new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'}))
+    const key=JSON.stringify([items,groups])
     if(key===version)return
     features.replaceChildren(...items.map(showFeatured))
     document.getElementById('propios').hidden=!items.length
+    document.querySelector('#groups ul').replaceChildren(...groups.map(showGroup))
+    document.getElementById('groups').hidden=!groups.length
     version=key
   }catch{/* Conservar los enlaces si falla la lectura. */}
 }

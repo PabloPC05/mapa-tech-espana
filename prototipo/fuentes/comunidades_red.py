@@ -7,6 +7,7 @@ import re
 
 import comunidades_locales as local
 import canales
+import convocatoria
 import descubrir
 import estilos
 import geografia
@@ -206,6 +207,7 @@ def gdg_meeting(c, src, doc):
     if event.get('url')!=url or event.get('chapter_slug')!=urlsplit(src['website']).path.strip('/'):
         raise ValueError('Evento de otro capítulo')
     proof = evidence(url,'__NEXT_DATA__.props.pageProps.eventData',
+        **convocatoria.excerpt(event.get('description')),
         **{k:v for k,v in event.items() if k.startswith('venue_') or k in (
             'id','title','chapter_slug','chapter_title','status','url','start_date_iso','end_date_iso',
             'audience_type','is_hidden','event_timezone')})
@@ -254,7 +256,7 @@ def cncf_city(c, src, doc):
         month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split().index(match[1])+1
         day = date(int(match[3]),month,int(match[2])).isoformat()
         proof = evidence(url,'h1, a[href="'+card['href']+'"]',name=src['name'],location=src['location'],
-                         title=title,date=raw,url=target)
+                         title=title,date=raw,url=target,**convocatoria.excerpt(student.plain(card)))
         if day<str(descubrir.today()):
             admit(c,src['name'],src['city'],url,proof,day)
             continue
@@ -291,6 +293,7 @@ def aws_groups(c, src, doc):
         target = row['url']
         if not re.fullmatch(r'https://www\.meetup\.com/[\w-]+/events/\d+/?',target):continue
         proof = evidence(url,f'event-archive[data-static].events[{i}]',group=name,
+                         **convocatoria.excerpt(row.get('description')),
                          **{k:row.get(k) for k in ('userGroupId','title','url','city','venue','status','timezone','startDate','endDate')})
         cancelled = row['status'] in ('CANCELED','CANCELLED')
         if cancelled or CLOSED.search(row['title']):
@@ -343,6 +346,7 @@ def wordpress(c, src, doc):
         if not site:continue
         title = row['title'].strip()
         proof = evidence(url,f'globalEventsPayload["{match[1]}"].events[{i}]',format_type='in-person',
+                         **convocatoria.excerpt(row.get('description')),
                          **{k:row[k] for k in ('title','url','location','type','timestamp')})
         if CLOSED.search(title) or re.search(r'\b(?:wordcamp|online|virtual|webinar)\b',title,re.I):
             withdraw(c,target,proof,bool(re.search('cancel',title,re.I)))

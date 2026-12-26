@@ -9,6 +9,7 @@ import json,re,os,shutil
 import comunidades_red
 from event_schema import CB_INDEX, CB_CREDIT, review_cutoff
 import ciudades
+import actividad,convocatoria
 import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -22,6 +23,10 @@ UNIVERSITY=re.compile(r'\buniversi\w*|\bgrado(?! medio)\b|\bm[aá]ster\w*|\bgrad
 
 
 def excluded(c,ident,event):
+    return convocatoria.social(event.get('name') or '',convocatoria.details(c,ident,event)) or school(c,ident,event)
+
+
+def school(c,ident,event):
     """El catálogo es universitario y de FP. OSIX_ESCOLAR=1 vuelve a mostrar lo preuniversitario."""
     if os.getenv('OSIX_ESCOLAR')=='1':return False
     name=event.get('name') or ''
@@ -36,7 +41,15 @@ def encoded(data):
     return json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 
 
-def rows(c):
+def organizers(event):
+    return {event['organizationId']} | {r['organizationId'] for r in event.get('organizationRoles',[])
+                                      if r['role'] in ('organizer','coorganizer')}
+
+
+def rows(c,stamp=None):
+    today=hygiene.local_day(stamp or datetime.now(timezone.utc))
+    proof=actividad.evidence(c,today)
+    social_dates={}
     result={name:[] for name in FILES}
     communities={r[0] for r in c.execute('SELECT id FROM organizations WHERE kind=?',(comunidades_red.KIND,))}
     for singular,table in student.TABLE.items():
@@ -54,15 +67,24 @@ def rows(c):
             if not any('eligibility' in fields for fields in sources.values()):raise ValueError('Ficha sin evidencia')
             estilos.host(r['source_url'])
             item=dict(id=ident,name=r['name'],status='active',sourceUrl=r['source_url'],
-                      checkedAt=r['checked_at'],verifiedAt=r['verified_at'],
-                      sources=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())])
+                      checkedAt=r['checked_at'],verifiedAt=r['verified_at'])
             if r['status_reason'] in ('stale_verification','activity_unverified'):item['verification']='stale'
             if table=='events':
                 data=json.loads(r['payload'])
                 if community:
                     item['kind']=comunidades_red.KIND
                     if r['modality']!='presencial' or not r['municipality_id'] or r['state']!='confirmed':continue
-                if excluded(c,r['id'],{**data,'name':r['name']}):continue
+                description=convocatoria.details(c,ident,data)
+                if convocatoria.social(data['name'],description):
+                    # Una convocatoria social también acredita vigencia. No es actividad pasada.
+                    org=r['organization_id']
+                    if community and r['start'] and r['start']>today and c.execute("""SELECT 1 FROM evidence
+                            WHERE organization_id=? AND field_path='activityDate'
+                            AND json_extract(value_json,'$')=?""",(org,r['start'])).fetchone():
+                        social_dates[org]=min(social_dates.get(org,r['start']),r['start'])
+                    continue
+                if school(c,ident,data):continue
+                item['name']=convocatoria.title(data,description)
                 for field in ('type','city','url','nivel','registration','place','osixAction','origin','expected','organizer','startAt','endAt','coords'):
                     if field in data:item[field]=data[field]
                 for field in ('place','registration'):
@@ -78,7 +100,8 @@ def rows(c):
                 if item['website']:estilos.host(item['website'])
                 if table=='organizations':
                     geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
-                    item.update(kind=r['kind'],parentId=r['parent_id'],lastActivityAt=r['last_activity_at'],
+                    actividad.annotate(item,r,sources,today,proof)
+                    item.update(kind=r['kind'],parentId=r['parent_id'],
                         city=geo.get('city'),region=geo.get('region'),province=geo.get('province'),cityBasis=geo.get('cityBasis'),
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
                     for link in item['channels']:estilos.host(link['url'])
@@ -91,8 +114,9 @@ def rows(c):
                 else:
                     item.update(programOrHackathon=r['program_or_hackathon'],stage=r['stage'],lastConfirmedAt=r['last_confirmed_at'],
                                 organizationIds=[],originEventId=r['origin_event_id'])
+            item['sources']=[dict(url=u,fields=sorted(f)) for u,f in sorted(sources.items())]
             result[table].append(item)
-    orgs={v['id'] for v in result['organizations']}
+    orgs={v['id']:v for v in result['organizations']}
     events={v['id'] for v in result['events']}
     for row in result['startups']:
         if row['originEventId'] not in events:row['originEventId']=None
@@ -101,8 +125,20 @@ def rows(c):
         if row['parentId'] not in orgs:row['parentId']=None
     for row in result['events']:
         if row['organizationId'] and row['organizationId'] not in orgs:raise ValueError('Organización inactiva')
+        if row['organizationId']:
+            row['organizerActivityStatus']=orgs[row['organizationId']]['activityStatus']
         row['organizationRoles']=[dict(organizationId=r[0],role=r[1]) for r in c.execute('SELECT organization_id,role FROM event_organizations WHERE event_id=?',(row['id'],)) if r[0] in orgs]
     result['events'].sort(key=lambda x:x['start'] or '9999')
+    upcoming={}
+    for event in result['events']:
+        if event['eventState']=='confirmed' and event['start'] and event['start']>=today:
+            for org in organizers(event):upcoming.setdefault(org,event['start'])
+    for row in result['organizations']:
+        row['nextEventAt']=upcoming.get(row['id'])
+        if row['id'] in social_dates and not row['nextEventAt']:
+            row['scheduledActivityAt']=social_dates[row['id']]
+    result['organizations'].sort(key=lambda o:(o['activityStatus']!='confirmed',
+        o['nextEventAt'] or '9999',estilos.norm(o['name']),o['id']))
     return result
 
 
@@ -125,40 +161,79 @@ def page(root,path,title,description,content,data):
     publicacion.atomic(root/path/'index.html',html.encode())
 
 
+def filters(records):
+    def options(values):
+        return ''.join(f'<option>{escape(v)}</option>' for v in sorted(values,key=estilos.norm))
+    kinds=options({o['kind'] for o in records})
+    cities=options({o['city'] for o in records if o['cityBasis']=='evidence' and o['city']})
+    return f'''<label>Actividad<select name="status"><option value="">Todas</option>
+        <option value="confirmed">Confirmada</option><option value="unconfirmed">Sin confirmar</option>
+        <option value="listed">En censo sin actividad confirmada</option>
+        <option value="upcoming">Con próximos eventos</option></select></label>
+        <label>Tipo<select name="kind"><option value="">Todos</option>{kinds}</select></label>
+        <label>Municipio acreditado<select name="city"><option value="">Todos</option>{cities}</select></label>'''
+
+
 def directory(root,kind,records,events):
     path=BASES[kind]+'/'
     groups=kind=='organizations'
     title='Organizaciones' if groups else 'Startups y proyectos'
     subtitle='Encuentra colectivos estudiantiles y comunidades tecnológicas y sigue sus convocatorias.' if groups else 'Descubre proyectos nacidos en universidades y hackathones de España.'
     cards=[]
+    by_org=defaultdict(list)
+    if groups:
+        for event in events:
+            for org in organizers(event):by_org[org].append(event)
     for r in records:
         name=r['name'];slug=r['id']+'/'
         uni=(r['university'] or {}).get('name')
         tag=r.get('kind') or r['stage']
         area=r.get('city') or r.get('programOrHackathon') or uni or 'España'
-        cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"><small>{escape(tag)}</small><strong>{escape(name)} ↗</strong><span>{escape(area)}</span></a>')
+        attrs=detail=''
+        if groups:
+            city=r['city'] if r['cityBasis']=='evidence' else None
+            area=city or 'Sede sin confirmar'
+            status=r['activityStatus']
+            label='Actividad confirmada' if status=='confirmed' else 'Actividad sin confirmar'
+            attrs=f' data-status="{status or ""}" data-city="{escape(city or "")}"'
+            detail=f'<span>{label}</span>'
+            if r['nextEventAt']:
+                attrs+=' data-upcoming'
+                detail+=f'<span>Próximo evento · {escape(r["nextEventAt"])}</span>'
+        cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"{attrs}><small>{escape(tag)}</small>'
+                     f'<div><strong>{escape(name)} ↗</strong>{detail}</div><span>{escape(area)}</span></a>')
         place='Ciudad de la universidad' if r.get('cityBasis')=='university' else 'Municipio'
-        fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),(place,r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
-        if tag==comunidades_red.KIND and r.get('lastActivityAt'):
+        fields=[('Tipo' if groups else 'Etapa',tag)]
+        if groups:
+            fields.append(('Actividad',label+(' · En censo vigente' if status=='listed' else '')))
+            if r.get('activityEdition'):fields.append(('Participación en competición',r['activityEdition']))
             fields.append(('Última actividad',r['lastActivityAt']))
+        fields.extend([('Universidad',uni),(place,r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])])
         registry=r.get('communityBuilders')
         if registry:fields.append(('Revisión del directorio',registry['lastReviewed']))
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)
         links={v['url']:v['kind'].capitalize() for v in r.get('channels',[])}
         if r['website']:links[r['website']]='Sitio web'
-        for i,source in enumerate(r['sources']):links.setdefault(source['url'],'Fuente '+str(i+1))
+        for i,source in enumerate(r['sources']):
+            reference='Fuente '+str(i+1)
+            if 'lastActivityAt' in source['fields'] or 'pastActivityDate' in source['fields']:
+                reference='Actividad documentada'
+            elif r.get('activityEdition') and 'network' in source['fields']:
+                reference='Participantes de la competición'
+            links.setdefault(source['url'],reference)
         if registry:
             links[registry['url']]=registry['name']
             if registry['communityUrl']:links.setdefault(registry['communityUrl'],'Enlace de la comunidad')
         actions=''.join(agenda_html.link(u,t+' ↗') for u,t in links.items())
         content=f'<dl>{parts}</dl><nav>{actions}</nav>'
-        upcoming=[e for e in events if e['organizationId']==r['id']] if groups else []
-        if upcoming:
-            content+='<h2>Próximos eventos</h2>'+''.join(agenda_html.link('../../agenda/eventos/'+e['id']+'/',e['name']+' ↗') for e in upcoming)
+        if by_org.get(r['id']):
+            heading='Próximos eventos' if r['nextEventAt'] else 'Convocatorias'
+            content+=f'<h2>{heading}</h2><nav>'+''.join(agenda_html.link('../../agenda/eventos/'+e['id']+'/',
+                (e['start'] or 'Fecha por confirmar')+' · '+e['name']+' ↗') for e in by_org[r['id']])+'</nav>'
         data={'@type':'Organization' if groups or tag=='constituida' else 'CreativeWork','name':name,'sameAs':list(links)}
         page(root,path+slug,name,' · '.join(v for _,v in fields[:4] if v),content,data)
-    content=f'''<p>{subtitle}</p><label hidden class="find">Buscar en {len(cards)} fichas<input type="search" placeholder="Nombre, universidad o lugar"></label>
-    <p hidden role="status">No hay coincidencias.</p><section>{''.join(cards)}</section>'''
+    content=f'''<p>{subtitle}</p><div hidden class="find"><label>Buscar en {len(cards)} fichas<input type="search" placeholder="Nombre, universidad o lugar"></label>
+    {filters(records) if groups else ''}</div><p hidden role="status">No hay coincidencias.</p><section>{''.join(cards)}</section>'''
     page(root,path,title,subtitle,content,{'@type':'CollectionPage','name':title})
 
 
@@ -173,7 +248,7 @@ def cancellations(c,stamp=None):
         if not comunidades_red.enabled() and c.execute('SELECT 1 FROM organizations WHERE id=? AND kind=?',
                 (r['organization_id'],comunidades_red.KIND)).fetchone():continue
         estilos.host(r['source_url'])
-        result.append(dict(id=r['id'],name=r['name'],city=data.get('city'),
+        result.append(dict(id=r['id'],name=convocatoria.clean(r['name']),city=data.get('city'),
                 type=r['category'],url=r['source_url'],start=r['start'],end=r['end'],status='archived',
                 eventState='cancelled',verifiedAt=r['verified_at']))
     return result
@@ -329,7 +404,7 @@ def prune_versions(root,manifest):
 
 def publish(c,root,*,migrate=False,stamp=None):
     stamp=stamp or datetime.now(timezone.utc)
-    data=rows(c)
+    data=rows(c,stamp)
     counts={k:len(v) for k,v in data.items()}
     active={e['id'] for e in data['events']}
     current,snapshot=current_snapshot(root)
