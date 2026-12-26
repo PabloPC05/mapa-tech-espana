@@ -1,6 +1,7 @@
 """Registros universitarios completos. La pertenencia no exige tener web propia."""
 import re
 
+import ciudades
 import directorio as dr
 import estilos
 import student
@@ -61,6 +62,12 @@ def clubs(root, header):
               (m := re.fullmatch(r'IE Student Clubs (\d+)', plain(a)))]
     if counts != [len(titles)]:
         raise ValueError('Directorio de clubes parcial')
+    def base(name):
+        return re.sub(r' (?:MIX|SC|MC)$', '', name, flags=re.I)
+    campuses = {}
+    for title in titles:
+        name = plain(title)
+        campuses.setdefault(estilos.norm(base(name)),set()).add(name)
     for title in titles:
         category = title.find_next_sibling('p')
         link = title.find('a', href=True)
@@ -74,8 +81,11 @@ def clubs(root, header):
                 or not activity or INACTIVE.search(body) or title.has_attr('hidden')
                 or title.find_parent(['aside','nav','footer','template']) or title.find_parent(hidden=True)):
             continue
-        # Sufijo de campus: Madrid, Segovia o ambos. Es el mismo club.
-        yield re.sub(r' (?:MIX|SC|MC)$', '', name, flags=re.I), label, None, activity[0]
+        # El sufijo de campus solo ubica al club si es su única ficha.
+        city = None
+        if len(campuses[estilos.norm(base(name))])==1:
+            city = {'SC':'Segovia','MC':'Madrid'}.get(name.split()[-1])
+        yield base(name), label, city, activity[0]
 
 
 def entries(src, root, header):
@@ -203,6 +213,11 @@ def ingest(c, src, doc, header, known):
             kind = 'Delegación de estudiantes'
         ident = student.organization(c, (url,name,None), name, kind, name, src['university'], city)
         student.proof(c, 'organization', ident, (url,scope,None), 'scope', scope, scope)
+        if src['registry']=='clubs' and city:
+            title = name+(' SC' if city=='Segovia' else ' MC')
+            student.proof(c,'organization',ident,(url,title,None),'city',city,title)
+        elif not city:
+            ciudades.scope(c,ident,src['university'],scope)
         if evidence:
             student.proof(c, 'organization', ident, (url,evidence,None), 'directory_status', evidence, evidence)
     return len(rows)-len(linked), linked

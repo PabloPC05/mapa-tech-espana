@@ -10,6 +10,7 @@
       "entry": "article.is-entity",
       "title": "a.banner-link[href]",
       "path": "/gl/servizos/area/bolsas-axudas/",
+      "addressLink": "a.banner-link[href]:has(.title-inner-wrapper)",
       "notice": "Relación de asociacións de estudantes da USC"
     },
     {

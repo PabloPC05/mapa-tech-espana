@@ -2,8 +2,11 @@
 import re
 
 import descubrir
+import ciudades
 import directorio
 import estilos
+import operacion
+import redes_estudiantiles
 import student
 from student import plain
 
@@ -319,6 +322,7 @@ def ingest(c, src, doc):
     mixed = layout == 'social' or (layout == 'status' and
                                   'Registro de Asociaciones Universitarias del Consejo de Estudiantes' not in doc[1])
     seen, sites, web_cards = set(), [], []
+    addresses = []
     details = 0
     for name, block, a, section in rows:
         key = estilos.norm(name)
@@ -339,6 +343,12 @@ def ingest(c, src, doc):
             continue
         quote = plain(block) if layout == 'centres' else name
         contacts = [] if register or a or layout == 'roster' else list(fields(layout, block, url, name))
+        if layout == 'students':
+            # Hay fichas que repiten la cuenta de otra asociación junto a la propia.
+            own = [target for _,target in contacts if directorio.kind(target)=='instagram'
+                   and estilos.norm(name)==estilos.norm(target.rstrip('/').split('/')[-1])]
+            if own:
+                contacts = [(a,t) for a,t in contacts if directorio.kind(t)!='instagram' or t in own]
         site = next((target for _, target in contacts if directorio.kind(target) == 'website'), None)
         follow = (layout == 'roster' and section is header and src.get('enrich')
                   and re.search(src['enrich'], plain(block), re.I))
@@ -347,11 +357,28 @@ def ingest(c, src, doc):
         uni, city = src['university'], src.get('city')
         scope = src.get('notice') or plain(section)
         kind = src.get('section_kinds', {}).get(scope, src['kind'])
+        domain = redes_estudiantiles.team_domain(block) if layout=='addresses' else None
         ident = directorio.identity(c, name, student.university(c, uni), student.town(c, city), site,
-                                    student.key(kind, uni, key))
+                                    student.key(kind, uni, key), team_domain=domain)
         student.organization(c, fragment(doc, quote), name, kind, quote, uni, city, ident=ident)
+        redes_estudiantiles.prove_domain(c,ident,url,domain)
+        if not city:
+            ciudades.scope(c,ident,uni,scope)
+            if layout=='addresses' and len(block.find_all('address'))==1:
+                ciudades.postal(c,ident,uni,url,plain(block.address))
+            elif layout=='campus' and soup.title:
+                title=plain(soup.title)
+                if title.startswith(scope+' | ') and ' | Campus ' in title:
+                    campus=title.split(' | Campus ')[-1]
+                    if campus and re.search(r'\b\d{5} '+re.escape(campus)+r'\b',doc[1]):
+                        ciudades.assign(c,ident,campus,fragment(doc,title),title)
         student.proof(c, 'organization', ident, fragment(doc, scope), 'scope', scope, scope)
         if layout == 'roster':
+            if src.get('addressLink') and (link:=block.select_one(src['addressLink'])):
+                dest = directorio.target(link,url)
+                if (dest and dest.startswith('https://'+estilos.host(url)+src['path']) and plain(link)==name
+                        and c.execute("SELECT 1 FROM organizations WHERE id=? AND municipality_id IS NULL",(ident,)).fetchone()):
+                    addresses.append((ident,name,dest))
             if site or follow:
                 web_cards.append((ident, name, block))
             continue
@@ -379,5 +406,12 @@ def ingest(c, src, doc):
                 directorio.attest(c, ident, target, base, anchor)
     if len(seen) < (2 if layout == 'roster' else 1) or len(seen)*2 < previous:
         raise ValueError('Índice sin organizaciones reconocibles o incompleto')
+    if addresses:
+        key = 'sedes:'+url
+        cursor = operacion.get(c,key).get('last','')
+        addresses.sort(key=lambda row:(row[2]<=cursor,row[2]))
+        for ident,name,dest in addresses[:4]:
+            ciudades.declared(c,ident,name,dest)
+            operacion.store(c,key,{'last':dest})
     # Una ficha local de una federación no acredita las redes del pie internacional.
     directorio.enrich(c, doc, web_cards, official=sites, follow=layout != 'missions')
