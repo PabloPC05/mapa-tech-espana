@@ -51,6 +51,14 @@ class Turns(TestCase):
         self.assertIn(first[0],turnos.directories(self.c,sources,NOW+timedelta(hours=4)))
         self.assertNotIn(first[1],turnos.directories(self.c,sources,NOW+timedelta(days=5)))
 
+    def test_first_census_continues_when_time_ran_out(self):
+        sources = [dict(url=f'https://u{i}.es/grupos',adapter='directory') for i in range(80)]
+        old = (NOW-timedelta(days=9)).isoformat()
+        self.c.executemany("INSERT INTO monitored(url,kind,last_attempt) VALUES(?,'directory',?)",
+                           [(s['url'],old) for s in sources[:67]])
+        chosen = turnos.directories(self.c,sources,NOW)
+        self.assertEqual({s['url'] for s in chosen},{s['url'] for s in sources[67:]})
+
     def test_only_reader_threads_and_deterministic_order(self):
         ready = Event()
         def fetch(src):

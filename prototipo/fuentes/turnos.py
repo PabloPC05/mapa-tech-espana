@@ -136,14 +136,14 @@ def directories(c, sources, now):
                 continue
         due.append((row[0] if row else '',src))
     due.sort(key=lambda pair:pair[0] or '')
-    ordered = alternate((src for _,src in due),campus)
+    fresh = [src for attempted,src in due if not attempted]
+    ordered = [*alternate(fresh,campus),*alternate((src for attempted,src in due if attempted),campus)]
     retries.sort(key=lambda pair:pair[0])
     limit = quota(len(roots),window('asociaciones'))
-    # Instalación nueva. Repartir el primer censo en varios días dejaría la base por
-    # debajo del catálogo publicado y la protección contra caídas no publicaría nada.
-    pending = sum(not attempted for attempted,_ in due)
-    if pending*3>=len(roots):limit = max(limit,pending)
-    return singles+list(ordered)[:limit]+[src for _,src in retries]
+    # Un directorio sin leer no espera al reparto semanal. Si el tiempo corta el
+    # primer censo, el turno siguiente continúa con los que quedaron pendientes.
+    limit = max(limit,len(fresh))
+    return singles+ordered[:limit]+[src for _,src in retries]
 
 
 def digest(page):
