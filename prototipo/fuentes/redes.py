@@ -30,12 +30,12 @@ ALIASES={estilos.norm(label):name for label,name in {
     'Universidad Politécnica de Madrid. ETSIT':UPM,
     'Universidad Politécnica de Madrid. Campus Sur':UPM,
     'Autonomous University of Madrid':'Universidad Autónoma de Madrid',
-    'Universidade de Vigo':'Universidad de Vigo',
 }.items()}
 
 
 def institution(name):
-    return ALIASES.get(estilos.norm(name),name)
+    import cobertura
+    return cobertura.lookup()[1].get(estilos.norm(name)) or ALIASES.get(estilos.norm(name),name)
 
 
 def ceune(c,doc):

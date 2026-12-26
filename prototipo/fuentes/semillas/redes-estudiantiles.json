@@ -1,0 +1,50 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://ifmsaspain.org/index.php/comites-locales/",
+      "studentNetwork": "ifmsa",
+      "scope": "asociaciones de estudiantes de medicina presentes en las diferentes universidades de Medicina de España",
+      "kind": "Asociación estudiantil",
+      "card": "main .elementor-widget-wrap",
+      "nameSelector": ":scope > .elementor-widget-image-box h3.elementor-image-box-title",
+      "schoolSelector": ":scope > .elementor-widget-text-editor p, :scope > .elementor-widget-image-box p.elementor-image-box-description"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.formulastudent.es/current_edition/event_teams_list",
+      "studentNetwork": "formula",
+      "scope": "FSS {year} Participant Teams List",
+      "kind": "Equipo estudiantil",
+      "card": "table.teams-table tbody tr",
+      "nameSelector": "td.team-name",
+      "schoolSelector": "td.team-name + td"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.eurobot.es/",
+      "studentNetwork": "eurobot",
+      "scope": "Participantes {year}",
+      "kind": "Equipo estudiantil",
+      "card": "table.styled-table tbody tr",
+      "nameSelector": "td:nth-of-type(3)",
+      "schoolSelector": "td:nth-of-type(4)"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.180dc.org/find-a-branch",
+      "studentNetwork": "180dc",
+      "scope": "Our Branch Network",
+      "kind": "Asociación estudiantil",
+      "card": ".branch-item-wrap",
+      "nameSelector": "h4[fs-cmsfilter-field=NAME]"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://juniorenterprises.eu/je-network-europe/",
+      "studentNetwork": "junior",
+      "scope": "Junior Enterprises Europe",
+      "kind": "Asociación estudiantil"
+    }
+  ]
+}
