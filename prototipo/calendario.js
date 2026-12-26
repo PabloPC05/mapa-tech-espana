@@ -17,10 +17,10 @@ function createCalendar(params){
     d.setUTCMonth(d.getUTCMonth()+n)
     return iso(d).slice(0,7)
   }
-  const fields=['region','province','city']
-  const placeholders=['Todas las comunidades','Todas las provincias','Todos los municipios']
+  const fields=['locationFilter','region','province','city']
+  const placeholders=['Todas las ubicaciones','Todas las comunidades','Todas las provincias','Todos los municipios']
   const categories=['Hackathons','Charlas','Talleres','Conferencias','Meetups','CTF','Competiciones']
-  const value=(e,k)=>k==='city'?e.town:e[k]
+  const value=(e,k)=>k==='locationFilter'?(e.town?'Con municipio':e.city):k==='city'?e.town:e[k]
   let area=null
   let active=params.get('vista')==='calendario',loaded=false
   let month=params.get('mes')||'',day=params.get('dia')||''
@@ -172,7 +172,8 @@ function createCalendar(params){
       if(date===current)number.setAttribute('aria-current','date')
       box.append(number)
       for(const event of events.slice(0,2)){
-        const button=make('button',event.start?'entry':'entry tentative',event.name)
+        const label=event.town?event.name:event.city+' · '+event.name
+        const button=make('button',event.start?'entry':'entry tentative',label)
         button.dataset.type=event.type
         button.title=event.name+' · '+event.city+(event.start?'':' · Fecha prevista')
         button.onclick=e=>{e.stopPropagation();openEvent(e,event)}

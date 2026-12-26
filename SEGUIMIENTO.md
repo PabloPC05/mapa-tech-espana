@@ -1,56 +1,51 @@
-# Seguimiento local de hackathones
+# Seguimiento del catálogo estudiantil
 
-Abre `prototipo/Abrir-en-Safari.command` para ejecutar la web y el rastreador en el Mac. Usa el puerto 8753 de la interfaz local si está disponible. Si ya hay otro servidor, el lanzador imprime la URL alternativa. El actualizador, tanto manual como lanzado por el servidor, usa un bloqueo de archivo para evitar ciclos simultáneos. Al cerrar el proceso deja de rastrear. No se han creado tareas del sistema ni desplegado servidores externos.
+El servidor de desarrollo se inicia con `prototipo/Abrir-en-Safari.command` en macOS o con `.venv/bin/python prototipo/fuentes/servidor.py`. Solo escucha en la interfaz local. Ejecuta `actualizar.py --tick` al arrancar y espera cinco minutos después de cada ejecución. Al cerrar el servidor termina ese bucle. Las [plantillas de systemd](ops/) funcionan por separado.
 
-## Archivos
+## Ciclo
 
-- `datos/agenda.sqlite3` queda fuera de la carpeta servida. La tabla `events` guarda cada registro, estado, intervalo de fechas, próxima consulta, fecha de comprobación y errores. La tabla `history` conserva revisiones cuando cambia el contenido. `seeds` guarda el último registro editorial aplicado y `jobs` el último rastreo general.
-- `prototipo/fuentes/hackathons.json` contiene fuentes localizadas y revisadas manualmente. El identificador permanece estable cuando se anuncia la fecha de una edición en seguimiento. Si cambia un registro editorial, se vuelve a aplicar en el ciclo siguiente.
-- `prototipo/agenda.json` contiene la vista pública generada de forma atómica. La lista activa excluye eventos pasados, aplazados y cancelados. El bloque `cancelled` mantiene las fichas de cancelaciones y aplazamientos con su estado y fecha original. El cambio de día se determina con la zona de Madrid. La hora de consulta está en UTC. `checkedAt` indica una descarga correcta de la fuente, que puede no haber proporcionado información nueva.
-- `prototipo/fuentes/informe.json` registra páginas sin coincidencias y errores del último recorrido de descubrimiento. El rastreo permite únicamente consultas públicas y no garantiza cobertura completa.
+Desde la raíz, `.venv/bin/python prototipo/fuentes/actualizar.py --full` fuerza un recorrido. Con `--tick` se respeta la planificación. En v2, `--seed` omite el recorrido y aún procesa altas, mantenimiento y publicación. El bloqueo en `datos/agenda.lock` serializa el actualizador y la CLI de revisión.
 
-## Frecuencias y limitaciones
+Cada ejecución comprueba si corresponde la copia diaria, procesa hasta cinco altas pendientes de descarga, mantiene el catálogo y comprueba la integridad de SQLite. Un recorrido consulta directorios, convocatorias, proyectos, índices y canales. Cada fuente tiene una transacción parcial. Los fallos no anulan las demás fuentes. Una lectura fallida tampoco acredita una baja.
 
-El lanzador comprueba el trabajo pendiente cada cinco minutos y vuelve a consultar hackathones sin fecha cada media hora. Los confirmados se consultan cada tres horas. En caso de fallo mantiene los datos y reintenta a los 10, 20, 40 minutos y así sucesivamente hasta seis horas. Cada doce horas se revisan también los demás tipos de eventos y se intenta una exploración general de fuentes y nuevos eventos. Los estilos continúan usando su caché. Los tiempos se cuentan desde el final de una consulta y pueden alargarse cuando el ordenador está suspendido o la red no responde.
+`jobs.student_full` (fila con nombre `student_full`) conserva el último recorrido completo correcto. La tabla `operation` guarda el último intento y el próximo plazo en UTC. Tras un recorrido correcto se esperan 12 horas. Tras intentos incompletos se esperan 30, 60, 120, 240 y hasta 360 minutos. Se ejecuta en el primer tick disponible al vencer el plazo. Los canales tienen además su propia planificación.
 
-Las fechas previstas se presentan por separado en `expected`. Las confirmadas requieren fechas estructuradas, un intervalo de texto inequívoco en páginas admitidas o una revisión editorial. En las fichas anteriores sin próxima fecha se conserva el historial sin extrapolar fechas anuales. Una ficha sin ciudad no recibe coordenadas. Las fuentes que dependen de JavaScript o cambian su estructura pueden necesitar intervención manual.
+## Qué mirar en el informe privado
 
-El extractor utiliza el campo `sponsor` del evento en JSON-LD y las categorías explícitas del sitio de HackAsturIAs. La [API pública de HackUDC](https://api.hackudc.com/api/public/sponsors) distingue colaboradores y patrocinadores mediante el campo `kind`. Los proveedores de infraestructura se registran aparte. Una lista vacía significa que no hay patrocinadores verificados. Los logos sin contexto no se interpretan como patrocinio.
+`prototipo/fuentes/informe.json` se sustituye en cada ejecución. Entre recorridos se conservan las métricas del último rastreo en SQLite.
 
-## Comprobaciones
+| Campo | Interpretación |
+|---|---|
+| `rastreo.completo`, `intento`, `proximo`, `gruposFallidos` | Resultado, tiempos y excepciones de grupo del último recorrido. |
+| `rastreo.rendimiento` | Intentos, fallos y fichas distintas verificadas por URL y adaptador. Dos adaptadores pueden verificar la misma ficha. |
+| `monitorizacion` | Recuentos por adaptador de fuentes, fuentes con fallos y fuentes comprobadas. El detalle por URL queda en SQLite, en `monitored`. |
+| `origen` | Activas por colección. Son manuales los identificadores explícitos de configuración, las startups configuradas por nombre y universidad y las aprobaciones humanas nuevas. Las demás verificadas son descubrimientos. La clasificación inicial se conserva. |
+| `rastreo.descubrimientos` | Primeras verificaciones de identificadores descubiertos durante ese recorrido. El inventario previo se clasifica antes de medir altas. |
+| `sinVerificar`, `diasSinVerificar` | Identificadores activos cuya verificación tiene al menos 30 días. Se marcan con `status_reason=stale_verification` si no había otro motivo y se exportan con `verification: "stale"`. La verificación normal quita la marca. |
+| `colas` | Propuestas internas, altas en cuarentena, revisiones pendientes y altas por descargar. |
+| `cobertura` | Universidades públicas y privadas con asociaciones, agenda y noticias leídas en los últimos 14 días. `python prototipo/fuentes/cobertura.py` muestra el detalle por universidad. |
+| `reintentosWeb` | Webs caídas de organizaciones incluidas en `colas`. Se reintentan solas y no cuentan para la alerta de cola acumulada. |
+| `llamadasLLM` | Consultas nuevas de esta ejecución, incluidas las fallidas. Leer la caché cuesta cero llamadas. |
+| `publicacion`, `estudiantil`, `alertas` | Resultado de publicación, tamaños publicados si ha habido éxito e incidencias. |
 
-Ejecuta `.venv/bin/python -m unittest discover -s prototipo/fuentes` para las pruebas sin red. Para aplicar cambios editoriales usa `.venv/bin/python prototipo/fuentes/actualizar.py --seed`. Para ejecutar solo las tareas vencidas usa `--tick`. Para solicitar una exploración general ejecuta el mismo programa sin argumentos. El bloqueo de archivo serializa las ejecuciones manuales y programadas.
+Tres fallos consecutivos por adaptador con intento en los últimos siete días o tres recorridos incompletos activan avisos. En sondeos opcionales solo cuentan fuentes con algún éxito previo. El aviso por acumulación se abre con 50 propuestas y se cierra al bajar a 25 o menos. Se avisa una vez al cumplir 30 días desde el último evento descubierto o desde el inicio de la medición. Un adaptador que antes verificaba fichas avisa antes, tras tres recorridos correctos sin verificaciones en ninguna de sus fuentes, siempre que se vuelva a leer alguna que rendía. Los fallos de lectura y la rotación de fuentes no suman. Las fichas antiguas se agrupan por colección. El hook opcional recibe las incidencias cuando cambia el conjunto. Los avisos de sequía y adaptador vacío se envían una sola vez por racha aunque cambien otras incidencias.
 
-## Consultar eventos
+## Actividad y agenda · corte del 26 de diciembre de 2026
 
-La vista SQLite `event_details` unifica datos de organizadores, capítulos GDG e índices. Las fechas concretas se conservan en formato ISO. Los textos provisionales van en `expected`, `opens_note` o `closes_note`. Un valor nulo indica que falta información. Solo `venue_point` representa una sede localizada. `city_point` sirve de referencia cuando falta esa precisión.
+Sobre la misma copia de dos rastreos se conservaron las 1.420 organizaciones. Había 70 con fecha de actividad propia. Se acreditaron otras 28 por participación en 2026 (23 equipos de Formula Student y 6 de Eurobot, uno con fecha previa). Los once registros de curso 2026-27 de la URV acreditan pertenencia. Los 14 canales GitHub verificados dieron ocho cambios públicos en repositorios propios, cuatro listas vacías y dos 404. Linux UPC ya tenía fecha. Tras reproducir las respuestas, 105 grupos tienen actividad confirmada, 1.304 figuran en censo sin actividad comprobada y 11 carecen de ambas pruebas. Cinco de los once organizadores con próximas citas tienen actividad confirmada. Hay 950 fichas con municipio acreditado, 439 aproximaciones universitarias y 31 fichas sin ciudad.
 
-```sql
-SELECT name, city, venue, address, postal_code, start, end,
-       registration_status, registration_opens, registration_closes, registration_url, event_url
-FROM event_details
-WHERE state IN ('confirmed','pending')
-ORDER BY start IS NULL, start;
-```
+Se contrastaron las 34 convocatorias con su evidencia guardada. Salen de la agenda «Cervezas por Navidad» de Granada y «Verbena Revetlla WordPress Granollers». De los cinco títulos con U+200B, cuatro permanecen limpios. Se conservan 32 convocatorias, 30 fechadas y dos sin día (Captura a Bandeira e Impacthon USC). La auditoría encontró 32 fichas legibles y 19 ciudades, sin errores. El taller de UCAM es online. VOLUNFAIR y la semifinal de ASTI Robotics Challenge siguen sin municipio acreditado en la convocatoria. El 26 de febrero de ASTI se interpreta desde el anuncio del 24 de noviembre de 2026 con la regla de fechas relativas del lector de prensa.
 
-El historial alimenta Novedades. La fecha corresponde al momento en que el rastreador detectó una incorporación o un cambio en fechas, inscripción, lugar o patrocinio. Las consultas idénticas no generan noticias. El primer arranque en otro equipo conserva la última novedad publicada en la instantánea. El historial anterior completo permanece en la base original.
+- El [hackathon de Gijón](https://www.gijonimpulsa.es/gijon-impulsa-la-innovacion-en-economia-plateada-con-un-hackathon-intergeneracional-que-busca-soluciones-a-los-retos-de-la-longevidad/) convoca explícitamente a universitarios en equipos intergeneracionales el 28 de enero de 2027. Se usa el nombre literal del acto. El brindis es posterior al trabajo de los equipos.
+- [FP UP](https://www.caixabankdualiza.es/hackathon-fp-up-iv-edicion/) acredita alumnado de FP, prototipos y defensa de ideas el 19 de enero en Valladolid. [CiberFP](https://events.vtools.ieee.org/m/596317) anuncia charlas y proyectos de fin de ciclo el 18 de febrero en Madrid. Las dos sesiones de Móstoles se dirigen a bachillerato y ciclos formativos.
+- La consulta adicional de GitHub tardó entre 0,52 y 1,01 s en las respuestas válidas, incluida la primera consulta de robots. La publicación no consulta la red. Con Node y 1.420 fichas el índice pasó de 271.503 a 402.978 bytes y la preparación del filtro de 6,7 a 9,8 ms. El percentil 95 de 200 búsquedas pasó de 0,52 a 0,34 ms, sin medir el dibujo del navegador.
 
-Las páginas de GDG se leen como datos públicos de la página sin ejecutar JavaScript. El horario del evento y las fechas de venta se extraen por separado. Los plazos de entradas pueden coincidir con la publicación y el fin del encuentro si el organizador utiliza los valores por defecto. La referencia de Celonis SL se contrastó con [CartoCiudad](https://www.cartociudad.es/geocoder/api/geocoder/candidates?q=Plaza%20de%20Manuel%20G%C3%B3mez%20Moreno%202%20Madrid). La ficha de HackUPC conserva la [guía histórica](https://guides.hackupc.com/guide/hacker/) y el patrocinio de 2026 en un bloque propio.
+## Vigencia y publicación
 
-## Integridad y seguimiento
+Los eventos confirmados se archivan tras su último día en la zona IANA de la ficha. Sin fin o zona válidos no se da por terminada una edición. Sin fecha se retira la convocatoria tras el mes previsto o tras 180 días y se sigue buscando una fecha. Las organizaciones estudiantiles con más de 18 meses desde la última actividad conocida se archivan si carecen de eventos activos y de presencia reciente en directorio. Si la fecha de actividad es desconocida, caduca la verificación sin archivar la organización. Una startup puede archivarse si venció una invitación aceptada por SMTP sin respuesta y persisten tres fallos de su web. No se envían invitaciones sin autorización y configuración.
 
-Cada fuente guarda en `sources` la cuenta observada, última ejecución correcta, ETag si se recibió y fallos consecutivos. `source_events` conserva la relación con los eventos y su primera ausencia. El catálogo paginado requiere una nueva lectura completa tras tres días de ausencia antes de ocultar una sesión. Los índices parciales y rotativos nunca dan de baja por ausencia. Los errores y las caídas de más de cinco registros a cero se anotan en el informe. Los errores de una fuente no impiden importar las demás.
+Las comunidades tecnológicas acreditan su municipio con `city`. El encuentro propio se documenta con `activityDate` y caduca a los doce meses si no hay una convocatoria vigente. `lastActivityAt` solo refleja actividad pasada. También acredita vigencia un registro activo de [Community Builders](https://directory.communitybuilders.dev/data/communities.json) con revisión de los últimos doce meses al entrar. La fecha `communityBuilders.lastReviewed` se publica con atribución CC BY 4.0 y se mantiene separada de la actividad. Sin otra prueba, caduca al superar dieciocho meses. La baja por inactividad declarada, fusión o desaparición requiere dos lecturas completas del índice, contrastadas con el CSV. Las cancelaciones retiran la convocatoria. Una fuente caída conserva la última evidencia hasta su vencimiento. `OSIX_COMUNIDADES=0` excluye de la publicación las comunidades, sus eventos y avisos de cancelación, sin borrar el historial ni cambiar el umbral de pérdidas sin justificar.
 
-La versión editorial de referencia se guarda por separado en `prototipo/fuentes/editorial-baseline.json`. Se compara recursivamente con los archivos locales al importar la base, manteniendo el enriquecimiento ya observado en los campos no editados. `manifest.json` se actualiza al final. El navegador comprueba cada minuto las huellas SHA-256 de agenda, paletas y marcas, y conserva la última versión coherente si una descarga falla.
+`release.py` compara los identificadores con la publicación v2 anterior de cada colección. Descuenta de la base las salidas comprobables por fecha local, cancelación acreditada, inactividad, reconfirmación vencida con web caída o motivo de archivo con evidencia específica. Si falta más del 30 % de la base restante bloquea la publicación, incluso si hay identificadores nuevos. Una colección puede quedar vacía al terminar todas sus fichas. Se vuelve a calcular en cada tick. No se acepta una pérdida por el mero paso de varios intentos.
 
-Para ejecutar el prototipo en un entorno de pruebas persistente, el comando programable es `.venv/bin/python prototipo/fuentes/actualizar.py --tick`. Requiere un único directorio persistente para `datos/` y la carpeta de la web. El ciclo decide cuándo corresponde el recorrido completo y `--full` permite solicitarlo explícitamente. No hay automatización remota activada.
-
-### Extracción opcional de fechas
-
-Si se configura `OSIX_OLLAMA_MODEL`, el rastreador puede pedir a una instancia local en el puerto 11434 una cita de una página pública sin fecha estructurada. Exige una cita literal con el nombre del evento y valida días, mes y año en números o intervalos en español e inglés. Guarda el hash del texto visible para no repetir consultas idénticas. Sin modelo configurado se usan los extractores deterministas.
-
-## Agenda y comprobaciones
-
-El actualizador genera las páginas de `agenda/`, sus fichas y ciudades, `robots.txt` y `sitemap.xml` desde el catálogo local. Las URL canónicas usan `http://127.0.0.1:8753/` de forma predeterminada. Se pueden regenerar con `OSIX_PUBLIC_URL` y `--seed`. OAI-SearchBot queda permitido. GPTBot se controla por separado y requiere `OSIX_GPTBOT=allow` para permitirlo. El procedimiento de verificación está en [MEDICIONES.md](MEDICIONES.md).
-
-La caché de validadores HTTP se guarda en `datos/http-cache/`. Si el servidor devuelve 304 se utiliza el cuerpo asociado a esa URL. Un 304 incoherente obliga a reintentar sin validador. En robots.txt se tratan los 4xx salvo 429 como ausencia de reglas. Los errores 429 y 5xx suspenden la consulta. Cada página sigue sujeta a sus propios permisos. Las incidencias parciales y el recuento de descartes de los conectores quedan en `informe.json`. La variable opcional `OSIX_ALERT_HOOK` acepta la ruta de un ejecutable local. Cuando aparecen alertas o cambia el conjunto, recibe la lista JSON por entrada estándar. Si falla se reintentará. No hay destinatario configurado.
+Los JSON, las páginas y el sitemap se generan en un directorio temporal y se auditan. Se escriben primero los JSON versionados y después las copias planas, el HTML y el sitemap. El manifiesto se sustituye al final y conserva la referencia a la revisión anterior. El siguiente tick verifica las huellas de los archivos planos y completa cualquier volcado interrumpido. Las cancelaciones acreditadas conservan aviso hasta 30 días. Las altas y revisiones se gestionan como indica la [guía de operación](OPERACION-OSIX.md).

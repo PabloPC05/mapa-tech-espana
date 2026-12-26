@@ -115,3 +115,69 @@ En la demo de Vercel la agenda es una instantánea y el contacto abre la aplicac
 La agenda anterior contenía 108 eventos de todo tipo. Tras aplicar el criterio de organización comunitaria, revisar los calendarios de Luma y RadarTech y recorrer los grupos adicionales se publicaron 79 fichas en 25 municipios, 20 provincias y 12 comunidades autónomas. Una ficha carece de municipio confirmado. Se publicaron también 13 titulares de tres canales independientes de la agenda. El número de fichas no mide el número de organizadores distintos.
 
 De 159 entradas activas del directorio con ubicación y referencias a Meetup se probaron 115 calendarios adicionales distintos en dos tandas de 28 y 87. 108 se leyeron sin error y siete fallaron. Tras cruzar con los eventos existentes y limitar las series recurrentes quedaron seis sesiones adicionales, en Málaga y Madrid. El informe local distingue el catálogo interno de la cobertura publicada en el campo `alcance`.
+
+## Descubrimiento sin fichas manuales · 23 de diciembre de 2026
+
+Prueba a ciegas sobre los canales acreditados, con la lista de series vacía y sin LLM. Para medir en temporada se repite con el reloj en el 1 de octubre y las mismas webs, tratando como futuras las citas que GDG ya da por celebradas. Es una estimación, porque las páginas son las de diciembre.
+
+| Fecha simulada | Antes | Cupo de 40 lecturas | Cupo de 120 con prioridad y memoria |
+|---|---|---|---|
+| 1 de octubre | — | 4 eventos de 4 organizaciones | 27 eventos de 11 organizaciones |
+| 23 de diciembre | 0 | 2 de 2 | 2 de 2 (HackAsturIAs y HackUDC) |
+
+El ciclo completo publica 9 eventos, 77 organizaciones (41 con canal rastreable) y 3 proyectos. Los 9 eventos pertenecen a series conocidas, por lo que las altas nuevas en esta fecha son cero. 25 de los 27 eventos de octubre proceden de capítulos GDG on Campus. La cobertura fuera de esa red sigue siendo escasa.
+
+### Segunda ronda, con directorios, redes, agregadores y convocatorias en prosa
+
+| Prueba a ciegas | Resultado |
+|---|---|
+| 1 de octubre | 46 eventos de 12 organizaciones |
+| 23 de diciembre | 2 eventos (HackAsturIAs y HackUDC) |
+
+La prueba aparta las fichas que ya están en el catálogo, incluidas las descubiertas. XII JFET no se cuenta por ese motivo.
+
+Un primer ciclo completo desde la base de 47 organizaciones termina en 254 s, sin LLM, con 11 eventos (2 descubiertos), 236 organizaciones (232 activas y 148 con canal verificado) y 3 proyectos. Tras varios ciclos la copia de ensayo alcanza 13 eventos, 4 de ellos descubiertos. Los otros 9 parten de series conocidas.
+
+Límites medidos. La mayoría de los eventos de octubre procede de capítulos GDG on Campus. De 32 asociaciones revisadas, 19 no publican nada fechado en su web. Las reglas de proyectos cubren pocas redacciones y dejan el resto en revisión. De 63 propuestas internas, 32 son webs caídas que se reintentan solas.
+
+### Cuarta ronda · todas las universidades · 24 de diciembre de 2026
+
+Seis ciclos reales seguidos sobre una copia (entre 87 y 174 s cada uno, sin LLM). Una vía cuenta si se leyó al menos una de sus fuentes; no implica que cubra toda la universidad.
+
+| Universidades con la vía leída | Públicas (50) | Privadas (39) |
+|---|---:|---:|
+| Agenda | 42 | 27 |
+| Noticias | 41 | 24 |
+| Asociaciones | 29 | 8 |
+| Las tres | 23 | 5 |
+| Ninguna | 1 | 8 |
+
+La copia termina con 23 eventos activos y 321 organizaciones. La rotación de directorios y portadas dura más que los seis ciclos, así que asociaciones y noticias aún pueden subir.
+
+| Prueba con el reloj a 01/10/2026 | Eventos |
+|---|---:|
+| Agendas y agregadores, seis ciclos | 48 |
+| Canales de asociaciones, un ciclo sin cola previa | 39, de ellos 33 de GDG |
+| Canales de asociaciones, un ciclo con 859 enlaces en cola | 7 antes de repartir la tanda, 29 después |
+| Noticias | 0 demostrables |
+
+Las páginas son las de diciembre. No prueba cuántos actos estaban anunciados en octubre. La cola antigua de canales tenía prioridad absoluta y retrasaba las convocatorias recientes más de un día; ahora cada tanda reserva hasta la mitad para ellas.
+
+### Comunidades de ciudad
+
+26 de diciembre de 2026. Seis turnos de cuatro horas del lector C1 sobre una copia de c12, con respuestas públicas guardadas durante la medición, sin LLM. Solo se varió el reloj de planificación. SQLite pasó de 361 a 428 organizaciones activas y de 66 a 76 eventos activos. La salida pública pasó de 24 a 34 eventos con los filtros de publicación habituales. Al publicar con `OSIX_COMUNIDADES=0` se recuperan 361 y 24. Al quitar el ajuste vuelven 428 y 34. Las tres auditorías y los controles de integridad y claves foráneas pasaron.
+
+| Red | Altas | Eventos nuevos | Prueba y límites |
+|---|---:|---:|---|
+| [GDG](https://gdg.community.dev/chapters/) | 27 | 2 | De los 39 capítulos españoles, nueve eran de campus. Se excluyeron La Rioja sin municipio, Cloud Español sin ámbito local claro y Tarragona con reuniones solo de organizadores en el periodo. Se exige capítulo abierto y coincidencia de ID en su historial. Se lee el detalle de las próximas citas. La ficha solo trae las cuatro primeras por bloque. |
+| [WordPress](https://events.wordpress.org/upcoming-events/filtered/country/ES/format/in-person/type/meetup/) | 22 | 8 | El índice presencial español ofrece nueve anuncios y [50 encuentros pasados](https://events.wordpress.org/past-events/filtered/country/ES/format/in-person/type/meetup/). Se normaliza el nombre a WordPress y municipio cuando ambos figuran en el identificador de grupo. Quedan fuera Mallorca sin municipio en el identificador y las invitaciones cruzadas a WordCamp. |
+| [CNCF](https://ocgroups.dev/explore?entity=groups&community%5B0%5D=cncf&region=europe&limit=100) | 9 | 0 | Nueve grupos españoles de los 82 europeos. Se contrastan la ciudad del índice y los eventos propios del capítulo. Solo se consulta la primera página de hasta 100 grupos. |
+| [AWS User Groups](https://awscommunity.es/events) | 9 | 0 | 177 entradas del archivo de la red. Se contrasta el grupo con la ciudad. El taller anunciado en Santiago pertenece a Galicia, sin municipio estable. El encuentro de Barcelona en Andorra tampoco sirve para acreditar sede española. |
+
+En total son 67 altas en 41 municipios, 40 ajenas a GDG. Revisión manual de 40 fichas ordenadas por nombre y elegidas con `random.Random(71226).sample(fichas,40)` frente a los originales de las redes. Las 40 tenían grupo, municipio y evento propio fechado. No se encontraron errores en la muestra ni duplicados de nombre. Se revisaron las diez convocatorias. Las de GDG son el taller de Lleida del 29/12 y las charlas de Madrid del 20/01. WordPress aporta Granada el 29/12, Zamora el 21/01, Valencia el 28/01 y Granollers los días 21/01, 25/02, 29/04, 27/05 y 17/06. Incluye encuentros sociales abiertos de estas comunidades.
+
+El lector pidió 12, 7, 10, 9, 10 y 7 páginas en los seis turnos, sin contar robots, redirecciones ni reintentos. Procesarlas con las respuestas locales llevó 2,38, 1,07, 1,19, 1,61, 2,64 y 2,59 s. En la toma de datos en vivo transcurrieron de media 2,24 s entre fichas consecutivas de GDG, 2,02 s entre detalles y 0,65 s entre fichas CNCF. El turno más cargado de GDG pidió nueve páginas de ese dominio, unos 20 s estimados. El límite del paquete es 30 s. Las medidas locales no incluyen la latencia de red.
+
+**Acceso y descartes.** Los [robots de Meetup](https://www.meetup.com/robots.txt) restringen API, consultas y varios formatos de calendario. Sus [condiciones §5.4](https://help.meetup.com/hc/en-us/articles/360027447252-Terms-of-Service) prohíben «extract data from the Platform for a commercial purpose not permitted by these Terms». Se usaron exclusivamente los índices de las redes y las páginas propias, conservando enlaces a Meetup sin pedir sus fichas. Para GDG se respetan los [términos de Google](https://policies.google.com/terms) sobre acceso automatizado «in violation of the machine-readable instructions on our web pages». No se consulta la API interna.
+
+Los cuatro capítulos españoles revisados de OWASP no expusieron fechas de reunión en el HTML. R-Ladies mostraba tres capítulos inactivos y Valencia retirado. Python España enlaza webs heterogéneas sin agenda común. Hay actividad en Python Vigo y PyBCN que requiere lectura local. PyLadies Barcelona remite a Meetup. Los directorios revisados de Mozilla, Kotlin, Drupal y Women Techmakers no aportaron evidencia conjunta de capítulo y fecha. No se usaron redes comerciales de contactos.

@@ -1,0 +1,64 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://www.usc.gal/gl/servizos/area/bolsas-axudas/asociacionismo/listaxe-asociacions-estudantes",
+      "university": "Universidade de Santiago de Compostela",
+      "kind": "Asociación estudiantil",
+      "scope": "Listaxe de asociacións de estudantes",
+      "northeast": "roster",
+      "entry": "article.is-entity",
+      "title": "a.banner-link[href]",
+      "path": "/gl/servizos/area/bolsas-axudas/",
+      "addressLink": "a.banner-link[href]:has(.title-inner-wrapper)",
+      "notice": "Relación de asociacións de estudantes da USC"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.unavarra.es/asociacionismo/asociaciones-estudiantiles",
+      "university": "Universidad Pública de Navarra",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones Estudiantiles",
+      "northeast": "roster",
+      "entry": "ul.listadoActualidad > li",
+      "title": "a[href]",
+      "path": "/asociacionismo/asociaciones-estudiantiles?contentId="
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ceuc.unican.es/delegaciones/",
+      "university": "Universidad de Cantabria",
+      "kind": "Representación estudiantil",
+      "scope": "Delegaciones",
+      "northeast": "roster",
+      "entry": "article.elementor-post",
+      "title": "h3.elementor-post__title a[href]",
+      "path": "/delegaciones/",
+      "include": "^Delegación de "
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uv.es/uvweb/servicio-informacion-dinamizacion-sedi/es/representacion-asociacionismo/asociaciones-colectivos/censo-asociaciones/consulta-censo-1286255695818.html?pagename=SEDI%2FPage%2FTPGListat&cid=1286255695818&locale=es_ES&site=SEDI&p0=true&p1=AssociacioEstu&p2=0&p3=&p4=1286470909953&p4=1286471459800&p8=&p9=",
+      "university": "Universitat de València",
+      "kind": "Asociación estudiantil",
+      "scope": "Consulta el Censo",
+      "locations": "uv",
+      "northeast": "roster",
+      "entry": ".listado-fi li.item-menu-nivel-2",
+      "title": ".title a[href*=\"AssociacioEstu.html?id=\"]",
+      "path": "/uvweb/servicio-informacion-dinamizacion-sedi/es/representacion-asociacionismo/asociaciones-colectivos/censo-asociaciones/consulta-censo/",
+      "exclude": "^Congreso |^Banda |^UniSport$|^Col·lectiu Esportiu "
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uab.cat/web/viure-el-campus/participacio-estudiantil/eldirectori/coordinadora-eldirectori/coordinadora-d-eldirectori-1345791958917.html",
+      "university": "Universitat Autònoma de Barcelona",
+      "kind": "Asociación estudiantil",
+      "scope": "La Coordinadora d'elDirectori",
+      "northeast": "roster",
+      "entry": "table tbody tr",
+      "title": "td[data-th=\"Col·lectiu\"]",
+      "notice": "COL·LECTIUS ESCOLLITS PER LA COORDINADORA"
+    }
+  ]
+}

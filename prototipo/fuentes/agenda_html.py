@@ -19,10 +19,15 @@ def slug(city):
 def link(path, label):
     return f'<a href="{escape(path)}">{escape(label)}</a>'
 
+def location_label(e):
+    if e.get('modality')=='online':return 'Online'
+    town = e.get('city') or e.get('region') or 'Sede por confirmar'
+    return town+' · Híbrido' if e.get('modality')=='hybrid' else town
+
 def details(e, data):
     place = e.get('place') or {}
     city = e.get('city')
-    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending','active') else escape(city or e.get('region') or 'Pendiente')
+    town = link('../../ciudades/'+slug(city)+'/', city) if city and e['status'] in ('confirmed','pending','active') else escape(city or '')
     address = place.get('address') or ''
     postal = str(place.get('postalCode') or '')
     venue = ' · '.join(v for v in (place.get('venue'), address, postal if postal not in address else '') if v)
@@ -33,6 +38,9 @@ def details(e, data):
     start = data['startDate'] if data else e.get('start')
     if start:
         date = f'<time datetime="{escape(start)}">{date}</time>'
+    if start and e.get('startAt') and not city:
+        zone = e.get('timezone') or ('Europe/Madrid' if re.search(r'(?:Z|[+-]\d\d:\d\d)$',e['startAt']) else None)
+        date += ' · '+escape({'Europe/Madrid':'Hora peninsular','Atlantic/Canary':'Hora canaria'}.get(zone,zone or 'Zona horaria sin confirmar'))
     sources = '<br>'.join(link(url, label+' ↗') for label, url in referencias(e))
     if e.get('communitySource') and e['communitySource']!=e.get('url'):
         sources+='<br>'+link(e['communitySource'],'Convocatoria de la comunidad ↗')
@@ -41,10 +49,16 @@ def details(e, data):
             ('https://www.radartech.es/eventos','RadarTech'),('https://eventos.wiki/','eventos.wiki'),
             ('https://agenda-tech.h1756.es/','Agenda Tech'),('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0'),
             ('https://github.com/tech-conferences/conference-data/blob/main/LICENSE','confs.tech (MIT)')))
-    fields = [('Celebración',date), ('Ciudad' if city else 'Comunidad',town), ('Sede',escape(venue or 'Por confirmar')),
-              ('Organiza',escape(e.get('organizer') or 'Por confirmar')),
+    fields = [('Celebración',date)]
+    if city:
+        fields.extend([('Ciudad',town),('Sede',escape(venue or 'Por confirmar'))])
+        if e.get('modality')=='hybrid':fields.append(('Modalidad','Híbrido'))
+    else:
+        fields.append(('Ubicación',escape(location_label(e))))
+    fields.extend([('Organiza',escape(e.get('organizer') or 'Por confirmar')),
               ('Inscripción',escape(registration(e))), ('Fuentes',sources),
-              ('Última comprobación',escape(checked or 'Pendiente'))]
+              ('Última comprobación',escape(checked or 'Pendiente'))])
+    if e.get('kind'):fields.insert(3,('Tipo de organización',escape(e['kind'])))
     if e.get('organizationId'):
         fields.insert(4,('Comunidad',link('../../../organizaciones/'+e['organizationId']+'/','Ver organización ↗')))
     if e.get('specialPartners'):
@@ -52,7 +66,7 @@ def details(e, data):
     rows = ''.join(f'<dt>{k}</dt><dd>{v}</dd>' for k,v in fields)
     actions = ''
     if e['status'] in ('confirmed','pending','active'):
-        actions = link('../../../campus.html?evento='+e['id']+'#'+e['id'], 'Ver en el mapa')
+        actions = link('../../../campus.html?evento='+e['id']+'#'+e['id'], 'Ver en el mapa' if city else 'Ver en la agenda')
         signup = e.get('registration') or {}
         if (signup.get('url') or '').startswith('https://') and signup.get('status') != 'closed':
             actions += link(signup['url'], 'Consultar inscripción ↗')
@@ -100,7 +114,7 @@ def generate(feed, root):
     def listing(rows, prefix):
         links = []
         for e in rows:
-            text = escape(' · '.join(filter(None,[e.get('city') or e.get('region'),e['type']])))
+            text = escape(' · '.join(filter(None,[location_label(e),e['type'],e.get('kind')])))
             terms = [e.get(k) for k in ('organizer','province','region','start','end','description')]
             terms.extend((e.get('place') or {}).values())
             keywords = escape(' '.join(t for t in terms if isinstance(t,str)))
@@ -112,7 +126,7 @@ def generate(feed, root):
     for e in all_rows:
         path = 'agenda/eventos/'+e['id']+'/'
         data = schema(e,base+path)
-        page(path,e['name'],e['type']+' / '+(e.get('city') or e.get('region') or 'España'),details(e,data),data)
+        page(path,e['name'],e['type']+' / '+location_label(e),details(e,data),data)
     for city in cities:
         rows = [e for e in active if e.get('city')==city]
         page('agenda/ciudades/'+slug(city)+'/', 'Eventos tecnológicos en '+city, 'Agenda / España', listing(rows,'../../'))

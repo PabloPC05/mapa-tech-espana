@@ -25,6 +25,8 @@ pillow==13.0.0
     #   cairosvg
 pycparser==3.12
     # via cffi
+pypdf==7.4.2
+    # via -r requirements.txt
 python-dateutil==4.0.0
     # via
     #   icalendar

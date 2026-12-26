@@ -1,0 +1,252 @@
+{
+  "directories": [
+    {
+      "adapter": "branch",
+      "url": "https://www.usc.gal/gl/consello-estudantado",
+      "university": "Universidade de Santiago de Compostela",
+      "kind": "Representación estudiantil",
+      "name": "Consello do Estudantado da USC",
+      "quote": "O Consello do Estudantado da USC é o órgano de participación e representación do estudantado na organización da vida universitaria.",
+      "links": [
+        "https://www.usc.gal/gl/consello-estudantado",
+        "https://www.instagram.com/consello.estudantado.usc/"
+      ]
+    },
+    {
+      "adapter": "directory",
+      "url": "https://web.unican.es/unidades/serviciodecomunicacion/mapa-de-redes-sociales",
+      "university": "Universidad de Cantabria",
+      "kind": "Representación estudiantil",
+      "scope": "Alumnos",
+      "northeast": "social"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ehu.eus/es/web/zientzia-teknologia-fakultatea/asociaciones-estudiantes",
+      "university": "Universidad del País Vasco",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de estudiantes",
+      "northeast": "faculty"
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.unavarra.es/consejoestudiantes",
+      "university": "Universidad Pública de Navarra",
+      "kind": "Representación estudiantil",
+      "name": "CEUPNA",
+      "quote": "El CEUPNA es el máximo órgano de deliberación, consulta y representación de los estudiantes",
+      "links": [
+        "https://ceupna.carrd.co/",
+        "https://www.instagram.com/ceupna/"
+      ]
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.unirioja.es/organos-de-gobierno/consejo-de-estudiantes/quienes-somos/",
+      "university": "Universidad de La Rioja",
+      "kind": "Representación estudiantil",
+      "name": "Consejo de Estudiantes",
+      "quote": "El Consejo de Estudiantes integra un gran número de representantes que, en conjunto, forman el Pleno del Consejo de Estudiantes"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://servicios.unileon.es/actividad-estudiantil/asociaciones/",
+      "university": "Universidad de León",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de Estudiantes Universitarios",
+      "northeast": "students"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://fciencias.usal.es/facultad/asociaciones-cientificas-de-estudiantes/",
+      "university": "Universidad de Salamanca",
+      "kind": "Asociación estudiantil",
+      "scope": "ASOCIACIONES CIENTÍFICAS DE ESTUDIANTES",
+      "northeast": "columns",
+      "city": "Salamanca"
+    },
+    {
+      "adapter": "branch",
+      "url": "https://motostudent.unizar.es/sobre-nosotros/",
+      "university": "Universidad de Zaragoza",
+      "kind": "Equipo estudiantil",
+      "name": "MotoStudent Unizar",
+      "quote": "MotoStudent Unizar es un equipo de motociclismo que ha participado en la competición Motostudent desde su origen y está formado por estudiantes de diversos campos de la Universidad de Zaragoza",
+      "links": [
+        "https://motostudent.unizar.es/"
+      ]
+    },
+    {
+      "adapter": "directory",
+      "url": "https://tecnun.unav.edu/estudiantes/actividades",
+      "university": "Universidad de Navarra",
+      "kind": "Asociación estudiantil",
+      "scope": "NUESTROS CLUBS",
+      "northeast": "clubs"
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.euneiz.com/consejo-de-estudiantes-euneiz/",
+      "university": "EUNEIZ",
+      "kind": "Representación estudiantil",
+      "name": "Consejo de estudiantes EUNEIZ",
+      "quote": "Somos el Consejo de Estudiantes, un equipo comprometido en representar y defender las opiniones e intereses de todos nuestros compañeros y compañeras."
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.upsa.es/informacion-alumno-actual/camara-de-delegados",
+      "university": "Universidad Pontificia de Salamanca",
+      "kind": "Representación estudiantil",
+      "name": "Cámara de Delegados",
+      "quote": "La Cámara de Delegados de la Universidad representa a todo el alumnado de la Universidad."
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uab.cat/ca/enginyeria/estudiantat",
+      "university": "Universitat Autònoma de Barcelona",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions",
+      "northeast": "accordion"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://telecos.upc.edu/ca/escola/associacions",
+      "university": "Universitat Politècnica de Catalunya",
+      "kind": "Asociación estudiantil",
+      "scope": "Les Associacions d'estudiants de l'ETSETB",
+      "northeast": "roster",
+      "entry": ".card-body",
+      "title": "h4.card-text",
+      "exclude": "^(?:IEEE|BEST|ESN|Club Esportiu|Club Rugby)\\b",
+      "enrich": "robots|programació|enginyeria|electrònica"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://eseiaat.upc.edu/ca/projectes-estudiants",
+      "university": "Universitat Politècnica de Catalunya",
+      "kind": "Equipo estudiantil",
+      "scope": "Projectes de l'estudiantat",
+      "northeast": "inspire",
+      "city": "Terrassa"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upf.edu/es/web/associacions-estudiants/associacions",
+      "university": "Universitat Pompeu Fabra",
+      "kind": "Asociación estudiantil",
+      "scope": "Directori d'associacions",
+      "northeast": "missions"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.udg.edu/ca/viu/participacio/associacions",
+      "university": "Universitat de Girona",
+      "kind": "Asociación estudiantil",
+      "scope": "Llistat d'associacions UdG",
+      "northeast": "addresses"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.urv.cat/ca/vida-campus/comunitat-urv/associacionisme/llista-associacions-agrupacions/",
+      "university": "Universitat Rovira i Virgili",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions d’estudiants",
+      "northeast": "course"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uib.cat/coneix-nos/organitzacio/lauib/govern-i-organitzacio/organs-de-representacio/associacions-destudiants/llistat",
+      "university": "Universitat de les Illes Balears",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions d'estudiants",
+      "northeast": "recognized"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ceua.ua.es/es/hotel/asociaciones-registradas-en-el-hotel-de-asociaciones.html",
+      "university": "Universidad de Alicante",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones Registradas en el Hotel de Asociaciones",
+      "northeast": "status"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uji.es/perfils/estudiantat/v2/dise/asso/formadesperestudiants/",
+      "university": "Universitat Jaume I",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions inscrites a l'UJI",
+      "northeast": "profiles"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://delegacion.umh.es/delegaciones-de-centro/",
+      "university": "Universidad Miguel Hernández",
+      "kind": "Representación estudiantil",
+      "scope": "Presencia en todos los Campus",
+      "northeast": "centres"
+    },
+    {
+      "adapter": "branch",
+      "url": "https://adretse.uv.es/inici/",
+      "university": "Universitat de València",
+      "kind": "Representación estudiantil",
+      "name": "AdR ETSE UV",
+      "quote": "Som representants dels estudiants de totes les titulacions de grau i màster de l’ETSE-UV, democràticament triats pels nostres estudiants.",
+      "links": [
+        "https://adretse.uv.es/inici/",
+        "https://adretse.uv.es/category/events/"
+      ]
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.upv.es/entidades/adge/acm-upv-chapter/",
+      "university": "Universitat Politècnica de València",
+      "kind": "Equipo estudiantil",
+      "name": "ACM UPV Chapter",
+      "quote": "El equipo de ACM se compone principalmente de estudiantes de la ETSINF interesados en ampliar su formación.",
+      "links": [
+        "https://www.instagram.com/acmupv/"
+      ]
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uoc.edu/ca/serveis/compromis-comunitat/associacions",
+      "university": "Universitat Oberta de Catalunya",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions",
+      "northeast": "cards"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.salleurl.edu/es/el-campus/asociaciones-y-clubes-de-estudiantes",
+      "university": "Universitat Ramon Llull",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones y clubes de estudiantes",
+      "northeast": "campus"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uvic.cat/es/uhub/colectivos",
+      "university": "Universitat de Vic",
+      "kind": "Equipo estudiantil",
+      "scope": "Colectivos",
+      "northeast": "teams"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uchceu.es/vida-en-el-campus/club-estudiantes",
+      "university": "Universidad CEU Cardenal Herrera",
+      "kind": "Asociación estudiantil",
+      "scope": "Clubes de estudiantes",
+      "northeast": "tabs"
+    },
+    {
+      "adapter": "institutional",
+      "url": "https://www.ucv.es/vida-universitaria/servicios/delegacion-de-alumnos",
+      "university": "Universidad Católica de Valencia",
+      "kind": "Representación estudiantil",
+      "name": "Delegación de alumnos",
+      "quote": "La Delegación de alumnos es tu canal de participación en la UCV: estudiantes como tú, que te representan, recogen lo que piensas y lo llevan donde se decide"
+    }
+  ]
+}

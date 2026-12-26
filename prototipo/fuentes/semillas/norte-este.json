@@ -1,0 +1,92 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://www.udc.gal/es/sape/asociacionismo/Asociacions-UDC/",
+      "university": "Universidade da Coruña",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones Estudiantiles en la UDC",
+      "northeast": "roster",
+      "entry": ".ap-section.udc-user-content",
+      "title": ".ap-plain > h4",
+      "web_cards": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.deusto.es/es/inicio/somos-deusto/facultades/deusto-business-school/sobre-deusto-business-school/estudiantes-con-iniciativas",
+      "university": "Universidad de Deusto",
+      "kind": "Asociación estudiantil",
+      "scope": "Conoce los clubs y asociaciones de estudiantes",
+      "web_only": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://estudiantat.udl.cat/ca/ce/CEEPS/associacions/",
+      "university": "Universitat de Lleida",
+      "kind": "Asociación estudiantil",
+      "scope": "Participa en la vida universitària",
+      "city": "Lleida",
+      "northeast": "roster",
+      "entry": ".association-card",
+      "title": "h4.association-title",
+      "web_cards": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.esade.edu/es/conoce-esade/personas/asociaciones-estudiantes",
+      "university": "Universitat Ramon Llull",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de Grados y Masters Universitarios",
+      "northeast": "roster",
+      "entry": ".accordion-item",
+      "title": "[role=button][aria-expanded]",
+      "web_cards": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://web.ub.edu/ca/web/associacions-estudiants/grups",
+      "university": "Universitat de Barcelona",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions i grups d’estudiants",
+      "northeast": "roster",
+      "entry": ".collapse-container",
+      "title": "button[aria-controls][aria-expanded]",
+      "web_cards": true
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.upv.es/entidades/adge/grupo-de-generacion-espontanea/",
+      "university": "Universitat Politècnica de València",
+      "kind": "Equipo estudiantil",
+      "scope": "Ciencia y tecnología",
+      "northeast": "roster",
+      "entry": ".upv-tarjeta",
+      "title": "a[href*='/entidades/adge/'][title] > h3",
+      "sections": ["Motor y aviación", "Asociaciones", "Cultural", "Diseño y arte", "Medioambiental y sostenibilidad"],
+      "section_kinds": {"Asociaciones": "Asociación estudiantil"},
+      "exclude": "^(?:Google Developer Groups|EUROAVIA|Ensamble Musical)\\b",
+      "enrich": ".",
+      "city": "València"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://eebe.upc.edu/ca/lescola/associacions",
+      "university": "Universitat Politècnica de Catalunya",
+      "kind": "Asociación estudiantil",
+      "scope": "Associacions"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ceeina.unizar.es/asociaciones-de-estudiantes",
+      "university": "Universidad de Zaragoza",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones de estudiantes",
+      "city": "Zaragoza",
+      "northeast": "roster",
+      "entry": "table.tabla2h tr",
+      "title": "td strong",
+      "web_cards": true,
+      "exclude": "\\bIEEE\\b|ingeniería sin fronteras"
+    }
+  ]
+}

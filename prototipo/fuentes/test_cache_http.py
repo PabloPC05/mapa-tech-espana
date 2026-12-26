@@ -127,3 +127,29 @@ class HttpCache(unittest.TestCase):
             result = list(pool.map(estilos.fetch, [self.url]*16))
         self.assertEqual(result, [('v1',self.url)]*16)
         self.assertEqual(self.curl.call_count,3)
+
+    def test_last_modified_without_etag(self):
+        date = b'Tue, 22 Dec 2026 10:30:00 GMT'
+        self.curl.side_effect = [response(404), response(200,b'primera',b'\t'+date),response(304)]
+        estilos.fetch(self.url)
+        estilos.cache.clear()
+        self.assertEqual(estilos.fetch(self.url)[0],'primera')
+        self.assertIn('If-Modified-Since: '+date.decode(), self.curl.call_args.args[0])
+        self.assertNotIn(self.url,estilos.etags)
+
+    def test_domain_lock_and_crawl_delay_cover_redirects(self):
+        starts = []
+        clock = [1000.]
+        def response_at_start(args,**kwargs):
+            starts.append(clock[0])
+            if args[-1].endswith('/robots.txt'):
+                return response(200,b'User-agent: *\nCrawl-delay: 3')
+            if args[-1]==self.url:return response(302,redirect=b'/final')
+            return response(200,b'OK')
+        self.curl.side_effect = response_at_start
+        estilos.time.sleep.side_effect = lambda n:clock.__setitem__(0,clock[0]+n)
+        with patch.object(estilos.time,'monotonic',side_effect=lambda:clock[0]):
+            with ThreadPoolExecutor(4) as pool:
+                results = list(pool.map(estilos.fetch,[self.url,self.url+'-2']))
+        self.assertEqual(len(results),2)
+        self.assertEqual(starts,[1000.,1003.,1006.,1009.])

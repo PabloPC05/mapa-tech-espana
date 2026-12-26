@@ -105,10 +105,8 @@ def update(c,mode):
     try:
         if c.execute("SELECT 1 FROM jobs WHERE name='student_enabled'").fetchone() or (
                 tracker.FEED.exists() and tracker.read_feed().get('schemaVersion')==2):
-            import worker,student
-            report['estudiantil']=worker.cycle(c,mode,tracker.ROOT)
-            report['monitorizacion']=[dict(x) for x in c.execute('SELECT * FROM monitored')]
-            report['alertas'].extend(r['url']+': '+r['error'] for r in report['monitorizacion'] if r['failures']>=3)
+            import worker
+            report['estudiantil']=worker.cycle(c,mode,tracker.ROOT,report)
             return
         if not c.execute('SELECT 1 FROM events').fetchone():
             tracker.seed(c)
@@ -173,26 +171,31 @@ def update(c,mode):
             previous=read_report()
             for key in ('exploradas','errores','pendientes','publicables','conflictos','brave','conectores','parciales','panorama','directorio'):
                 if key in previous:report.setdefault(key,previous[key])
-        report['revisiones']=tracker.REVIEWS
-        report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
-            WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
-            ELSE COALESCE(json_extract(payload,'$.source_id'),
-              CASE WHEN json_extract(payload,'$.url') LIKE 'https://dev.events/%' THEN 'dev.events' ELSE 'discovery' END)
-            END,COUNT(*) FROM events WHERE state IN ('confirmed','pending') GROUP BY 1''')}
-        report['fuentes']=[dict(r) for r in c.execute('SELECT * FROM sources ORDER BY source_id')]
         report['ultimaEjecucion']=tracker.now().isoformat()
-        report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
-        report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
-        report['ciclosParciales']=dict(c.execute('SELECT source_id,runs FROM partial_runs'))
-        report['alertas']+=[sid+': lecturas parciales consecutivas' for sid,runs in report['ciclosParciales'].items() if runs>=3]
+        if 'rastreo' not in report:
+            report['revisiones']=tracker.REVIEWS
+            report['catalogo']={r[0]:r[1] for r in c.execute('''SELECT CASE
+                WHEN id IN (SELECT id FROM seeds) THEN 'editorial'
+                ELSE COALESCE(json_extract(payload,'$.source_id'),
+                  CASE WHEN json_extract(payload,'$.url') LIKE 'https://dev.events/%' THEN 'dev.events' ELSE 'discovery' END)
+                END,COUNT(*) FROM events WHERE state IN ('confirmed','pending') GROUP BY 1''')}
+            report['fuentes']=[dict(r) for r in c.execute('SELECT * FROM sources ORDER BY source_id')]
+            report['alertas']+= [r['source_id']+': '+r['error'] for r in report['fuentes'] if r['consecutive_failures']>=3]
+            report['alertas']+= [r['id']+': '+r['error'] for r in c.execute('SELECT id,error FROM events WHERE failures>=3 AND error IS NOT NULL')]
+            report['ciclosParciales']=dict(c.execute('SELECT source_id,runs FROM partial_runs'))
+            report['alertas']+=[sid+': lecturas parciales consecutivas' for sid,runs in report['ciclosParciales'].items() if runs>=3]
         hook=os.getenv('OSIX_ALERT_HOOK')
         if hook and report['alertas']:
             previous_alerts=read_report().get('notificadas',[])
             stable=sorted({re.sub(r'\d+ fallos consecutivos','fallos consecutivos',v) for v in report['alertas']})
-            if stable!=previous_alerts:
+            once=set(report.get('avisosUnicos',[])).intersection(previous_alerts)
+            pending=[v for v in report['alertas'] if v not in once]
+            if stable!=previous_alerts and pending:
                 try:
-                    subprocess.run([hook],input=json.dumps(report['alertas']).encode(),timeout=10,check=True)
-                except (OSError,subprocess.SubprocessError) as exc:report['errorAviso']=type(exc).__name__
+                    subprocess.run([hook],input=json.dumps(pending).encode(),timeout=10,check=True)
+                except Exception as exc:
+                    report['errorAviso']=type(exc).__name__
+                    report['notificadas']=sorted(once)
                 else:report['notificadas']=stable
             else:report['notificadas']=stable
         publicacion.atomic(REPORT,json.dumps(report,indent=2,ensure_ascii=False).encode())

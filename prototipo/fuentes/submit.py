@@ -7,6 +7,8 @@ import argparse,json,re,secrets
 import db,estilos,student,evidencia,descubrir
 
 DATABASE=Path(__file__).resolve().parents[2]/'datos/agenda.sqlite3'
+PER_DOMAIN=5
+MAX_TEXT=18000
 
 
 def validate(url):
@@ -22,7 +24,14 @@ def validate(url):
 def enqueue(c,url,kind):
     if kind not in ('organization','event','startup','auto'):raise ValueError('Tipo')
     url=validate(url)
+    existing=c.execute("""SELECT id FROM submissions WHERE url=? AND kind=? AND status IN ('queued','quarantine')
+                          ORDER BY created_at LIMIT 1""",(url,kind)).fetchone()
+    if existing:return existing[0]
     if c.execute("SELECT count(*) FROM submissions WHERE status='queued'").fetchone()[0]>=100:raise ValueError('Cola llena')
+    domain=estilos.host(url).removeprefix('www.')
+    pending=c.execute("SELECT url FROM submissions WHERE status IN ('queued','quarantine')")
+    if sum(estilos.host(r[0]).removeprefix('www.')==domain for r in pending)>=PER_DOMAIN:
+        raise ValueError('Demasiadas altas pendientes para este dominio')
     ident=secrets.token_urlsafe(20)
     c.execute("INSERT INTO submissions(id,url,kind,status) VALUES(?,?,?,'queued')",(ident,url,kind))
     return ident
@@ -36,7 +45,7 @@ def draft(url,kind):
     validate(final)
     if not re.search(r'<(?:html|title|script|h1|main|body)\b',raw,re.I):raise ValueError('Se requiere HTML')
     soup=BeautifulSoup(raw,'html.parser')
-    text=student.plain(soup)
+    text=student.plain(soup)[:MAX_TEXT]
     title=soup.find('h1') or soup.title
     out=dict(source=final,sha256=sha256(text.encode()).hexdigest(),type=kind,fields={})
     if title and student.plain(title):
@@ -65,12 +74,14 @@ def draft(url,kind):
 
 
 def process(c,limit=5):
-    rows=c.execute("SELECT * FROM submissions WHERE status='queued' ORDER BY created_at LIMIT ?",(limit,)).fetchall()
+    quota={'remaining':1}
+    rows=c.execute("SELECT * FROM submissions WHERE status='queued' ORDER BY created_at,rowid LIMIT ?",(limit,)).fetchall()
     for row in rows:
         try:
             data,text=draft(row['url'],row['kind'])
-            if 'audience' not in data['fields']:data['scope']=evidencia.analyze(c,text,'scope')
-            if data['type']=='event' and 'startDate' not in data['fields']:data['suggestions']=evidencia.analyze(c,text,'event')
+            if 'audience' not in data['fields']:data['scope']=evidencia.analyze(c,text,'scope',submission=quota)
+            if data['type']=='event' and 'startDate' not in data['fields']:
+                data['suggestions']=evidencia.analyze(c,text,'event',submission=quota)
             c.execute('INSERT OR IGNORE INTO documents VALUES(?,?)',(data['sha256'],text))
         except Exception as error:data=dict(source=row['url'],error=type(error).__name__)
         c.execute("UPDATE submissions SET status='quarantine',draft_json=? WHERE id=?",

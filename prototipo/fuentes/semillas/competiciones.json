@@ -1,0 +1,6 @@
+{
+  "agregadores": [
+    {"adapter": "competicion", "url": "https://programame.com/"},
+    {"adapter": "competicion", "url": "https://www.eurobot.es/"}
+  ]
+}

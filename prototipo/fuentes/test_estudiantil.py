@@ -145,6 +145,8 @@ class Catalog(TestCase):
 
     def test_verified_date_without_duplicate(self):
         from bs4 import BeautifulSoup
+        # Mencionar al club no demuestra a quién se dirige la convocatoria.
+        self.doc=(self.url,'Demo para estudiantes, Madrid.',None)
         config=dict(id='demo',name='Demo',city='Madrid',quote='estudiantes')
         student.event(self.c,config,self.doc)
         raw=json.dumps({'@type':'Event','name':'Demo','startDate':'2099-06-11','endDate':'2099-06-12',

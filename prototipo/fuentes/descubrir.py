@@ -7,8 +7,8 @@ from urllib.request import Request, urlopen
 from urllib.parse import urljoin, quote, urldefrag
 from estilos import ROOT, Page, norm, host, fetch, ThreadPoolExecutor
 
-from zoneinfo import ZoneInfo
-from geografia import CITIES, CITY_KEYS, event_place, coords
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from geografia import CITIES, CITY_KEYS, event_place, coords, _country, _COUNTRIES, _POSTAL
 from publicacion import atomic
 
 def today():
@@ -44,6 +44,59 @@ def iso_day(value):
         return dt.date.fromisoformat(value[:10]).isoformat()
     except ValueError:
         return None
+
+
+def channel_day(zone):
+    """Conservar el reloj del rastreo y aplicar el cambio de día de la sede."""
+    day = today()
+    if not zone or zone=='Europe/Madrid':return str(day)
+    now = dt.datetime.now(ZoneInfo('Europe/Madrid'))
+    return str(day + (now.astimezone(ZoneInfo(zone)).date()-now.date()))
+
+
+def channel_dates(first, last, city, timezone=None):
+    """Separar días civiles e instantes. Sin sede ni zona, mostrar UTC en hora peninsular."""
+    try:declared = ZoneInfo(timezone) if timezone else None
+    except (ValueError,TypeError,ZoneInfoNotFoundError):return
+    zone = declared
+    if city:
+        zone = ZoneInfo('Atlantic/Canary' if 27 <= CITIES[city][1] < 30 else 'Europe/Madrid')
+    display = zone or ZoneInfo('Europe/Madrid')
+    dates = {}
+    if zone:dates['timezone'] = zone.key
+    moments = []
+    for key,value in [('start',first),('end',last)]:
+        if key=='end' and not value:
+            dates['end'] = dates['start']
+            break
+        if not isinstance(value,str):return
+        try:
+            if re.fullmatch(r'20\d\d-\d\d-\d\d',value):
+                dates[key] = dt.date.fromisoformat(value).isoformat()
+                continue
+            if not re.fullmatch(r'20\d\d-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?',value):return
+            value = re.sub(r'([+-]\d\d)(\d\d)$',r'\1:\2',value)
+            stamp = dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+            if not stamp.tzinfo and declared:
+                # Sin desfase no se puede elegir entre las dos horas del cambio de otoño.
+                local = stamp.replace(tzinfo=declared)
+                if local.utcoffset()!=local.replace(fold=1).utcoffset():return
+                stamp = local
+            if stamp.tzinfo:
+                dates[key+'At'] = stamp.astimezone(dt.timezone.utc).isoformat()
+                stamp = stamp.astimezone(display)
+            else:
+                # Una hora flotante no acredita un desplazamiento UTC.
+                dates[key+'At'] = value.replace(' ','T')
+            dates[key] = stamp.date().isoformat()
+            moments.append(stamp)
+        except (ValueError,OverflowError):return
+    if dates['end'] < dates['start']:return
+    if len(moments)==2:
+        a,b = moments
+        if bool(a.tzinfo)!=bool(b.tzinfo):return
+        if (b.timestamp()<a.timestamp() if a.tzinfo else b<a):return
+    return dates
 
 def public_url(value, source):
     if not isinstance(value, str) or not value.strip():
@@ -291,11 +344,16 @@ class Links(HTMLParser):
             self.links.append(self.anchor)
             self.anchor = None
 
-def gdg_event(html, source):
-    try:return _bevy(html,source)
+def gdg_url(url):
+    """El sufijo de registro de un coorganizador no identifica otra sesión."""
+    return re.sub(r'/cohost-[\w-]+/?$', '/', urldefrag(url)[0].split('?')[0])
+
+
+def gdg_event(html, source, *, allow_online=False):
+    try:return _bevy(html,source,allow_online)
     except (ValueError,TypeError,KeyError,AttributeError,IndexError):return None
 
-def _bevy(html, source):
+def _bevy(html, source, allow_online=False):
     """Los capítulos publican el evento y sus entradas en dos bloques JSON independientes."""
     if host(source)!='gdg.community.dev' or '/events/details/' not in source:return
     match=re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',html,re.S)
@@ -303,27 +361,42 @@ def _bevy(html, source):
     props=json.loads(match[1])['props']['pageProps']
     event=props.get('eventData') or {}
     url=public_url(event.get('url'),source)
-    if not url or url.rstrip('/')!=source.rstrip('/'):return
-    if event.get('is_hidden') or event.get('is_virtual_event') or event.get('status')!='Published':return
+    if not url or gdg_url(url).rstrip('/')!=gdg_url(source).rstrip('/'):return
+    url=gdg_url(url)
+    # Bevy también activa is_virtual_event para inscripciones externas
+    # presenciales. audience_type describe la asistencia de esta edición.
+    audience=event.get('audience_type')
+    online=audience=='VIRTUAL' or (not audience and event.get('is_virtual_event') is True)
+    if event.get('is_hidden') or event.get('status')!='Published' or (online and not allow_online):return
     address=dict(addressLocality=event.get('venue_city'),
                  addressCountry=event.get('venue_country_code') or event.get('venue_country') or 'ES')
+    if _country(address['addressCountry']) not in _COUNTRIES:return
     if not event.get('hide_location'):
         address.update(streetAddress=event.get('venue_address'),postalCode=event.get('venue_zip_code'))
     city,location=event_place({'location':{'address':address}})
-    if not city:return
-    start,end=iso_day(event.get('start_date_iso')),iso_day(event.get('end_date_iso'))
-    if not start or not end or end<start:return
+    # venue_city puede ser un barrio o la capital (Guadalupe, Barcelona).
+    # Solo usar el código de la sede si designa un municipio único.
+    postal=_POSTAL.get(str(address.get('postalCode') or ''))
+    if postal and city not in postal:
+        city=next(iter(postal)) if len(postal)==1 else None
+    if online or event.get('hide_location'):city=None
+    if not city and not allow_online:return
+    dates=channel_dates(event.get('start_date_iso'),event.get('end_date_iso'),city,event.get('event_timezone'))
+    if not dates:return
     venue={}
-    if not event.get('hide_location'):
+    if city:
         for field,key in [('venue','venue_name'),('address','venue_address'),('postalCode','venue_zip_code')]:
             if event.get(key):venue[field]=str(event[key]).strip()
-    title=event['title']
+    title=unescape(event['title']).strip()
     kind='Meetups'
     for word,label in [('hackathon','Hackathons'),('devfest','Conferencias'),('workshop','Talleres'),('taller','Talleres')]:
         if word in title.lower():kind=label;break
-    record=dict(name=event['chapter_title']+' · '+title,organizer=event['chapter_title'],city=city,coords=coords(city,location),
-                start=start,end=end,startAt=event['start_date_iso'],endAt=event['end_date_iso'],
+    chapter=event.get('chapter_title')
+    if not title or not event.get('id'):return
+    record=dict(name=title,organizer=chapter,city=city,coords=coords(city,location) if city else None,**dates,
                 type=kind,origin=host(url),url=url,sourceId='gdg-'+str(event['id']))
+    if online:record['modality']='online'
+    elif audience=='HYBRID':record['modality']='hybrid'
     if venue:record['place']=dict(venue,source=url)
     tickets=re.search(r'Globals\.eventInfo\.tickets\s*=\s*',html)
     if tickets:
@@ -359,6 +432,14 @@ def scan(url):
     if event:=gdg_event(html,source):
         if event["end"]>=str(today()):found.append(event)
         return found,[]
+    if host(source)=='gdg.community.dev' and '/events/details/' in source:
+        # Un evento oculto o descartado por Bevy no se recupera mediante
+        # el organizador genérico del JSON-LD.
+        match=re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>',html,re.S)
+        if match:
+            try:
+                if 'eventData' in json.loads(match[1])['props']['pageProps']:return [],[]
+            except (ValueError,TypeError,KeyError):pass
     for raw in re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', html, re.S | re.I):
         try:
             items = list(events(json.loads(raw)))

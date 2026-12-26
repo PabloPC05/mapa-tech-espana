@@ -17,7 +17,12 @@ def backup(source, destination):
     destination.touch(mode=0o600, exist_ok=False)
     copy = sqlite3.connect(destination)
     try:
-        source.backup(copy)
+        # sqlite3_backup_step reintenta BUSY indefinidamente incluso con
+        # busy_timeout. El temporizador vuelve a intentarlo en el próximo tick.
+        def progress(status, remaining, total):
+            if status in (5, 6):  # SQLITE_BUSY, SQLITE_LOCKED en Python 3.10
+                raise sqlite3.OperationalError('Base ocupada durante la copia')
+        source.backup(copy, progress=progress)
         check(copy)
     finally:
         copy.close()

@@ -31,6 +31,20 @@ def partial(source, detail):
 CONFIG = Path(__file__).with_suffix('.json')
 EXCLUDE = re.compile(r'\b(tesis doctoral|consejo de escuela|cinef[oó]rum|cinefoum|teatro|cancelad[oa]|aplazad[oa]|cancelled|postponed)\b', re.I)
 REMOTE = re.compile(r'\b(online|virtual|zoom|webinar|en l[ií]nea)\b|https?://', re.I)
+REMOTE_PLACE = re.compile(r'(?:online|virtual|zoom|webinar|en l[ií]nea|google meet|microsoft teams)'
+                          r'(?:\s*[:·-]?\s*https?://\S+)?|https://(?:meet\.google\.com|[\w.-]*zoom\.us|teams\.microsoft\.com)/\S+',re.I)
+# Avisos docentes o internos de los calendarios de delegaciones. No convocan un acto.
+NOTICE = re.compile(
+    r"\b(?:canvis?|cambios?|troco)\s+(?:de\s+|d['’])?(?:horari[oa]?|aula|grupo?|classe|clase)\b|"
+    r"\b(?:no hi ha|no hay|sin|sense)\s+(?:classes?|clases?)\b|\bno\s+lecti[uv]o?s?\b|"
+    r"\b(?:inici|inicio|comienzo|fi|fin|final)\s+(?:de\s+|del\s+|de\s+las?\s+|de\s+les\s+|d['’])"
+    r"(?:(?:classes|clases|quadrimestre|cuatrimestre|semestre|ex[àáa]mene?s)\b|curs[o]?(?=\s+(?:acad|escolar|20\d\d)|\s*$))|"
+    r"^(?:dia\s+|día\s+)?(?:festi[uv]o?s?|vacances|vacaciones|ex[àáa]men(?:e?s)?|parcials?|parciales)\b|"
+    r"\b(?:per[ií]ode?o?|plazo|termini)\s+(?:de\s+)?(?:matr[ií]cula|ex[àáa]mene?s)|^(?:auto)?matr[ií]cula\b|"
+    r"^(?:junta|claustro|claustre|reuni[oó]n?\s+(?:de\s+)?(?:junta|interna|delegaci[oó]n?|coordinaci[oó]n?))\b",re.I)
+ACT = re.compile(r'\b(?:taller(?:es|s)?|charlas?|xerrad[ae]s?|jornad[ae]s?|xornadas?|hackath?[oó]n|workshops?|concursos?|'
+                 r'torneos?|conferenci[ae]s?|conferències|ponencias?|seminari[os]*|semin[aá]rios?|festival|feria|fira)\b',re.I)
+CANCELLED = re.compile(r'\b(cancelad[oa]s?|aplazad[oa]s?|cancelled|canceled|postponed)\b',re.I)
 
 
 def clean(text):
@@ -38,10 +52,22 @@ def clean(text):
     return ' '.join(plain.replace('\u200b','').replace('\ufeff','').split())
 
 
-def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False):
+def normalize(source, title, description, url, start, end, location, organizer=None, *, external=False,
+              timezone=None, mode=None):
     if not url or not start or not title:
         count(source, 'incompletos')
         return
+    if source.get('_capture'):
+        # La elegibilidad estudiantil se contrasta por organizador en canales.py.
+        import panorama
+        if NOTICE.search(title) and not ACT.search(title):
+            count(source, 'aviso_docente')
+            return
+        target = descubrir.public_url(str(url), source['url'])
+        if not target:return
+        item = dict(name=title, startDate=start, endDate=end, location=location, organizer=organizer,
+                    timezone=timezone,eventAttendanceMode=mode)
+        return panorama.session(item, target, source)
     if source.get('computing_only') and not descubrir.COMPUTING_TITLE.search(title):
         count(source, 'sin_tema_informatico_en_titulo')
         return
@@ -69,15 +95,17 @@ def normalize(source, title, description, url, start, end, location, organizer=N
 
 
 def tribe(source):
+    capture = source.get('_capture')
     for page in range(1, 6):
         url = source['url'] + (f'?page={page}' if page > 1 else '')
-        raw = fetch(url)[0]
-        if source.get('_capture'):source.update(_raw=raw,_source=url)
+        raw = source['_raw'] if '_raw' in source else fetch(url)[0]
         data = json.loads(raw)
         count(source, 'paginas')
         for row in data['events']:
             count(source, 'leidos')
-            if row.get('status', 'publish') != 'publish' or row.get('hide_from_listings') or row.get('is_virtual'):
+            if (row.get('status', 'publish') != 'publish' or row.get('hide_from_listings')
+                    or (row.get('is_virtual') and not capture)
+                    or row.get('event_status') in ('canceled','cancelled','postponed')):
                 count(source, 'no_publicos_o_virtuales')
                 continue
             venue = row.get('venue')
@@ -85,24 +113,35 @@ def tribe(source):
                 venue = next((v for v in venue if isinstance(v, dict)), {})
             if not isinstance(venue, dict):
                 venue = {}
-            if not venue and not source.get('city'):
+            if not capture and not venue and not source.get('city'):
                 count(source, 'sin_municipio')
                 continue
-            if REMOTE.search(str(venue.get('venue', ''))) or REMOTE.search(clean(row.get('title'))):
+            if not capture and (REMOTE.search(str(venue.get('venue', ''))) or REMOTE.search(clean(row.get('title')))):
                 count(source, 'no_publicos_o_virtuales')
                 continue
-            address = dict(addressLocality=venue.get('city') or source.get('city'),
-                           addressCountry=venue.get('country') or 'ES',
+            address = dict(addressLocality=venue.get('city') or (None if capture else source.get('city')),
+                           addressCountry=venue.get('country') or venue.get('country_code') or 'ES',
                            streetAddress=venue.get('address'), postalCode=venue.get('zip'))
             location = dict(name=venue.get('venue'), address=address,
                             geo=dict(latitude=venue.get('geo_lat'), longitude=venue.get('geo_lng')))
             def stamp(key):
                 value = row.get(key) or ''
+                if not isinstance(value,str):return None
                 return value[:10] if row.get('all_day') else value.replace(' ', 'T')
-            yield normalize(source, clean(row.get('title')), clean(row.get('description')), row.get('url'),
-                            stamp('start_date'), stamp('end_date'), location,
-                            next((o for o in (row.get('organizer') or []) if isinstance(o,dict) and o.get('organizer')),{}).get('organizer'))
-        if page >= data['total_pages']:
+            orgs = row.get('organizer') or []
+            names = [o['organizer'] for o in (orgs if isinstance(orgs,list) else [orgs])
+                     if isinstance(o,dict) and o.get('organizer')]
+            mode = None
+            if row.get('is_virtual') is True:
+                mode = 'MixedEventAttendanceMode' if row.get('virtual_event_type')=='hybrid' else 'OnlineEventAttendanceMode'
+            record = normalize(source, clean(row.get('title')), clean(row.get('description')), row.get('url'),
+                               stamp('start_date'), stamp('end_date'), location,
+                               names if capture else next(iter(names),None),timezone=row.get('timezone'),mode=mode)
+            if record and capture and orgs and not names:record['_unresolved']=True
+            if record and source.get('_capture') and row.get('id'):
+                record['sourceId'] = f"tribe-{host(source['url'])}-{row['id']}"
+            yield record
+        if '_raw' in source or page >= data['total_pages']:
             return
     partial(source, 'Quedan páginas Tribe sin leer')
 
@@ -279,14 +318,14 @@ def meetup_detail(source, event, organizer, description):
 
 def calendar(source, fallback=None):
     from icalendar import Calendar
-    raw = fetch(source['url'])[0]
-    if source.get('_capture'):source['_raw']=raw
+    raw = source['_raw'] if '_raw' in source else fetch(source['url'])[0]
     data = Calendar.from_ical(raw)
     if str(data.get('METHOD')).upper() == 'CANCEL':
         count(source, 'cancelados')
         return
     name = data.get('X-WR-CALNAME')
     organizer = clean(name[0] if isinstance(name,list) and name else name)
+    capture = source.get('_capture')
     for event in occurrences(data, source):
         if (str(event.get('CLASS', 'PUBLIC')).upper() != 'PUBLIC'
                 or str(event.get('STATUS', 'CONFIRMED')).upper() != 'CONFIRMED'
@@ -296,10 +335,14 @@ def calendar(source, fallback=None):
         street = clean(event.get('LOCATION'))
         description = clean(event.get('DESCRIPTION'))
         title = clean(event.get('SUMMARY'))
-        if REMOTE.search(street) or REMOTE.search(title):
+        if not capture and (REMOTE.search(street) or REMOTE.search(title)):
             count(source, 'virtuales')
             continue
-        if not street and host(source['url']) == 'www.meetup.com':
+        if not street and capture:
+            day = event.decoded('DTEND' if 'DTEND' in event else 'DTSTART').isoformat()[:10]
+            if event.get('URL') and day>=str(descubrir.today()):
+                source.setdefault('_details',[]).append(str(event['URL']))
+        if not capture and not street and host(source['url']) == 'www.meetup.com':
             try:
                 record = meetup_detail(source,event,organizer,description)
                 if record:
@@ -307,12 +350,14 @@ def calendar(source, fallback=None):
             except NETWORK_ERRORS + (KeyError, TypeError, AttributeError) as exc:
                 partial(source, f'Ficha Meetup: {exc}')
             continue
-        if not street and not (source.get('city') and re.search(
+        if not capture and not street and not (source.get('city') and re.search(
                 r'\b(?:presencial|in.person|on.site)\b', title+' '+description[:240], re.I)):
             count(source, 'sin_sede')
             continue
         start = event.decoded('DTSTART')
-        end = event.decoded('DTEND') if 'DTEND' in event else start
+        end = event.decoded('DTEND') if 'DTEND' in event else (
+            start+event.decoded('DURATION') if 'DURATION' in event else start)
+        if isinstance(start,dt.datetime)!=isinstance(end,dt.datetime):continue
         if not isinstance(start, dt.datetime) and end > start:
             end -= dt.timedelta(days=1)  # RFC 5545, último día excluido
         # El nombre abreviado en la tarjeta de CNCF solo sirve para elegir
@@ -321,16 +366,37 @@ def calendar(source, fallback=None):
             if source.get('kind') == 'ocgroups' or not (source.get('city') or source.get('country') == 'ES'):
                 count(source, 'sin_pais_es')
                 continue
-        city = calendar_city(source, street)
-        if not city:
+        remote = capture and REMOTE_PLACE.fullmatch(street)
+        if capture:
+            city = local_city(street) if street and not remote else None
+        else:
+            city = calendar_city(source,street)
+        if not city and (not capture or (street and not remote and ',' in street and not SPAIN.search(street))):
             count(source, 'fuera_de_zona')
             continue
-        address = dict(streetAddress=street, addressCountry='ES', addressLocality=city)
-        if isinstance(start, dt.datetime) and start.tzinfo:
+        location = dict(address=dict(streetAddress=street, addressCountry='ES', addressLocality=city)) if city else None
+        if not capture and isinstance(start, dt.datetime) and start.tzinfo:
             zone = ZoneInfo(source.get('timezone', 'Europe/Madrid'))
             start, end = start.astimezone(zone), end.astimezone(zone)
-        yield normalize(source, title, description, event.get('URL') or fallback,
-                        start.isoformat(), end.isoformat(), dict(address=address), organizer, external=True)
+        party = organizer
+        timezone = None
+        if capture:
+            timezone = event['DTSTART'].params.get('TZID')
+            if 'ORGANIZER' in event:
+                party = clean(event['ORGANIZER'].params.get('CN'))
+            elif source.get('own_domain') or host(source['url'])!=source.get('domain'):
+                # X-WR-CALNAME es el título del calendario, no el organizador.
+                party = None
+        record = normalize(source, title, description, event.get('URL') or fallback,
+                           start.isoformat(), end.isoformat() if not capture or 'DTEND' in event or 'DURATION' in event else None,
+                           location, party, external=True, timezone=timezone,
+                           mode='OnlineEventAttendanceMode' if remote else None)
+        if record and capture and 'ORGANIZER' in event and not party:record['_unresolved']=True
+        if record and capture and event.get('UID'):
+            record['sourceId'] = 'ical-'+str(event['UID'])
+            if 'RECURRENCE-ID' in event:
+                record['occurrence'] = event.decoded('RECURRENCE-ID').isoformat()
+        yield record
 
 
 def ocgroups(source):
@@ -362,19 +428,8 @@ def ocgroups(source):
             count(source, 'sin_municipio_es')
 
 
-def bevy(source):
-    # /api/ está excluido por robots.txt. El directorio incluye los capítulos
-    # universitarios y los encuentros de Women Techmakers publicados por GDG.
-    html = fetch(source['url'])[0]
-    marker = re.search(r'var\s+localChapters\s*=\s*', html)
-    if not marker:
-        raise ValueError('Directorio de capítulos GDG no reconocido')
-    chapters = json.JSONDecoder().raw_decode(html[marker.end():])[0]
-    slugs = {c['url'].rstrip('/').split('/')[-1] for c in chapters if c.get('country') == 'Spain'}
-    if not slugs:
-        raise ValueError('Sin capítulos de España en el directorio GDG')
+def bevy_months(source, slugs):
     today = descubrir.today()
-    count(source, 'capitulos', len(slugs))
     months = 0
     candidates = []
     for offset in range(source['months']):
@@ -388,10 +443,27 @@ def bevy(source):
             candidates.append([])
             continue
         links = re.findall(r'<loc>(https://gdg\.community\.dev/events/details/google-([\w-]+?)-presents-[\w-]+/?)</loc>', xml)
-        candidates.append([url for url, slug in links if slug in slugs])
+        candidates.append([(url, slug) for url, slug in links if slug in slugs])
     # El índice del mes actual incluye eventos pasados en orden cronológico.
     if not months:
         raise ValueError('Ningún índice mensual GDG accesible')
+    return candidates
+
+
+def bevy(source):
+    # /api/ está excluido por robots.txt. El directorio incluye los capítulos
+    # universitarios y los encuentros de Women Techmakers publicados por GDG.
+    html = fetch(source['url'])[0]
+    marker = re.search(r'var\s+localChapters\s*=\s*', html)
+    if not marker:
+        raise ValueError('Directorio de capítulos GDG no reconocido')
+    chapters = json.JSONDecoder().raw_decode(html[marker.end():])[0]
+    slugs = {c['url'].rstrip('/').split('/')[-1] for c in chapters if c.get('country') == 'Spain'}
+    if not slugs:
+        raise ValueError('Sin capítulos de España en el directorio GDG')
+    today = descubrir.today()
+    count(source, 'capitulos', len(slugs))
+    candidates = [[url for url, slug in group] for group in bevy_months(source, slugs)]
     past = source.get('_past', set())
     for i, group in enumerate(candidates):
         candidates[i] = [url for url in group if url.rstrip('/') not in past]
