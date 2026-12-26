@@ -1,0 +1,60 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "url": "https://ieconnects.ie.edu/club_signup?view=all&group_type=200000086&category_tags=",
+      "university": "IE University",
+      "kind": "Club estudiantil",
+      "scope": "Groups",
+      "registry": "clubs"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uam.es/uam/asociaciones",
+      "university": "Universidad Autónoma de Madrid",
+      "kind": "Asociación estudiantil",
+      "scope": "Listado de asociaciones",
+      "registry": "accounts"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://ve.ugr.es/secretariados-y-unidades/asociacionismo/asociaciones-registradasmodificacion",
+      "university": "Universidad de Granada",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones Estudiantiles Registradas",
+      "registry": "titles",
+      "numbered": true,
+      "prefix": "^Asociación ",
+      "selector": "article h2.topmenu"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.uma.es/asociaciones-de-estudiantes/cms/menu/listado-asociaciones/",
+      "university": "Universidad de Málaga",
+      "kind": "Asociación estudiantil",
+      "scope": "Listado Asociaciones estudiantiles",
+      "registry": "titles",
+      "prefix": "^ASOCIACI[OÓ]N (?!IAESTE-IDML)",
+      "selector": "ul.itemList li a[href]"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://usal.es/asociaciones",
+      "university": "Universidad de Salamanca",
+      "kind": "Asociación estudiantil",
+      "scope": "Asociaciones",
+      "registry": "titles",
+      "prefix": "^[A-Za-z]+ (?:Asociación|Frente|Colectivo) .*Estudiant",
+      "selector": ".contenido-texto > p:has(> a[href]):has(> br)"
+    },
+    {
+      "adapter": "directory",
+      "url": "https://www.ull.es/centros/facultad-medicina/informacion-general/organizacion-estudiantil/",
+      "university": "Universidad de La Laguna",
+      "kind": "Asociación estudiantil",
+      "scope": "Organización estudiantil",
+      "registry": "studentBodies",
+      "selector": "h4.stk-block-heading__text"
+    }
+  ]
+}

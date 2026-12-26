@@ -209,7 +209,9 @@ def web_blocks(src,root,header):
         if layout!='cells' and not web_field(node,label,name,url,layout in ('headings','panels')):continue
         if name in rows:raise ValueError('Varias webs para la misma asociación')
         rows[name]=node
-    if len(rows)<2:raise ValueError('Sin bloques repetidos de organizaciones con web')
+    # Los índices mixtos comprueban el tamaño tras sumar las fichas sin web.
+    if len(rows)<2 and not (src.get('registry') or src.get('campusIndex')=='cartagena'):
+        raise ValueError('Sin bloques repetidos de organizaciones con web')
     return rows.items()
 
 
@@ -512,7 +514,12 @@ def ingest(c,src,doc):
         if src.get('campusIndex'):
             import directorio_cs
             extra=directorio_cs.ingest(c,src,doc,header)
-        index=blocks(src,soup,header) if not extra or src.get('webIndex') else ()
+        if src.get('registry'):
+            import registros_cs
+            index=blocks(src,soup,header) if src.get('webIndex') else ()
+            extra,index=registros_cs.ingest(c,src,doc,header,dict(index))
+        else:
+            index=blocks(src,soup,header) if not extra or src.get('webIndex') else ()
         for name,block in index:
             if src.get('include') and not re.search(src['include'],student.plain(block),re.I):continue
             uni=src['university']
@@ -529,7 +536,8 @@ def ingest(c,src,doc):
             if src.get('tab'):student.proof(c,'organization',ident,doc,'campus',src['tab'],src['tab'])
             rows.append((ident,name,block))
     total=len(rows)+extra
-    if not total or total*2<previous:raise ValueError('Índice sin organizaciones reconocibles o incompleto')
+    if not total or total*2<previous or (src.get('webIndex') and total<2):
+        raise ValueError('Índice sin organizaciones reconocibles o incompleto')
     if rows:enrich(c,doc,rows,'upm' if adapter=='upm' else 'card')
 
 

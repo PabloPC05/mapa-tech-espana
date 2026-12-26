@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import directorio as dr
 import estilos
 import student
+from registros_cs import INVALID
 from student import plain
 
 # En estas escuelas las delegaciones de Teleco ya llegan por CEET.
@@ -30,7 +31,7 @@ def delegations(src,root,header):
     for title in root.select('.paragraph--type--pregunta > button' if granada else 'h2'):
         if title.find_previous('h1') is not header:continue
         centre=plain(title)
-        if not CENTRES.search(centre) or re.search('telecomunicaci',centre,re.I):continue
+        if not re.match(r'^(?:facultad|escuela|e\.t\.s\.)',centre,re.I) or re.search('telecomunicaci',centre,re.I):continue
         links=[]
         if granada:
             for field in title.parent.select('.field--name-field-respuesta li'):
@@ -97,18 +98,25 @@ def complutense(src,root,header):
     # Título, descripción y lista de contacto son hermanos. La UCM publica
     # también enlaces erróneos repetidos en dos clubes distintos.
     occurrences=Counter(dr.canonical(u) for a in root.select('ul a[href]') if (u:=dr.target(a,src['url'])))
+    acronyms=set()
     for title in root.select('h5 > strong, p > strong'):
         centre=title.find_previous('h3')
         if not centre or centre.find_previous('h2') is not header:continue
         name=plain(title)
         desc=title.parent.find_next_sibling()
-        if not desc or not desc.select_one('.fa-info'):continue
-        if not (plain(centre)=='Facultad de Informática' or re.search(
-                r'astronomía|robodinámica|divulgación matemática|programación|finance society|'
-                r'robótica|emprendimiento|ciberseguridad|inteligencia artificial',name+' '+plain(desc),re.I)):continue
-        contacts=desc.find_next_sibling()
-        if not contacts or contacts.name!='ul':continue
-        yield name,name,[a for a in contacts.select('a[href]') if (plain(a)=='Web' or instagram(a,src['url']))
+        if (not desc or len(title.parent.find_all('strong'))!=1 or not name
+                or name.startswith('No figuran') or dr.excluded(title)
+                or re.search(r'\b(?:inactiv[ao]|sin actividad|disuelta)\b',plain(desc),re.I)):continue
+        contacts=desc if desc.name=='ul' else desc.find_next_sibling() if desc.select_one('.fa-info') else None
+        if not contacts or contacts.name!='ul' or not plain(contacts) or 'actualización' in plain(contacts):continue
+        # Puede figurar en varias facultades con una ampliación de las siglas.
+        short=re.match(r'^([A-Z]{4,}) \(',name)
+        if short:
+            if short[1] in acronyms:continue
+            acronyms.add(short[1])
+        yield name,name,[a for a in contacts.select('a[href]') if (instagram(a,src['url']) or
+                         (plain(a)=='Web' and a['href'].startswith(('http://','https://'))
+                          and not re.search(r'/author/|jornada-|congreso',a['href'],re.I)))
                          and (u:=dr.target(a,src['url'])) and occurrences[dr.canonical(u)]==1]
 
 
@@ -124,6 +132,20 @@ def cartagena(src,root,header):
         name=plain(title)
         if name in known or image['alt'].strip()!=name:continue
         category=plain(section).upper()
+        # La página mezcla servicios universitarios, competiciones y asociaciones.
+        # Una actividad abierta a estudiantes no demuestra quién la organiza.
+        text=plain(card)
+        if re.search(r'\b(?:inactiv[ao]|sin actividad|competición regional)\b',text,re.I):continue
+        led=re.search(r'(?:asociación|agrupación) (?:estudiantil|de estudiantes)|'
+                      r'(?:formad[ao]|gestionad[ao]|impulsad[ao]) por (?:grupos de |una red de )?(?:estudiantes|alumnos)',text,re.I)
+        if (category!='MOTOR UPCT' and re.search(
+                r'(?:estudiantes|alumnos)(?:,| y) (?:profesores|personal|miembros de la comunidad)',text,re.I)):continue
+        if not led and re.search('concurso nacional',text,re.I):continue
+        if category in ('ASOCIACIONES CULTURALES','ASOCIACIONES RECREATIVAS',
+                        'ASOCIACIONES DEPORTIVAS','ASOCIACIONES DE ESTUDIANTES EXTRANJEROS'):
+            if led or category=='ASOCIACIONES DE ESTUDIANTES EXTRANJEROS':
+                yield name,name,[a for a in card.select('a[href]') if instagram(a,src['url'])]
+            continue
         if category not in ('ASOCIACIONES EDUCATIVAS','ASOCIACIONES EMPRESA',
                 'ASOCIACIONES TECNOLÓGICAS','EQUIPOS UPCT','MOTOR UPCT'):continue
         if not re.search(r'\b(?:estudiantil|estudiantes|alumnos|equipo universitario|equipo de competición)\b',plain(card),re.I):continue
@@ -137,7 +159,7 @@ def cartagena(src,root,header):
                        if token.upper()!='UPCT'):links.append(a)
             elif category in ('MOTOR UPCT','EQUIPOS UPCT') and dr.web_field(a,plain(a),name,url,False):
                 links.append(a)
-        if links or (category in ('MOTOR UPCT','EQUIPOS UPCT') and re.search('cohetes|solar',name,re.I)):
+        if led or links or (category in ('MOTOR UPCT','EQUIPOS UPCT') and re.search('cohetes|solar',name,re.I)):
             yield name,name,links
 
 
@@ -178,7 +200,11 @@ def cards(src,root,header):
     elif layout=='sociedades':
         section=header.find_parent('section')
         if not section or not dr.heading(root,'Sociedades y Clubes'):return
-        for a in section.select('a[href^="/vida-universitaria-sociedades-de-alumnos/"]'):
+        for a in root.select('section a[href^="/vida-universitaria-sociedades-de-alumnos/"]'):
+            # Las demás áreas también tienen fichas propias, en la misma cuadrícula.
+            if a.find_parent('section') is not section and (
+                    a.get('data-gtm-module')!='grid-direct-access-group' or a.get('title','').casefold()!=plain(a).casefold()
+                    or a.find_previous('h1') is not header.find_previous('h1')):continue
             if a.p and plain(a.p)==plain(a):yield plain(a),plain(a),[]
     elif layout=='steam':
         section=header.find_parent(class_='vertical-tabs')
@@ -212,8 +238,7 @@ def cards(src,root,header):
                 if name.startswith('ASOCIACIONES UNIVERSITARIAS'):
                     active=name.endswith(' - ACTIVAS')
                     continue
-                if not active or not name.startswith('Asociación ') or not re.search(
-                        'software libre|emprend|inteligencia artificial',name,re.I):continue
+                if not active or not name.startswith('Asociación '):continue
                 links=[]
                 for field in line.find_next_siblings('p'):
                     if field.strong:break
@@ -229,6 +254,12 @@ def cards(src,root,header):
             if re.search('aeroespacial|formula student|videojuegos|ciberseguridad|emprendimiento|finanzas',name,re.I):
                 yield name,name,[]
     elif layout=='named':
+        if src.get('listSelector'):
+            for item in root.select(src['listSelector']):
+                if item.find_previous(header.name) is not header or dr.excluded(item):continue
+                name=re.split(r'\s+–\s+|\s+correo\b',plain(item),maxsplit=1)[0].strip()
+                if name!=src['label'] and not re.search(r'@|\d{3}|://',name):
+                    yield name,name,[]
         for a in root.select(src['selector']):
             if a.find_previous(header.name) is not header or plain(a)!=src['label']:continue
             if a.find_parent(['aside','footer','header','nav']) or a.find_parent(hidden=True):continue
@@ -287,17 +318,25 @@ def ingest(c,src,doc,header):
     ids=set()
     uni=src['university']
     uid=student.university(c,uni)
-    city=student.town(c,src.get('city'))
     for name,quote,links,url,detail in groups:
-        if not 2<=len(name)<=170 or SKIP.search(name) or '://' in name:continue
-        if dr.OFFTOPIC.search(name) and not dr.TECHNICAL.search(name):continue
+        if not 2<=len(name)<=170 or '://' in name:continue
+        if src.get('allSubjects'):
+            if INVALID.search(name):continue
+        elif SKIP.search(name) or (dr.OFFTOPIC.search(name) and not dr.TECHNICAL.search(name)):continue
         usable=[(u,a) for u,a in channels(links,url) if frequency[dr.canonical(u)]==1]
         site=next((u for u,_ in usable if dr.kind(u)=='website'),None)
-        ident=dr.identity(c,name,uid,city,site,student.key(src['kind'],uni,estilos.norm(name)))
+        location=src.get('city')
+        if src['campusIndex']=='granada':
+            location=next((x for x in ('Melilla','Ceuta') if x.upper() in quote),None)
+        ident=dr.identity(c,name,uid,student.town(c,location),site,student.key(src['kind'],uni,estilos.norm(name)))
         if conflict(c,ident,uid,name,site):continue
-        student.organization(c,doc,name,src['kind'],quote,uni,src.get('city'),ident=ident)
+        # No guardar la relación de teléfonos y correos del registro.
+        evidence=(base,quote,None) if src.get('allSubjects') else doc
+        if quote not in doc[1] or plain(scope) not in doc[1]:raise ValueError('Registro sin cita')
+        student.organization(c,evidence,name,src['kind'],quote,uni,location,ident=ident)
         ids.add(ident)
-        student.proof(c,'organization',ident,doc,'scope',plain(scope),plain(scope))
+        source=(base,plain(scope),None) if src.get('allSubjects') else doc
+        student.proof(c,'organization',ident,source,'scope',plain(scope),plain(scope))
         if detail:student.proof(c,'organization',ident,(base,str(detail),'a[href]'),'detail',url,str(detail))
         if c.execute('SELECT status FROM organizations WHERE id=?',(ident,)).fetchone()[0]!='active':continue
         for link,a in usable:
@@ -305,7 +344,7 @@ def ingest(c,src,doc,header):
             else:dr.attest(c,ident,link,url,a)
     if not ids:raise ValueError('Escuela sin colectivos reconocibles')
     dr.enrich(c,doc,[],'campus',official=sites)
-    if src['campusIndex']=='named' and sites and not c.execute(
+    if src['campusIndex']=='named' and len(ids)==1 and sites and not c.execute(
             "SELECT website FROM organizations WHERE id=? AND website IS NOT NULL",(sites[0][0],)).fetchone():
         raise ValueError('Club individual sin web comprobable')
     return len(ids)
