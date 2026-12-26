@@ -93,6 +93,10 @@ def identity(c,name,uid,city,site,default):
         local=expanded and row['city'] and name.casefold()==(expanded[1]+' '+row['city']).casefold()
         if (uid and uid==row['university_id'] and (same or short or local)) or (shared and (same or alias)):
             matches.append(row['id'])
+    if uid and not matches:
+        # La red pudo llegar antes que el directorio universitario.
+        import redes_estudiantiles
+        matches=redes_estudiantiles.from_network(c,uid,name,city,site)
     return matches[0] if len(matches)==1 else default
 
 

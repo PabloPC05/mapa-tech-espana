@@ -182,7 +182,7 @@ def legal_stage(row, doc, legal):
 
 
 def identity(c, row):
-    uid = student.key('uni', estilos.norm(row['university']))
+    uid = student.university(c, row['university'], create=False)
     return next((r['id'] for r in c.execute('SELECT id,name FROM startups WHERE university_id=?', (uid,))
                  if estilos.norm(r['name']) == estilos.norm(row['name'])),
                 student.key('startup', row['name'], row['university']))

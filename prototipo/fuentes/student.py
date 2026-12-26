@@ -54,6 +54,8 @@ def setup(c):
     turnos.setup(c)
     revision.setup(c)
     ediciones.setup(c)
+    import redes_estudiantiles
+    redes_estudiantiles.migrate(c)
 
 def hold(c,kind,source,reason,row):
     import revision
@@ -64,7 +66,7 @@ class Citation(NamedTuple):
     document: tuple
     quote: str
 
-def proof(c,kind,ident,doc,field,value,quote):
+def proof(c,kind,ident,doc,field,value,quote,*,fetched_at=None):
     if isinstance(quote,Citation):doc,quote=quote
     url,text,selector=doc
     if isinstance(quote,ediciones.Markup):
@@ -81,7 +83,7 @@ def proof(c,kind,ident,doc,field,value,quote):
         (ident,field,data,digest,url,selector if structured else quote)).fetchone()
     if existing:return existing[0]
     return c.execute(f'''INSERT INTO evidence({col},field_path,value_json,source_url,fetched_at,document_sha256,method,quote,selector)
-        VALUES(?,?,?,?,?,?,?,?,?)''',(ident,field,data,url,now(),digest,
+        VALUES(?,?,?,?,?,?,?,?,?)''',(ident,field,data,url,fetched_at or now(),digest,
         'structured' if structured else 'literal',None if structured else quote,selector if structured else None)).lastrowid
 
 def verify(c,kind,ident,doc,fields):
@@ -100,12 +102,15 @@ def verify(c,kind,ident,doc,fields):
             VALUES(?,'active','evidence','student',?)""",(ident,payload)).lastrowid
     c.executemany('INSERT OR IGNORE INTO revision_evidence VALUES(?,?)',[(revision,i) for i in ids])
 
-def university(c,name,url=None):
+def university(c,name,url=None,*,create=True):
     if not name:return None
     import redes
     name=redes.institution(name)
+    # Una universidad publicada solo por su alias conserva su ID al corregir el nombre.
+    existing=c.execute('SELECT id FROM universities WHERE name=?',(name,)).fetchone()
+    if existing:return existing[0]
     ident=key('uni',estilos.norm(name))
-    c.execute('INSERT OR IGNORE INTO universities VALUES(?,?,?)',(ident,name,url))
+    if create:c.execute('INSERT OR IGNORE INTO universities VALUES(?,?,?)',(ident,name,url))
     return ident
 
 def town(c,city):
@@ -152,6 +157,9 @@ def organization(c,doc,name,kind,quote,uni=None,city=None,links=(),ident=None):
         proof(c,'organization',ident,doc,'eligibility',kind,quote)
     else:
         verify(c,'organization',ident,doc,{'eligibility':(kind,quote),'name':(name,quote)})
+    if not mid and not (old and old['municipality_id']):
+        import redes_estudiantiles
+        redes_estudiantiles.locate(c,ident,doc,quote)
     for link,a in anchors.items():
         if a:directorio.attest(c,ident,link,url,a)
         else:
@@ -164,7 +172,10 @@ def directories(c,src,doc):
     kind=src['adapter']
     import directorio
     import redes
-    if kind in redes.ADAPTERS:
+    if kind=='directory' and src.get('studentNetwork'):
+        import redes_estudiantiles
+        redes_estudiantiles.ingest(c,src,doc)
+    elif kind in redes.ADAPTERS:
         redes.ingest(c,src,doc)
     elif kind in ('ieee','upm','directory'):
         directorio.ingest(c,src,doc)
