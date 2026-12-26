@@ -397,6 +397,10 @@ def html_links(src,doc):
         href = node['href'].strip()
         menu = node.name=='a' and node.find_parent(['nav','header','footer']) is not None
         agenda = node.name=='a' and CALENDAR.fullmatch(student.plain(node))
+        if (not src.get('depth') and node.name=='a' and 'curso-' in href
+                and (course:=re.fullmatch(r'Curso (20\d\d)/(20\d\d)',student.plain(node)))
+                and int(course[1]) <= descubrir.today().year <= int(course[2]) == int(course[1])+1):
+            yield linked(src,url,href,'detail',1)
         if menu and not agenda and not re.search(r'^webcal:|\.ics(?:[?#]|$)',href,re.I):continue
         if href.startswith('https://calendar.google.com/'):
             feed = parse_qs(urlsplit(href).query).get('cid',[''])[0]
@@ -511,6 +515,9 @@ def parse(c,src,doc,past):
                 yield linked(src,url,descubrir.gdg_url(a['href']))
     else:
         structured(c,src,doc)
+        if src['kind']=='website' and (src.get('own_domain') or 'curso-' in url or ' – ' in src['name']):
+            import agenda_propia
+            agenda_propia.read(c,src,doc)
         if estilos.host(url)==GDG:return
         if not src['depth'] and re.search(r'ganador|winner|premiad',raw,re.I):student.watch(c,src,doc)
         yield from social.profiles(c,src,doc)
@@ -525,9 +532,13 @@ def read(src):
         if src['adapter']=='social':
             import social
             return src['url'],list(social.feed(src['url'])),None
+        options = {}
+        if src.get('from_own'):
+            import canales_propios
+            options['allow'] = canales_propios.allowed
         if src['adapter'] not in ('ical','tribe','feed','rss','atom','sitemap'):
-            return student.document(src['url'])
-        raw,url = estilos.fetch(src['url'])
+            return student.document(src['url'],**options)
+        raw,url = estilos.fetch(src['url'],**options)
         return url,raw,None
     except Exception as exc:return exc
 
@@ -649,7 +660,7 @@ def channels(c,config):
     rows = c.execute("""SELECT ch.*,o.name,m.name city,u.name university FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
        LEFT JOIN universities u ON u.id=o.university_id
-       WHERE o.status='active' AND coalesce(ch.adapter,'')!='local_calendar' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
+       WHERE o.status='active' AND coalesce(ch.adapter,'') NOT IN ('local_calendar','campus_portal') AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
        ORDER BY julianday(ch.next_check_at),ch.id""")
     sources = []
     # Fichas que mantiene su propia serie. El canal las respalda sin sustituir sus datos.
@@ -664,6 +675,7 @@ def channels(c,config):
         src = dict(r,manual=manual,depth=0,domain=domain,adapter=r['adapter'] or r['kind'])
         host=domain.removeprefix('www.')
         if owners.get(host)==r['organization_id']:src['own_domain']=host
+        if r['adapter']=='own_website':src['from_own']=True
         if domain==GDG and '/events/details/' not in r['url']:
             src['slug'] = urlsplit(r['url']).path.strip('/')
         sources.append(src)
