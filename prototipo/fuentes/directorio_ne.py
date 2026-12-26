@@ -364,6 +364,8 @@ def ingest(c, src, doc):
         redes_estudiantiles.prove_domain(c,ident,url,domain)
         if not city:
             ciudades.scope(c,ident,uni,scope)
+            if layout=='students' or src.get('entry') in ('.collapse-container','.ap-section.udc-user-content'):
+                ciudades.mentioned(c,ident,url,uni,plain(block))
             if layout=='addresses' and len(block.find_all('address'))==1:
                 ciudades.postal(c,ident,uni,url,plain(block.address))
             elif layout=='campus' and soup.title:

@@ -31,6 +31,7 @@ def migrate(c):
                 for table in ('organizations','startups'):
                     c.execute(f'UPDATE {table} SET university_id=? WHERE university_id=?',(ident,old))
                 c.execute('DELETE FROM universities WHERE id=?',(old,))
+        ciudades.setup(c)
         locate_missing(c)
     except Exception:
         c.execute('ROLLBACK TO campus')
@@ -63,6 +64,29 @@ def participants(src,doc):
     detail=student.document(url)
     if detail[0]!=url:raise ValueError('Participantes redirigidos')
     return detail,src['scope'].format(year=max(links))
+
+
+def electric(doc):
+    """El índice de FSG incluye todos los países. Solo títulos universitarios inequívocos."""
+    markers=doc[2].select('table.overview th a[name="c-Spain"]')
+    if len(markers)!=1:raise ValueError('Falta el bloque español de FSG')
+    head=markers[0].find_parent('tr')
+    rows=[]
+    for row in head.find_next_siblings('tr'):
+        if row.th:break
+        rows.append(row)
+    if student.plain(head)!=f'Spain {len(rows)} Teams':raise ValueError('FSG incompleto')
+    for row in rows:
+        fields=row.find_all('td',recursive=False)
+        if len(fields)!=4 or not fields[2].a:continue
+        if not re.fullmatch(r'/teams/fse/details/tid/\d+',fields[2].a.get('href','')):continue
+        city,uni,name=map(student.plain,fields[:3])
+        quote=student.plain(row)
+        u=ciudades.universities().get(uni)
+        if not u or INACTIVE.search(quote) or not 2<=len(name)<=120 or quote not in doc[1]:continue
+        # FSG a veces nombra la ciudad de la universidad en lugar del campus.
+        if city in uni or city not in [u['mainCity'],*u.get('otherCampuses',[])]:city=None
+        yield (doc[0],quote,None),name,uni,city,quote,None
 
 
 def cards(src,doc):
@@ -254,7 +278,7 @@ def ingest(c,src,doc):
     scope=src['scope']
     if network=='eurobot':
         doc,scope=participants(src,doc)
-    if network=='formula':
+    if network=='formula' and not src.get('electric'):
         year=descubrir.today().year
         scope=next((scope.format(year=y) for y in (year,year-1)
                     if doc[2].h1 and student.plain(doc[2].h1)==scope.format(year=y)),None)
@@ -266,12 +290,14 @@ def ingest(c,src,doc):
     previous=dict(c.execute("""SELECT DISTINCT o.id,o.name FROM evidence e JOIN organizations o
         ON o.id=e.organization_id WHERE e.source_url=? AND e.field_path='network' AND o.status='active'""",(doc[0],)))
     seen=set()
-    if network=='junior':entries=junior(doc)
+    if src.get('electric'):entries=electric(doc)
+    elif network=='junior':entries=junior(doc)
     elif network=='180dc':entries=consulting(c,src,doc)
     else:entries=cards(src,doc)
     for source,name,uni,city,quote,link in entries:
         try:ident=existing(c,network,name,uni,city)
         except ValueError:
+            if src.get('electric'):continue  # El índice histórico no resuelve alias de equipos.
             student.hold(c,'organization',doc[0],'directory_mismatch',dict(name=name,university=uni))
             continue
         mid=student.town(c,city)
@@ -282,7 +308,7 @@ def ingest(c,src,doc):
             continue
         ident=student.organization(c,source,name,src['kind'],quote,uni,city,[link] if link else [],ident)
         seen.add(ident)
-        student.proof(c,'organization',ident,doc,'network',network,scope)
+        student.proof(c,'organization',ident,(doc[0],scope,None) if src.get('electric') else doc,'network',network,scope)
         if uni and (network!='180dc' or uni in quote):
             student.proof(c,'organization',ident,source,'university',uni,quote)
         if city:student.proof(c,'organization',ident,source,'city',city,quote)

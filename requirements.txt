@@ -1,6 +1,7 @@
 icalendar>=6,<8
 recurring-ical-events>=3,<4
 Pillow>=11,<14
+pypdf>=7.4.2,<8
 CairoSVG>=2.8,<3
 defusedxml>=0.7,<1
 beautifulsoup4>=4.13,<5

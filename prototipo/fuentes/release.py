@@ -38,6 +38,7 @@ def encoded(data):
 
 def rows(c):
     result={name:[] for name in FILES}
+    campuses=dict(c.execute("SELECT organization_id,cities FROM organization_campuses"))
     communities={r[0] for r in c.execute('SELECT id FROM organizations WHERE kind=?',(comunidades_red.KIND,))}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
@@ -77,7 +78,11 @@ def rows(c):
                 item.update(website=r['website'],university=dict(uni) if uni else None)
                 if item['website']:estilos.host(item['website'])
                 if table=='organizations':
-                    geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
+                    if ident in campuses:
+                        item['cities']=json.loads(campuses[ident])
+                        geo={'cityBasis':'evidence'}
+                    else:
+                        geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
                     item.update(kind=r['kind'],parentId=r['parent_id'],lastActivityAt=r['last_activity_at'],
                         city=geo.get('city'),region=geo.get('region'),province=geo.get('province'),cityBasis=geo.get('cityBasis'),
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
@@ -135,10 +140,12 @@ def directory(root,kind,records,events):
         name=r['name'];slug=r['id']+'/'
         uni=(r['university'] or {}).get('name')
         tag=r.get('kind') or r['stage']
-        area=r.get('city') or r.get('programOrHackathon') or uni or 'España'
+        city=', '.join(r.get('cities',[])) or r.get('city')
+        area=city or r.get('programOrHackathon') or uni or 'España'
         cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"><small>{escape(tag)}</small><strong>{escape(name)} ↗</strong><span>{escape(area)}</span></a>')
         place='Ciudad de la universidad' if r.get('cityBasis')=='university' else 'Municipio'
-        fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),(place,r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
+        if r.get('cities'):place='Municipios'
+        fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),(place,city),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
         if tag==comunidades_red.KIND and r.get('lastActivityAt'):
             fields.append(('Última actividad',r['lastActivityAt']))
         registry=r.get('communityBuilders')

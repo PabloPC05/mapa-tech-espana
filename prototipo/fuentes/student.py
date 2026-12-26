@@ -30,8 +30,10 @@ def key(*parts):
 def plain(node):
     return ' '.join(' '.join(node.stripped_strings).split())
 
-def document(url, *, allow=None):
-    html,final=estilos.fetch(url,binary=True,**({'allow':allow} if allow else {}))
+def document(url, *, allow=None, volatile=False):
+    options={'allow':allow} if allow else {}
+    if volatile:options['volatile']=True
+    html,final=estilos.fetch(url,binary=True,**options)
     if isinstance(html,bytes):
         encoding='iso-8859-15' if b'iso-8859-15' in html[:6000].lower() else 'cp1252' if re.search(br'charset=["\s\']*(?:iso-8859-1|windows-1252)',html[:6000],re.I) else 'utf8'
         html=html.decode(encoding,'replace')
@@ -189,6 +191,9 @@ def directories(c,src,doc):
         redes.ingest(c,src,doc)
     elif kind in ('ieee','upm','directory'):
         directorio.ingest(c,src,doc)
+        if src.get('locations'):
+            import ciudades
+            ciudades.details(c,src,doc)
     elif kind=='gdg':
         import comunidades_red
         rows=gdg_rows(soup)
@@ -225,7 +230,9 @@ def monitored(c,src,doc):
     c.execute('INSERT OR REPLACE INTO monitored VALUES(?,?,?,?,NULL,0)',(src['url'],src['adapter'],now(),now()))
 
 def read(src):
-    try:return document(src['url'])
+    try:
+        if src.get('census'):return document(src['url'],volatile=True)
+        return document(src['url'])
     except Exception as exc:return exc
 
 def each(c,sources,process,*,reader=None):

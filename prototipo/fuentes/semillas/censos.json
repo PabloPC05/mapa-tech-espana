@@ -1,0 +1,42 @@
+{
+  "directories": [
+    {
+      "adapter": "directory",
+      "studentNetwork": "formula",
+      "electric": true,
+      "url": "https://www.formulastudent.de/teams/fse",
+      "scope": "All Formula Student Electric Teams",
+      "kind": "Equipo estudiantil"
+    },
+    {
+      "adapter": "directory",
+      "census": "ehu",
+      "url": "https://www.ehu.eus/es/web/graduak/asociaciones-de-estudiantes/asociaciones-de-estudiantes-inscritas-en-el-registro-de-asociaciones-de-la-upv-ehu",
+      "scope": "Asociaciones de Estudiantes inscritas en el Registro de Asociaciones de la EHU",
+      "university": "Universidad del País Vasco",
+      "kind": "Asociación estudiantil"
+    },
+    {
+      "adapter": "directory",
+      "census": "ua",
+      "url": "https://web.ua.es/es/secretaria-gral/asociaciones/registro-asociaciones-universitarias.html",
+      "scope": "REGISTRO ASOCIACIONES UNIVERSITARIAS",
+      "university": "Universidad de Alicante",
+      "kind": "Asociación estudiantil"
+    },
+    {
+      "adapter": "directory",
+      "census": "creup",
+      "url": "https://www.creup.es/conocenos/miembros",
+      "scope": "Consejos de Estudiantes de universidades públicas",
+      "kind": "Representación estudiantil"
+    },
+    {
+      "adapter": "directory",
+      "census": "elsa",
+      "url": "https://elsaspain.org/grupos-locales",
+      "scope": "NAVEGA POR EL MAPA Y DESCUBRE LOS GRUPOS LOCALES",
+      "kind": "Asociación estudiantil"
+    }
+  ]
+}

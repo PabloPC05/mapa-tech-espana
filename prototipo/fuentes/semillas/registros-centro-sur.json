@@ -33,6 +33,7 @@
       "university": "Universidad de Málaga",
       "kind": "Asociación estudiantil",
       "scope": "Listado Asociaciones estudiantiles",
+      "locations": "uma",
       "registry": "titles",
       "prefix": "^ASOCIACI[OÓ]N (?!IAESTE-IDML)",
       "selector": "ul.itemList li a[href]"

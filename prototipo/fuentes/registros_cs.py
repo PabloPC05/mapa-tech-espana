@@ -65,9 +65,7 @@ def clubs(root, header):
     def base(name):
         return re.sub(r' (?:MIX|SC|MC)$', '', name, flags=re.I)
     campuses = {}
-    for title in titles:
-        name = plain(title)
-        campuses.setdefault(estilos.norm(base(name)),set()).add(name)
+    cards = []
     for title in titles:
         category = title.find_next_sibling('p')
         link = title.find('a', href=True)
@@ -81,11 +79,11 @@ def clubs(root, header):
                 or not activity or INACTIVE.search(body) or title.has_attr('hidden')
                 or title.find_parent(['aside','nav','footer','template']) or title.find_parent(hidden=True)):
             continue
-        # El sufijo de campus solo ubica al club si es su única ficha.
-        city = None
-        if len(campuses[estilos.norm(base(name))])==1:
-            city = {'SC':'Segovia','MC':'Madrid'}.get(name.split()[-1])
-        yield base(name), label, city, activity[0]
+        key = estilos.norm(base(name))
+        campuses.setdefault(key, []).append(name)
+        cards.append((base(name), label, key, activity[0]))
+    for name, label, key, activity in cards:
+        yield name, label, tuple(campuses[key]), activity
 
 
 def entries(src, root, header):
@@ -211,11 +209,13 @@ def ingest(c, src, doc, header, known):
         kind = src['kind']
         if src['registry'] == 'studentBodies' and 'Delegación de Estudiantes' in evidence:
             kind = 'Delegación de estudiantes'
+        titles = city if src['registry']=='clubs' else None
+        if titles:
+            city = None  # El municipio no distingue capítulos del mismo club de IE.
         ident = student.organization(c, (url,name,None), name, kind, name, src['university'], city)
         student.proof(c, 'organization', ident, (url,scope,None), 'scope', scope, scope)
-        if src['registry']=='clubs' and city:
-            title = name+(' SC' if city=='Segovia' else ' MC')
-            student.proof(c,'organization',ident,(url,title,None),'city',city,title)
+        if titles:
+            ciudades.ie(c,ident,url,titles)
         elif not city:
             ciudades.scope(c,ident,src['university'],scope)
         if evidence:

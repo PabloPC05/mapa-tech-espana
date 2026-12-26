@@ -4,6 +4,7 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import subprocess
 import unicodedata
 
 import cobertura
@@ -88,11 +89,13 @@ def locate(c,ident,doc,quote,stamp=None):
     if not row or not (u:=universities().get(row[1])):
         return
     name = row[0]
-    label = quote
     if doc[0].rstrip('/')=='https://ceet.org.es/socios' and quote.endswith(' '+u['name']):
-        if quote.removesuffix(' '+u['name']).endswith(' Escuela Politécnica Superior'):
-            label = 'Escuela Politécnica Superior'
-    if centre:=school(u,label):
+        for row in centres().get(u['siiu'],[]):
+            if quote.endswith(' '+row['unit']+' '+u['name']):
+                return official(c,ident,u,row)
+    if name in quote and u['siiu'] in ('A Coruña','València (Estudi General)'):
+        mentioned(c,ident,doc[0],u['name'],name)
+    if centre:=school(u,quote):
         official(c,ident,u,centre)
     elif city:=named_city(u,name,quote):
         assign(c,ident,city,doc,name,stamp)
@@ -104,6 +107,34 @@ def scope(c,ident,university,label):
     u = universities().get(university)
     if u and (centre:=school(u,label)):
         official(c,ident,u,centre)
+
+
+def setup(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS organization_campuses(
+        organization_id TEXT PRIMARY KEY REFERENCES organizations ON DELETE CASCADE,
+        cities TEXT NOT NULL)""")
+
+
+def ie(c,ident,url,titles):
+    """Solo cuentan las fichas admitidas. La falta de sufijo no prueba Madrid."""
+    codes = {'SC':('Segovia',), 'MC':('Madrid',), 'MIX':('Madrid','Segovia')}
+    places = set()
+    for title in titles:
+        suffix = title.split()[-1].upper()
+        if suffix in codes:
+            places.update(codes[suffix])
+            student.proof(c,'organization',ident,(url,title,None),'campus',codes[suffix],title)
+    # No arrastrar una ciudad anterior del propio índice si cambia la ficha.
+    c.execute('DELETE FROM organization_campuses WHERE organization_id=?',(ident,))
+    c.execute("""UPDATE organizations SET municipality_id=NULL WHERE id=? AND source_url=?
+        AND EXISTS (SELECT 1 FROM evidence WHERE organization_id=? AND field_path='city' AND source_url=?)
+        AND NOT EXISTS (SELECT 1 FROM evidence WHERE organization_id=? AND field_path='city' AND source_url<>?)""",
+        (ident,url,ident,url,ident,url))
+    if len(places)>1:
+        c.execute('INSERT INTO organization_campuses VALUES(?,?)',(ident,json.dumps(sorted(places))))
+    elif places:
+        title=next(t for t in titles if t.split()[-1].upper() in codes)
+        assign(c,ident,places.pop(),(url,title,None),title)
 
 
 def published(c,municipality_id,university):
@@ -172,3 +203,84 @@ def faculties(c,ident,url,university,labels):
         (ident,url,student.town(c,u['mainCity']),ident))
     if all(rows) and len({row['city'] for row in rows})==1:
         official(c,ident,u,min(rows,key=lambda r:r['code']))
+
+
+def mentioned(c,ident,url,university,text):
+    """Nombre o descripción de una sola tarjeta. Una mención a otro centro invalida el cruce."""
+    u=universities().get(university)
+    if not u:return
+    tags=list(re.finditer(r'\b(?:facultad[e]?|facultat|escuela|escola)\b',text,re.I))
+    if len(tags)==1:
+        tail=text[tags[0].start():]
+        for row in centres().get(u['siiu'],[]):
+            for label in (row['unit'],row.get('label')):
+                if not label or not re.match(re.escape(label)+r'(?=$|[.,:;() ])',tail,re.I):continue
+                quote=tail[:len(label)]
+                if not re.match(r'^(?:$|[.,:;()]| \(| (?:de la UB|de la Universitat de Barcelona|de la UDC|Universidad de Sevilla)\b)',tail[len(label):]):
+                    continue
+                student.proof(c,'organization',ident,(url,quote,None),'centre',label,quote)
+                return official(c,ident,u,row)
+    if university=='Universidad de León' and (quote:='Campus de Ponferrada') in text:
+        assign(c,ident,'Ponferrada',(url,quote,None),quote)
+
+
+UV_CENTRES='https://www.uv.es/uvweb/universidad/es/universitat/estructura-organizativa/centros-1285853459027.html'
+UV_CAMPUS={
+    'Blasco Ibáñez':'Campus de Blasco Ibáñez C/ Gascó Oliag, 3 46010 Valencia',
+    'Els Tarongers':'Campus dels Tarongers Avda. dels Tarongers, s/n 46022 Valencia',
+}
+
+
+def detail(c,ident,name,url,layout):
+    host=estilos.host(url)
+    final,_,soup=student.document(url,volatile=True,allow=lambda u:estilos.host(u)==host)
+    if layout=='uv':
+        title=soup.select_one('#menu-cuatro-nivel h2.titulo-alternatiu')
+        if final!=url or not title or student.plain(title)!=name:return
+        fields=[student.plain(t) for t in soup.select('.info-convocatoria-inves > span.info2-convocatoria-inves')
+                if t.find_previous_sibling('span') and student.plain(t.find_previous_sibling('span'))==
+                'Campus de la UV con presencia de la organización']
+        if len(fields)!=1 or fields[0] not in UV_CAMPUS:return
+        campus=fields[0]
+        student.proof(c,'organization',ident,(url,campus,None),'campus',campus,campus)
+        quote=UV_CAMPUS[campus]
+        assign(c,ident,'València',(UV_CENTRES,quote,None),quote)
+    elif layout=='uma':
+        if (not final.startswith('https://www.uma.es/asociaciones-de-estudiantes/info/')
+                or not soup.h1 or estilos.norm(student.plain(soup.h1))!=estilos.norm(name)):return
+        fields=[student.plain(t) for t in soup.select('p') if t.find_previous('h1') is soup.h1
+                and not t.find_parent(['aside','footer','nav','template']) and
+                re.match(r'^Dirección\s*:',student.plain(t),re.I)]
+        if len(fields)!=1:return
+        hit=re.search(r'\b(?:29\d{3} Málaga|Málaga, 29\d{3})\.?$',fields[0],re.I)
+        if hit:assign(c,ident,'Málaga',(final,hit[0],None),hit[0])
+
+
+def details(c,src,doc):
+    """Turno de cuatro fichas pendientes. No almacenar direcciones ni contactos."""
+    import directorio,operacion
+    layout=src['locations']
+    base=src['url']
+    if doc[0]!=base:return
+    missing=dict(c.execute("""SELECT name,id FROM organizations WHERE source_url=? AND
+        status='active' AND municipality_id IS NULL""",(base,)))
+    items=set()
+    selector=('.listado-fi li.item-menu-nivel-2 .title a[title][href]' if layout=='uv'
+              else src['selector'])
+    for a in doc[2].select(selector):
+        name=student.plain(a)
+        if name not in missing or a.find_parent(['nav','aside','footer','template']):continue
+        url=directorio.target(a,base)
+        if not url or estilos.host(url)!=estilos.host(base):continue
+        if layout=='uv':
+            if a['title']!=name or not url.startswith('https://www.uv.es'+src['path']):continue
+        elif not url.startswith(('https://www.uma.es/asociaciones-de-estudiantes/info/',
+                                 'https://www.uma.es/cms/base/redireccion_publica/base/basecontent/')):continue
+        items.add((url,name))
+    key='sedes:'+base
+    cursor=operacion.get(c,key).get('last','')
+    for url,name in sorted(items,key=lambda row:(row[0]<=cursor,row))[:4]:
+        operacion.store(c,key,{'last':url})
+        try:detail(c,missing[name],name,url,layout)
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            if str(exc) in ('HTTP 403','HTTP 429','robots','robots sin confirmar'):break
