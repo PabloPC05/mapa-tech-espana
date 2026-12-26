@@ -114,7 +114,11 @@
       "university": "Universitat Politècnica de Catalunya",
       "kind": "Asociación estudiantil",
       "scope": "Les Associacions d'estudiants de l'ETSETB",
-      "include": "robots|programació|enginyeria|electrònica"
+      "northeast": "roster",
+      "entry": ".card-body",
+      "title": "h4.card-text",
+      "exclude": "^(?:IEEE|BEST|ESN|Club Esportiu|Club Rugby)\\b",
+      "enrich": "robots|programació|enginyeria|electrònica"
     },
     {
       "adapter": "directory",

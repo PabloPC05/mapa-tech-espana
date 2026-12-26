@@ -8,11 +8,65 @@ import student
 from student import plain
 
 
-def registers(c, layout, doc, root, header):
+# Un registro estudiantil acredita al colectivo aunque este no tenga web propia.
+# En los índices mixtos se exige además una señal local en la tarjeta.
+OMIT = re.compile(
+    r'@|://|ex[ _-]?alumn|alumni|anti(?:cs|guos) (?:alumn|estudiant)|s[eè]niors?|per a majors|'
+    r'aula de la experiencia|nau gran|iv ciclo universitario|'
+    r'^(?:servi[cz]ios?|serveis?|departament[oa]?|secretar[ií]a|oficina|facultad|escuela|instituto|programa)\b|'
+    r'^(?:cor|coro|coral|orfeón?|orquesta|rugby|equipo deportivo)\b|'
+    r'\b(?:inactiv[ao]|inactiu|suspendid[ao]|de baja|de baixa|sense activitat)\b', re.I)
+INACTIVE = re.compile(r'^(?:(?:estat|estado)\s*:\s*)?(?:inactiv[ao]|inactiu|suspendid[ao]|'
+                      r'baixa|baja|de baja|de baixa|sense activitat)[.]?$', re.I)
+
+
+def fragment(doc, value):
+    """Conservar la cita literal sin los contactos de las juntas ni otras filas."""
+    if value not in doc[1]:
+        raise ValueError('Falta cita literal en el directorio')
+    return doc[0], value, None
+
+
+def roster(src, root, header):
+    """Tarjetas, acordeones y filas bajo una cabecera exclusiva del censo."""
+    if src.get('notice') and src['notice'] not in plain(root):
+        return
+    levels = [f'h{i}' for i in range(1, int(header.name[1])+1)]
+    sections = [header]
+    for label in src.get('sections', []):
+        extra = directorio.heading(root, label)
+        if extra and extra.name == header.name and plain(extra) == label:
+            sections.append(extra)
+    for block in root.select(src['entry']):
+        # Algunas tarjetas repiten el encabezado para la imagen sin texto.
+        titles = [t for t in block.select(src['title']) if plain(t)]
+        section = block.find_previous(levels)
+        if len(titles) != 1 or not any(section is h for h in sections):
+            continue
+        title = titles[0]
+        if (title.find_parent(['nav', 'aside', 'footer', 'template', 'header']) or
+                title.has_attr('hidden') or title.find_parent(hidden=True)):
+            continue
+        name = plain(title)
+        if src.get('include') and not re.search(src['include'], name, re.I):
+            continue
+        if src.get('exclude') and re.search(src['exclude'], name, re.I):
+            continue
+        if src.get('required') and not re.search(src['required'], plain(block), re.I):
+            continue
+        if path := src.get('path'):
+            # Las fichas de la universidad no son canales del colectivo.
+            url = directorio.target(title, src['url'])
+            if not url or not url.startswith('https://'+estilos.host(src['url'])+path):
+                continue
+        yield name, block, None, section
+
+
+def registers(layout, root, header):
     """El estado de la fila o del listado prevalece sobre la fecha de inscripción."""
     if layout == 'status':
         table = header.find_next('table', summary='asociaciones')
-        if not table or [plain(h) for h in table.select('th')] != [
+        if not table or table.find_previous(header.name) is not header or [plain(h) for h in table.select('th')] != [
                 'ORDEN', 'NOMBRE', 'FECHA DE INSCRIPCIÓN', 'Nº DE REGISTRO', 'ESTADO']:
             return
         states = {}
@@ -25,10 +79,8 @@ def registers(c, layout, doc, root, header):
                 raise ValueError('Estados contradictorios en el registro')
             states[name] = state, row
         for name, (state, row) in states.items():
-            if state in ('activo', 'activa'):
-                yield name, row
-            elif state in ('suspendida', 'suspendido', 'baja'):
-                directorio.withdraw(c, doc[0], name)
+            if state in ('activo', 'activa') or INACTIVE.fullmatch(state):
+                yield name, row, None, header
     elif layout == 'recognized':
         notice = header.find_next_sibling('p')
         if not notice or plain(notice) != "Associacions d'estudiants en actiu reconegudes per la UIB:":
@@ -39,19 +91,22 @@ def registers(c, layout, doc, root, header):
         for row in table.select('tbody tr'):
             fields = row.find_all('td', recursive=False)
             if len(fields) == 2 and '@' in plain(fields[1]):
-                yield plain(fields[0]), notice
+                yield plain(fields[0]), notice, None, header
     else:
         today = descubrir.today()
         year = today.year - (today.month < 9)
         title = root.find('h1')
         if not title or not plain(title).endswith(f'{year}-{(year+1)%100:02d}'):
             raise ValueError('Listado fuera del curso actual')
-        index = header.find_next_sibling()
-        if not index or 'llista_fons' not in index.get('class', []):
-            return
-        for a in index.select('li > a[href^="#"]'):
-            if root.find(id=a['href'][1:]):
-                yield plain(a), title
+        for section in (header, *header.find_next_siblings('h5')):
+            if plain(section) not in (plain(header), 'Agrupacions d’estudiants'):
+                break
+            index = section.find_next_sibling()
+            if not index or 'llista_fons' not in index.get('class', []):
+                return
+            for a in index.select('li > a[href^="#"]'):
+                if root.find(id=a['href'][1:]):
+                    yield plain(a), title, None, section
 
 
 def cards(layout, root, header):
@@ -102,16 +157,34 @@ def cards(layout, root, header):
     elif layout == 'missions':
         # El índice supera el cupo de fichas. Acotar por título y misión explícita.
         for h in root.select('.noticia a[href] .caixa_assoc > h3.assoc'):
-            if re.search(r'engineering|ingenier|emprendedor|entrepreneur|consulting|investment|'
-                         r'life science|\bESG\b|tecnolog|programaci|robot|ciberseg', plain(h.parent), re.I):
-                yield plain(h), h, h.find_parent('a')
+            mission = h.parent.select_one('p.missio')
+            if h.find_previous(header.name) is not header or not mission or not plain(mission):
+                continue
+            # El listado también enlaza organizaciones juveniles externas.
+            if not re.search(r'\bUPF\b|estudia|pompeu|universi|campus|student|facultat|'
+                             r'debat|oratoria|enseñamos|juegos de rol|\bsociety\b', plain(h.parent), re.I):
+                continue
+            # Mantener el coste de las fichas complementarias. El índice acredita
+            # también los grupos sin canal y sin palabras técnicas en su misión.
+            detail_link = h.find_parent('a') if re.search(
+                r'engineering|ingenier|emprendedor|entrepreneur|consulting|investment|tecnolog|programaci|robot|ciberseg',
+                plain(h.parent), re.I) else None
+            yield plain(h), h, detail_link
     elif layout == 'profiles':
         for a in root.select('p.bellota > a[href*="/formadesperestudiants/"]'):
+            if a.find_previous(header.name) is not header:
+                continue
             if re.search(r'game developers|hackerspace|f[oò]rmula student|robòtica', plain(a), re.I):
                 yield plain(a), a, a
+            elif (len(a.parent.parent.select('p.bellota', limit=2)) == 1
+                  and not re.search(r'\bONG\b|no governamental', plain(a.parent.parent), re.I)
+                  and re.search(r"estudiants?|estudiantil|estudiantat|student|de l'UJI", plain(a.parent.parent), re.I)):
+                yield plain(a), a, None
     elif layout == 'addresses':
         for h in root.select('.wysiwyg > strong'):
-            if re.search(r"Associació d['’]Estudiants d|Racing Team", plain(h), re.I) and h.parent.address:
+            if (h.parent.address and h.find_previous(header.name) is header
+                    and re.search(r"estudiants?|estudiantes|\bUdG\b|universitat de girona|erasmus student", plain(h.parent), re.I)
+                    and not re.search(r"\brugbi\b|ex-estudiants", plain(h.parent), re.I)):
                 yield plain(h), h.parent, None
     elif layout == 'cards':
         for block in root.select('.uoc-card__top'):
@@ -219,42 +292,70 @@ def ingest(c, src, doc):
     url, _, soup = doc
     root = soup.find('main') or soup
     layout = src['northeast']
-    if layout == 'course':
+    if layout == 'roster' and src.get('notice'):
+        # Algunas portadas de sección sitúan el h1 inmediatamente antes de main.
+        header = directorio.heading(soup, src['scope'])
+    elif layout == 'course':
         header = next((h for h in root.select('h5') if plain(h) == src['scope']), None)
     else:
         header = directorio.heading(root, src['scope'])
     if (not header or plain(header).casefold() != src['scope'].casefold()
+            or (layout == 'roster' and url != src['url'])
             or estilos.host(url) != estilos.host(src['url'])):
         raise ValueError('Ámbito de directorio ausente')
     previous = c.execute("""SELECT count(DISTINCT organization_id) FROM evidence
         WHERE source_url=? AND field_path='name'""", (url,)).fetchone()[0]
     register = layout in ('status', 'recognized', 'course')
-    if register:
-        rows = ((name, block, None) for name, block in registers(c, layout, doc, root, header))
+    if layout == 'roster':
+        rows = roster(src, root, header)
+    elif register:
+        rows = registers(layout, root, header)
     else:
-        rows = cards(layout, root, header)
-    seen, sites = set(), []
+        rows = ((name, block, link, header) for name, block, link in cards(layout, root, header))
+    # El directorio de redes mezcla cuentas institucionales. El censo del
+    # consejo acredita las delegaciones sin depender de sus perfiles.
+    mixed = layout == 'social' or (layout == 'status' and
+                                  'Registro de Asociaciones Universitarias del Consejo de Estudiantes' not in doc[1])
+    seen, sites, web_cards = set(), [], []
     details = 0
-    for name, block, a in rows:
+    for name, block, a, section in rows:
         key = estilos.norm(name)
         if (not key or key in seen or not 2 <= len(name) <= 170 or
-                re.search(r'@|://|exalumn|alumni|s[eè]niors?|per a majors|\btuna\b|\binactiv[ao]\b', name, re.I)
+                OMIT.search(name) or block.has_attr('hidden')
                 or block.find_parent(['nav', 'aside', 'footer', 'template']) or block.find_parent(hidden=True)
                 or block.find_parent('form') is not header.find_parent('form')):
             continue
+        if mixed and directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name):
+            continue
+        # Una baja explícita cuenta para la integridad del listado. Incluso
+        # si cesan todas las asociaciones, no se confunde con un HTML vacío.
         seen.add(key)
-        if directorio.OFFTOPIC.search(name) and not directorio.TECHNICAL.search(name):
+        state_fields = ([plain(block.find_all('td', recursive=False)[4])] if layout == 'status'
+                        else block.stripped_strings)
+        if any(INACTIVE.fullmatch(t) for t in state_fields):
+            directorio.withdraw(c, url, name)
             continue
         quote = plain(block) if layout == 'centres' else name
-        contacts = [] if register or a else list(fields(layout, block, url, name))
+        contacts = [] if register or a or layout == 'roster' else list(fields(layout, block, url, name))
         site = next((target for _, target in contacts if directorio.kind(target) == 'website'), None)
+        follow = (layout == 'roster' and section is header and src.get('enrich')
+                  and re.search(src['enrich'], plain(block), re.I))
+        if src.get('web_cards') or follow:
+            site = next((u for k, u, _ in directorio.linked(block, url, name, 'card') if k == 'website'), None)
         uni, city = src['university'], src.get('city')
+        scope = src.get('notice') or plain(section)
+        kind = src.get('section_kinds', {}).get(scope, src['kind'])
         ident = directorio.identity(c, name, student.university(c, uni), student.town(c, city), site,
-                                    student.key(src['kind'], uni, key))
-        student.organization(c, doc, name, src['kind'], quote, uni, city, ident=ident)
-        student.proof(c, 'organization', ident, doc, 'scope', plain(header), plain(header))
+                                    student.key(kind, uni, key))
+        student.organization(c, fragment(doc, quote), name, kind, quote, uni, city, ident=ident)
+        student.proof(c, 'organization', ident, fragment(doc, scope), 'scope', scope, scope)
+        if layout == 'roster':
+            if site or follow:
+                web_cards.append((ident, name, block))
+            continue
         if register:
-            student.proof(c, 'organization', ident, doc, 'directory_status', plain(block), plain(block))
+            state = plain(block)
+            student.proof(c, 'organization', ident, fragment(doc, state), 'directory_status', state, state)
             continue
         if c.execute('SELECT status FROM organizations WHERE id=?', (ident,)).fetchone()[0] != 'active':
             continue
@@ -274,7 +375,7 @@ def ingest(c, src, doc):
                 sites.append((ident, target, name, anchor, base))
             else:
                 directorio.attest(c, ident, target, base, anchor)
-    if not seen or len(seen)*2 < previous:
+    if len(seen) < (2 if layout == 'roster' else 1) or len(seen)*2 < previous:
         raise ValueError('Índice sin organizaciones reconocibles o incompleto')
     # Una ficha local de una federación no acredita las redes del pie internacional.
-    directorio.enrich(c, doc, [], official=sites, follow=layout != 'missions')
+    directorio.enrich(c, doc, web_cards, official=sites, follow=layout != 'missions')
