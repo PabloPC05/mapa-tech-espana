@@ -816,6 +816,8 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
             c.execute('SAVEPOINT aggregate')
             try:
                 fingerprint = turnos.digest(doc)
+                import comunidades_locales
+                comunidades_locales.observe(c,doc)
                 if src.get('result')=='discarded' and turnos.discarded(c,via,url,fingerprint):
                     result = 'discarded'
                     stats['unchanged'] += 1
@@ -881,7 +883,10 @@ def run(c,sources,stats,blocked,seen,*,agenda=False):
 def refresh(c,config):
     """La ausencia en un listado solo envejece la pista. Nunca cambia una ficha."""
     import operacion
-    if not (config.get('agregadores') or config.get('agendas') or config.get('descubridores')):return
+    if config.get('comunidades_locales'):
+        import comunidades_locales
+        comunidades_locales.setup(c)
+    if not (config.get('comunidades_locales') or config.get('agregadores') or config.get('agendas') or config.get('descubridores')):return
     c.execute("""CREATE TABLE IF NOT EXISTS aggregate_pages(key TEXT PRIMARY KEY,url TEXT NOT NULL,
         kind TEXT NOT NULL,seen TEXT NOT NULL,last_read TEXT,next_read TEXT,
         failures INTEGER NOT NULL DEFAULT 0,result TEXT,priority INTEGER NOT NULL DEFAULT 0)""")
@@ -977,6 +982,8 @@ def refresh(c,config):
     if config.get('descubridores'):
         import descubridores
         stats.update(descubridores.refresh(c,config['descubridores'],blocked))
+    if config.get('comunidades_locales'):
+        stats.update(comunidades_locales.refresh(c,config['comunidades_locales']))
     # Al final: vTools puede esperar hasta un minuto por su robots.txt.
     for src in networks:
         import redes_eventos

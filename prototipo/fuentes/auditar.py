@@ -8,9 +8,9 @@ from urllib.parse import urljoin, urlsplit, unquote
 from urllib.request import urlopen
 
 if __package__:
-    from .event_schema import COMMUNITY, activity_cutoff, schema, when, registration
+    from .event_schema import COMMUNITY, activity_cutoff, review_cutoff, CB_INDEX, CB_CREDIT, schema, when, registration
 else:
-    from event_schema import COMMUNITY, activity_cutoff, schema, when, registration
+    from event_schema import COMMUNITY, activity_cutoff, review_cutoff, CB_INDEX, CB_CREDIT, schema, when, registration
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = 'http://127.0.0.1:8753/'
@@ -190,10 +190,21 @@ def audit(base=None, root=ROOT):
                     communities.add(item['id'])
                     fields={field for source in item['sources'] for field in source['fields']}
                     last=item.get('lastActivityAt') or ''
+                    active='activityDate' in fields and (activity_cutoff(data['asOf'])<last<=data['asOf'] or item['id'] in future)
+                    registry=item.get('communityBuilders')
+                    current=False
+                    if registry:
+                        evidence={f for src in item['sources'] if src['url']==CB_INDEX for f in src['fields']}
+                        day=registry.get('lastReviewed','')
+                        valid=(registry.get('name')==CB_CREDIT and registry.get('url')==CB_INDEX and
+                               text(CB_CREDIT) in doc.body and CB_INDEX in doc.links and day in doc.body and
+                               (not registry.get('communityUrl') or registry['communityUrl'] in doc.links) and
+                               {'name','city','eligibility','lastReviewed','registryStatus','communityType','eventFormat'}<=evidence)
+                        check(valid,target,'atribución o evidencia de Community Builders incompleta')
+                        current=valid and review_cutoff(data['asOf'])<=day<=data['asOf']
                     check(item.get('city') and item.get('university') is None and text(COMMUNITY) in doc.body
-                          and {'city','activityDate','eligibility'}<=fields and
-                          (activity_cutoff(data['asOf'])<last<=data['asOf'] or item['id'] in future),
-                          target,'comunidad sin municipio o actividad, o atribuida a una universidad')
+                          and {'city','eligibility'}<=fields and (active or current),
+                          target,'comunidad sin municipio o vigencia, o atribuida a una universidad')
                 seen.add(item['id'])
             if field=='organizations':org_ids=seen
         for row in rows:

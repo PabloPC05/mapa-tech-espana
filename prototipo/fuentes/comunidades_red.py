@@ -5,13 +5,14 @@ import json
 import os
 import re
 
+import comunidades_locales as local
 import canales
 import descubrir
 import estilos
 import geografia
 import student
 import turnos
-from event_schema import COMMUNITY as KIND, activity_cutoff as cutoff
+from event_schema import COMMUNITY as KIND, activity_cutoff as cutoff, review_cutoff, CB_INDEX
 
 CLOSED = re.compile(r"\b(?:cancel(?:ad[oa]|led|ed)|aplazad[oa]|postponed|suspendid[oa]|"
                     r"privad[oa]|private|intern[oa]|solo (?:socios|miembros)|por invitaci[oó]n|"
@@ -61,14 +62,19 @@ def admit(c, name, city, website, doc, day, *, event=None):
     if not isinstance(doc[2],str) or not doc[2] or not doc[1]:
         raise ValueError('Falta la ficha estructurada de la actividad')
     ident = student.key(KIND, estilos.norm(name), mid)
+    registered = local.indexed(c,name,mid,website)
+    if registered:ident = registered
     for old in c.execute('SELECT * FROM organizations WHERE municipality_id=? OR website=? OR id=?', (mid,website,ident)):
         same = old['municipality_id']==mid and estilos.norm(old['name'])==estilos.norm(name)
         shared = website and old['website'] and canales.canonical(website)==canales.canonical(old['website'])
         if old['id']!=ident and not same and not shared:continue
+        if old['id']==registered and old['source_url']==CB_INDEX and (
+                old['status']=='active' or old['status_reason'] in local.RETIRED):
+            break
         if old['kind']!=KIND or old['university_id'] or old['municipality_id']!=mid or not same:
             student.hold(c,'organization',doc[0],'community_conflict',dict(name=name,city=city))
             return
-        if old['status']!='active' and old['status_reason']!='no_activity':return
+        if old['status']!='active' and old['status_reason'] not in local.RETIRED:return
         ident = old['id']
         break
     if event:
@@ -81,6 +87,10 @@ def admit(c, name, city, website, doc, day, *, event=None):
     c.execute("""INSERT INTO organizations(id,name,kind,municipality_id,source_url,website,activity_state)
         VALUES(?,?,?,?,?,?,'active') ON CONFLICT(id) DO UPDATE SET activity_state='active',
         website=coalesce(organizations.website,excluded.website)""",(ident,name,KIND,mid,doc[0],website))
+    if registered:
+        c.execute('''UPDATE organizations SET name=?,website=coalesce(?,website),municipality_id=?,source_url=?
+                     WHERE id=? AND source_url=?''',(name,website,mid,doc[0],ident,CB_INDEX))
+        c.execute('DELETE FROM cb_registry WHERE organization_id=? AND city!=?',(ident,city))
     fields = dict(eligibility=KIND,name=name,city=city)
     revision = student.verify(c,'organization',ident,doc,{k:(v,doc[1]) for k,v in fields.items()})
     activity = student.proof(c,'organization',ident,doc,'activityDate',day,doc[1])
@@ -102,9 +112,18 @@ def admit(c, name, city, website, doc, day, *, event=None):
 
 
 def expire(c, today):
-    """La permanencia en un directorio no acredita actividad de una comunidad."""
+    """Una revisión del registro acredita vigencia sin inventar una reunión."""
+    c.execute("""UPDATE organizations SET status='archived',activity_state='dormant',
+        status_reason=CASE WHEN r.misses>=2 THEN r.reason ELSE 'cb_stale' END
+        FROM cb_registry r WHERE organizations.id=r.organization_id AND kind=? AND status='active'
+        AND (r.misses>=2 OR r.reviewed<?)
+        AND ((r.misses>=2 AND organizations.source_url=?) OR coalesce(last_activity_at,'')<=?)
+        AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=organizations.id
+            AND status='active' AND state='confirmed' AND modality='presencial' AND end>=?)""",
+        (KIND,review_cutoff(today),CB_INDEX,cutoff(today),today))
     c.execute("""UPDATE organizations SET status='archived',status_reason='no_activity',activity_state='dormant'
         WHERE kind=? AND status='active' AND coalesce(last_activity_at,'')<=?
+        AND NOT EXISTS(SELECT 1 FROM cb_registry WHERE organization_id=organizations.id)
         AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=organizations.id
             AND status='active' AND state='confirmed' AND modality='presencial' AND end>=?)""",
         (KIND,cutoff(today),today))
@@ -351,6 +370,7 @@ def wordpress(c, src, doc):
 
 
 def setup(c):
+    local.registry_setup(c)
     c.execute("""CREATE TABLE IF NOT EXISTS community_pages(
         url TEXT PRIMARY KEY,adapter TEXT NOT NULL,context TEXT NOT NULL,seen TEXT NOT NULL)""")
 

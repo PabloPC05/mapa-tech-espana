@@ -24,7 +24,8 @@ Mantener el temporizador persistente de media hora para publicar, reparar y reci
 | Nuevos artículos | Ciclo siguiente al descubrimiento | Se añade una plaza por enlace descubierto. La aparición en la web puede preceder a su detección en el índice |
 | Canales verificados | 24 h | 12 h en régimen normal. Una caída prolongada espacia los intentos hasta siete días |
 | Directorios de asociaciones | 7 días | Cada seis días. Las fichas de colectivos individuales con cita propia siguen un circuito aparte |
-| Comunidades tecnológicas | 24 h para convocatorias, 7 días para índices de capítulos | Se comparte el índice GDG con campus. Hasta siete fichas y tres detalles por ciclo, además de índices vencidos. Máximo de 30 s dentro de los diez minutos |
+| Comunidades locales | 7 días para el índice y las candidatas, 24 h para las agendas verificadas | Hasta cuatro webs y tres documentos por web, más el índice vencido y el CSV ante una posible baja. Máximo de 12 s |
+| Comunidades de redes | 24 h para convocatorias, 7 días para índices de capítulos | Se comparte el índice GDG con campus. Hasta siete fichas y tres detalles por ciclo, además de índices vencidos. Máximo de 30 s dentro de los diez minutos |
 | Portadas | 30 días | Cada 29 días se vuelven a buscar canales y centros |
 
 El cupo divide el censo entre los turnos del intervalo de lectura, reservando dos turnos de margen y redondeando hacia arriba. Hay mínimos para colas pequeñas y plazas adicionales para reintentos y altas. A igualdad de prioridad se alternan universidades, agrupando alias y subdominios. Los intentos fallidos no renuevan la fecha de éxito. Los plazos miden el servicio que se intenta dar y no garantizan la disponibilidad de terceros.
@@ -35,7 +36,7 @@ El rastreo reparte diez minutos entre los grupos y cede el sobrante a los siguie
 
 ### Comunidades de ciudad
 
-Se publican de forma predeterminada. Para ocultarlas y retirar también su agenda y avisos, definir `OSIX_COMUNIDADES=0` en el entorno del trabajador y volver a publicar. Quitar el ajuste para recuperar las que sigan vigentes. El ajuste conserva el rastreo y las pruebas privadas. La retirada por inactividad se aplica al cumplir doce meses sin encuentros si tampoco hay convocatoria vigente. Una sede universitaria nunca establece dependencia del centro.
+Se publican de forma predeterminada. Para ocultarlas y retirar también su agenda y avisos, definir `OSIX_COMUNIDADES=0` en el entorno del trabajador y volver a publicar. Quitar el ajuste para recuperar las que sigan vigentes. El ajuste conserva el rastreo y las pruebas privadas. Sin convocatoria vigente ni registro válido, la retirada se aplica al cumplir doce meses sin encuentros. El registro de Community Builders se comprueba cada seis días y su revisión caduca a los dieciocho meses. Véanse [las reglas y la medición del lector local](prototipo/fuentes/comunidades-locales.md). Una sede universitaria nunca establece dependencia del centro.
 
 Consultar `rastreo.segundos.comunidades`, `monitored` y `community_pages` para distinguir fallos, espera de turno y capítulos que ya no reciben enlaces del índice. Las redes acreditan la actividad con datos públicos fechados. La clase por sí sola en una propuesta manual no permite activarla. Véase [la medición y los límites por red](MEDICIONES.md#comunidades-de-ciudad).
 

@@ -1,0 +1,5 @@
+{
+  "comunidades_locales": [
+    {"adapter": "community_builders", "url": "https://directory.communitybuilders.dev/data/communities.json"}
+  ]
+}

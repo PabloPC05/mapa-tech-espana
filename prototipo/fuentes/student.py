@@ -319,6 +319,9 @@ def save_event(c,ident,item,org,doc,fields,*,continuity=None,from_channel=False)
     return ident
 
 def event(c,src,doc):
+    if not src.get('reviewed'):
+        import comunidades_locales
+        comunidades_locales.observe(c,doc)
     if src.get('_tracked'):return ediciones.follow(c,src,doc)
     ediciones.ingest(c,src,doc)
 
@@ -347,6 +350,9 @@ def refresh(c):
     operacion.begin(c)
     c.commit()
     config=revision.approved(c,load())
+    if config.get('comunidades_locales'):
+        import comunidades_locales
+        comunidades_locales.setup(c)
     if any(s['adapter']=='mlh' for s in config.get('agregadores',[])):
         config['watch']=[s for s in config['watch'] if 'mlh.com/seasons/' not in s['url']]
     for source in config['watch']:

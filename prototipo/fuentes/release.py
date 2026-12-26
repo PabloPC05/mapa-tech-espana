@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from html import escape
 import json,re,os,shutil
 import comunidades_red
+from event_schema import CB_INDEX, CB_CREDIT, review_cutoff
 import operacion,hygiene,agenda_html,auditar,publicacion,student,territorio,estilos
 
 FILES={'events':'agenda.json','organizations':'organizaciones.json','startups':'startups.json'}
@@ -80,6 +81,12 @@ def rows(c):
                         city=geo['name'] if geo else None,region=geo['region'] if geo else None,province=geo['province'] if geo else None,
                         channels=[dict(v) for v in c.execute('SELECT kind,url FROM organization_channels WHERE organization_id=? AND enabled=1 AND verified_at IS NOT NULL ORDER BY kind,url',(ident,))])
                     for link in item['channels']:estilos.host(link['url'])
+                    if community:
+                        record=c.execute('SELECT * FROM cb_registry WHERE organization_id=?',(ident,)).fetchone()
+                        if record:
+                            if record['link']:estilos.host(record['link'])
+                            item['communityBuilders']=dict(name=CB_CREDIT,url=CB_INDEX,id=record['record_id'],
+                                lastReviewed=record['reviewed'],communityUrl=record['link'])
                 else:
                     item.update(programOrHackathon=r['program_or_hackathon'],stage=r['stage'],lastConfirmedAt=r['last_confirmed_at'],
                                 organizationIds=[],originEventId=r['origin_event_id'])
@@ -132,10 +139,15 @@ def directory(root,kind,records,events):
         fields=[('Tipo' if groups else 'Etapa',tag),('Universidad',uni),('Municipio',r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])]
         if tag==comunidades_red.KIND and r.get('lastActivityAt'):
             fields.append(('Última actividad',r['lastActivityAt']))
+        registry=r.get('communityBuilders')
+        if registry:fields.append(('Revisión del directorio',registry['lastReviewed']))
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)
         links={v['url']:v['kind'].capitalize() for v in r.get('channels',[])}
         if r['website']:links[r['website']]='Sitio web'
         for i,source in enumerate(r['sources']):links.setdefault(source['url'],'Fuente '+str(i+1))
+        if registry:
+            links[registry['url']]=registry['name']
+            if registry['communityUrl']:links.setdefault(registry['communityUrl'],'Enlace de la comunidad')
         actions=''.join(agenda_html.link(u,t+' ↗') for u,t in links.items())
         content=f'<dl>{parts}</dl><nav>{actions}</nav>'
         upcoming=[e for e in events if e['organizationId']==r['id']] if groups else []
@@ -216,6 +228,13 @@ def explained(c,table,old,stamp):
             AND (method='structured' OR instr(d.body,quote)>0)""",(ident,field,value)).fetchone()
     if table=='events' and row['state']=='cancelled':
         return proof('eventState','EventCancelled') or proof('eventState','cancelled')
+    if table=='organizations' and reason.startswith('cb_') and row['kind']==comunidades_red.KIND:
+        record=c.execute('SELECT * FROM cb_registry WHERE organization_id=?',(ident,)).fetchone()
+        if not record or row['activity_state']!='dormant':return False
+        if reason=='cb_stale':
+            return record['reviewed']<review_cutoff(hygiene.local_day(stamp)) and proof('lastReviewed',record['reviewed'])
+        return (reason in ('cb_inactive','cb_merged','cb_missing') and record['reason']==reason
+                and record['misses']>=2 and proof('registryState',reason))
     if table=='organizations' and reason=='no_activity':
         if row['kind']==comunidades_red.KIND and row['activity_state']=='dormant':
             day=row['last_activity_at']
