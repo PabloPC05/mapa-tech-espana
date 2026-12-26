@@ -50,6 +50,13 @@ assert.deepEqual(visible(),[false,false,true])
 select('')
 assert.equal(status.textContent,'3 de 3 organizaciones')
 
+const shared=card('IE Book Club','Club','Madrid|Segovia','listed',false)
+const campuses=filters([shared],script('fichas'))
+for(const city of ['Madrid','Segovia','Sego','Barcelona']){
+  campuses.select('','listed','Club',city)
+  assert.equal(shared.hidden,!['Madrid','Segovia'].includes(city))
+}
+
 const home=script('portada')
 const groups=vm.runInNewContext(home.slice(home.indexOf('function upcomingGroups'),home.indexOf('function showGroup'))+';upcomingGroups')
 const event=(id,start,state)=>({organizationId:id,organizer:id,eventState:'confirmed',start,organizerActivityStatus:state})

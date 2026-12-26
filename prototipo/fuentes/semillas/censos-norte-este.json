@@ -42,6 +42,7 @@
       "university": "Universitat de València",
       "kind": "Asociación estudiantil",
       "scope": "Consulta el Censo",
+      "locations": "uv",
       "northeast": "roster",
       "entry": ".listado-fi li.item-menu-nivel-2",
       "title": ".title a[href*=\"AssociacioEstu.html?id=\"]",

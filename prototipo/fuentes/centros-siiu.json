@@ -85,5 +85,11 @@
   {"siiu": "Complutense de Madrid", "code": "28039293", "unit": "Facultad de Odontología", "city": "Madrid"},
   {"siiu": "Complutense de Madrid", "code": "28042383", "unit": "Facultad de Ciencias de la Documentación", "city": "Madrid"},
   {"siiu": "Complutense de Madrid", "code": "28042899", "unit": "Facultad de Informática", "city": "Madrid"},
-  {"siiu": "Complutense de Madrid", "code": "28043119", "unit": "Facultad de Educación", "city": "Madrid", "label": "Facultad de Educación - Centro de Formación del Profesorado"}
+  {"siiu": "Complutense de Madrid", "code": "28043119", "unit": "Facultad de Educación", "city": "Madrid", "label": "Facultad de Educación - Centro de Formación del Profesorado"},
+  {"siiu": "Barcelona", "code": "08032889", "unit": "Facultad de Economía y Empresa", "city": "Barcelona", "label": "Facultat Economia i Empresa"},
+  {"siiu": "Barcelona", "code": "08032968", "unit": "Facultad de Física", "city": "Barcelona", "label": "Facultat de Física"},
+  {"siiu": "Barcelona", "code": "08037607", "unit": "Facultad de Psicología", "city": "Barcelona", "label": "Facultat de Psicologia"},
+  {"siiu": "León", "code": "24016158", "unit": "Facultad de Ciencias Biológicas y Ambientales", "city": "León"},
+  {"siiu": "Sevilla", "code": "41008313", "unit": "Escuela Técnica Superior de Ingeniería", "city": "Sevilla"},
+  {"siiu": "València (Estudi General)", "code": "46014753", "unit": "Facultad de Geografía e Historia", "city": "València", "label": "Facultat de Geografia i Història"}
 ]

@@ -13,7 +13,7 @@ if(find){
   const selects=Array.from(find.querySelectorAll('select'))
   const status=document.querySelector('[role=status]')
   const records=Array.from(document.querySelectorAll('[data-search]'),row=>({
-    row,kind:row.firstElementChild.textContent,city:row.dataset.city,state:row.dataset.status,
+    row,kind:row.firstElementChild.textContent,cities:(row.dataset.city||'').split('|'),state:row.dataset.status,
     upcoming:row.hasAttribute('data-upcoming'),
     text:normalize([...row.children].map(node=>node.textContent).join(' ')+' '+row.dataset.search)
   }))
@@ -24,7 +24,7 @@ if(find){
     for(const entry of records){
       const active=!state||(state==='upcoming'?entry.upcoming:
         state==='unconfirmed'?entry.state!=='confirmed':entry.state===state)
-      const show=active&&(!kind||kind===entry.kind)&&(!city||city===entry.city)
+      const show=active&&(!kind||kind===entry.kind)&&(!city||entry.cities.includes(city))
         &&tokens.every(term=>entry.text.includes(term))
       if(entry.row.hidden===show)entry.row.hidden=!show
       if(show)matches++

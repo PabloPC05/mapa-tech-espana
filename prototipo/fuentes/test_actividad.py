@@ -69,7 +69,7 @@ class Activity(TestCase):
         self.assertIsNone(self.org(STAMP.replace(year=2027,month=9))['activityStatus'])
 
     def test_participant_not_directory_revision_or_previous_season(self):
-        src=next(s for s in student.load()['directories'] if s.get('studentNetwork')=='formula')
+        src=next(s for s in student.load()['directories'] if s.get('studentNetwork')=='formula' and not s.get('electric'))
         student.directories(self.c,src,page(src['url'],FORMULA))
         item=self.org()
         self.assertEqual((item['activityStatus'],item['activityEdition'],item['lastActivityAt']),('confirmed','2026',None))

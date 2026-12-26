@@ -51,6 +51,7 @@ def rows(c,stamp=None):
     proof=actividad.evidence(c,today)
     social_dates={}
     result={name:[] for name in FILES}
+    campuses=dict(c.execute("SELECT organization_id,cities FROM organization_campuses"))
     communities={r[0] for r in c.execute('SELECT id FROM organizations WHERE kind=?',(comunidades_red.KIND,))}
     for singular,table in student.TABLE.items():
         for r in c.execute(f"SELECT * FROM {table} WHERE status='active' ORDER BY name,id"):
@@ -99,7 +100,11 @@ def rows(c,stamp=None):
                 item.update(website=r['website'],university=dict(uni) if uni else None)
                 if item['website']:estilos.host(item['website'])
                 if table=='organizations':
-                    geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
+                    if ident in campuses:
+                        item['cities']=json.loads(campuses[ident])
+                        geo={'cityBasis':'evidence'}
+                    else:
+                        geo=ciudades.published(c,r['municipality_id'],uni['name'] if uni else None)
                     actividad.annotate(item,r,sources,today,proof)
                     item.update(kind=r['kind'],parentId=r['parent_id'],
                         city=geo.get('city'),region=geo.get('region'),province=geo.get('province'),cityBasis=geo.get('cityBasis'),
@@ -161,11 +166,16 @@ def page(root,path,title,description,content,data):
     publicacion.atomic(root/path/'index.html',html.encode())
 
 
+def municipalities(record):
+    if record.get('cityBasis')!='evidence':return []
+    return record.get('cities') or ([record['city']] if record.get('city') else [])
+
+
 def filters(records):
     def options(values):
         return ''.join(f'<option>{escape(v)}</option>' for v in sorted(values,key=estilos.norm))
     kinds=options({o['kind'] for o in records})
-    cities=options({o['city'] for o in records if o['cityBasis']=='evidence' and o['city']})
+    cities=options({city for o in records for city in municipalities(o)})
     return f'''<label>Actividad<select name="status"><option value="">Todas</option>
         <option value="confirmed">Confirmada</option><option value="unconfirmed">Sin confirmar</option>
         <option value="listed">En censo sin actividad confirmada</option>
@@ -191,11 +201,11 @@ def directory(root,kind,records,events):
         area=r.get('city') or r.get('programOrHackathon') or uni or 'España'
         attrs=detail=''
         if groups:
-            city=r['city'] if r['cityBasis']=='evidence' else None
-            area=city or 'Sede sin confirmar'
+            cities=municipalities(r)
+            area=', '.join(cities) or 'Sede sin confirmar'
             status=r['activityStatus']
             label='Actividad confirmada' if status=='confirmed' else 'Actividad sin confirmar'
-            attrs=f' data-status="{status or ""}" data-city="{escape(city or "")}"'
+            attrs=f' data-status="{status or ""}" data-city="{escape("|".join(cities))}"'
             detail=f'<span>{label}</span>'
             if r['nextEventAt']:
                 attrs+=' data-upcoming'
@@ -203,12 +213,13 @@ def directory(root,kind,records,events):
         cards.append(f'<a href="{slug}" data-search="{escape(uni or "")}"{attrs}><small>{escape(tag)}</small>'
                      f'<div><strong>{escape(name)} ↗</strong>{detail}</div><span>{escape(area)}</span></a>')
         place='Ciudad de la universidad' if r.get('cityBasis')=='university' else 'Municipio'
+        if r.get('cities'):place='Municipios'
         fields=[('Tipo' if groups else 'Etapa',tag)]
         if groups:
             fields.append(('Actividad',label+(' · En censo vigente' if status=='listed' else '')))
             if r.get('activityEdition'):fields.append(('Participación en competición',r['activityEdition']))
             fields.append(('Última actividad',r['lastActivityAt']))
-        fields.extend([('Universidad',uni),(place,r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])])
+        fields.extend([('Universidad',uni),(place,', '.join(r.get('cities',[])) or r.get('city')),('Programa',r.get('programOrHackathon')),('Fuente revisada',r['verifiedAt'][:10])])
         registry=r.get('communityBuilders')
         if registry:fields.append(('Revisión del directorio',registry['lastReviewed']))
         parts=''.join(f'<dt>{k}</dt><dd>{escape(v)}</dd>' for k,v in fields if v)

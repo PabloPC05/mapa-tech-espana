@@ -97,6 +97,9 @@ def identity(c,name,uid,city,site,default,*,team_domain=None):
         # La red pudo llegar antes que el directorio universitario.
         import redes_estudiantiles
         matches=redes_estudiantiles.from_network(c,uid,name,city,site,team_domain)
+        if not matches:
+            import censos
+            matches=censos.from_census(c,uid,name,city)
     return matches[0] if len(matches)==1 else default
 
 
@@ -382,6 +385,36 @@ def attest(c,ident,url,base,a):
     student.channel(c,ident,url,base)
 
 
+def moved_site(url,final,name,soup):
+    """Validar la migración de un blog o de un subdominio a una web propia."""
+    old,path,query=canonical(url)
+    host,dest,args=canonical(final)
+    if path or query or dest or args or not soup.title:return False
+    title=estilos.norm(student.plain(soup.title).split(' – ')[0])
+    if old.endswith('.blogspot.com.es') and old.removesuffix('.es')==host:
+        parts=re.split(r' - | \(',name)
+        # Sigla o denominación completa, con distinta forma jurídica o año.
+        heading=re.sub(r'^(?:asociacion|activistas)','',re.sub(r'20[0-9]{2}$','',title))
+        return any(len(key)>=4 and (key==title or key.removeprefix('club')==heading)
+                   for key in map(estilos.norm,parts))
+    # No basta una redirección. Tanto el subdominio anterior como el
+    # dominio final y el h1 tienen que identificar al mismo colectivo.
+    if not old.endswith(('.wordpress.com','.vercel.app')) or not soup.h1:return False
+    key=estilos.norm(old.split('.')[0])
+    return (len(key)>=8 and host in (key+'.org',key+'.es',key+'.com')
+            and key==title==estilos.norm(student.plain(soup.h1))
+            and (key==estilos.norm(name) or name.casefold().endswith('('+key+')')))
+
+
+def recovered_site(c,ident,url):
+    import revision
+    for ticket, in c.execute("""SELECT 'cola:'||id FROM review_queue q
+        WHERE kind='organization' AND reason='directory_mismatch' AND source=?
+        AND json_extract(draft,'$.organization')=? AND json_extract(draft,'$.candidate') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM decisions WHERE ticket='cola:'||q.id)""",(url,ident)).fetchall():
+        revision.close(c,ticket,'recovered','sistema','Identidad verificada en la web del colectivo',ident)
+
+
 def enrich(c,doc,entries,mode='card',*,official=(),owner=None,follow=True):
     """Una ficha y una web por entidad, sin recurrir a búsquedas ni a enlaces de terceros."""
     counts=Counter()
@@ -430,7 +463,8 @@ def enrich(c,doc,entries,mode='card',*,official=(),owner=None,follow=True):
         student.proof(c,'organization',ident,(base,str(a),'a[href]'),'detail',url,str(a))
         collect(ident,name,main,final,'detail')
     for (ident,url,name,a,base),(final,text,soup) in read(websites.values()):
-        if (not text or (owner and not owner(name,soup)) or estilos.host(final).removeprefix('www.')!=estilos.host(url).removeprefix('www.')
+        moved=canonical(url)[0]!=canonical(final)[0]
+        if (not text or (owner and not owner(name,soup)) or (moved and not moved_site(url,final,name,soup))
                 or (soup.body and not student.plain(soup.body) and not soup.body.find('a',href=True))
                 or re.search('fora de servei|service unavailable|fuera de servicio|under maintenance|sitio está en mantenimiento',text[:120],re.I)):
             student.hold(c,'organization',url,'directory_mismatch',{'organization':ident})
@@ -441,7 +475,16 @@ def enrich(c,doc,entries,mode='card',*,official=(),owner=None,follow=True):
         if owner and canonical(url)!=canonical(final) and c.execute(
                 'SELECT 1 FROM organization_channels WHERE organization_id=? AND url=?',(ident,final)).fetchone():
             continue
-        attest(c,ident,url,base,a)
+        recovered_site(c,ident,url)
+        if moved:
+            raw=str(a)
+            student.proof(c,'organization',ident,(base,raw,'a[href]'),'previousUrl',url,raw)
+            title=student.plain(soup.title)
+            student.proof(c,'organization',ident,(final,title,'title'),'channel',final,title)
+            student.channel(c,ident,final,base)
+            url=final
+        else:
+            attest(c,ident,url,base,a)
         c.execute('UPDATE organizations SET website=coalesce(website,?) WHERE id=?',(url,ident))
         # Las páginas alojadas en el propio portal comparten el pie y sus redes.
         if follow and (mode!='campus' or estilos.host(final).split('.')[-2:]!=estilos.host(base).split('.')[-2:]):
@@ -486,6 +529,9 @@ IEEE_OTHER=re.compile(r'\b(?:cap[ií]tulo|chapter|secci[oó]n|section|afinidad|a
 
 
 def ingest(c,src,doc):
+    if src.get('census'):
+        import censos
+        return censos.ingest(c,src,doc)
     if src.get('northeast'):
         import directorio_ne
         return directorio_ne.ingest(c,src,doc)
