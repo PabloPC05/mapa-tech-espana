@@ -335,6 +335,8 @@ def linked_events(data):
 
 
 def structured(c,src,doc):
+    import comunidades_locales
+    comunidades_locales.observe(c,doc)
     import redes
     redes.sessions(c,src,doc)
     url,text,soup = doc
@@ -647,7 +649,7 @@ def channels(c,config):
     rows = c.execute("""SELECT ch.*,o.name,m.name city,u.name university FROM organization_channels ch
        JOIN organizations o ON o.id=ch.organization_id LEFT JOIN municipalities m ON m.id=o.municipality_id
        LEFT JOIN universities u ON u.id=o.university_id
-       WHERE o.status='active' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
+       WHERE o.status='active' AND coalesce(ch.adapter,'')!='local_calendar' AND ch.enabled=1 AND ch.verified_at IS NOT NULL AND ch.kind NOT IN ('instagram','github','eventbrite')
        ORDER BY julianday(ch.next_check_at),ch.id""")
     sources = []
     # Fichas que mantiene su propia serie. El canal las respalda sin sustituir sus datos.

@@ -97,6 +97,8 @@ def enqueue(c,url,kind,now,priority=1):
 
 
 def route(c,row,now,blocked):
+    import comunidades_locales
+    comunidades_locales.organizers(c,row,row.get('url') or SITE)
     city = geografia.event_place(row)[0]
     day = descubrir.iso_day(row.get('startDate'))
     if (not city or not day or day<str(descubrir.today()) or not isinstance(row.get('name'),str)
@@ -238,6 +240,8 @@ def landing(c,doc):
 
 
 def verify(c,doc,blocked):
+    import comunidades_locales
+    comunidades_locales.observe(c,doc)
     url,text,soup = doc
     if canales.canonical(url) in blocked:return 'duplicate'
     hosted = plataformas.LUMA_EVENT.fullmatch(url)
