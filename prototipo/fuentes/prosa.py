@@ -254,11 +254,11 @@ def location(body, text):
     return {'city':town} if town else {}
 
 
-def activity(c, org, doc, name, own, d):
+def activity(c, org, doc, name, own, d, *, name_quote=None):
     if not c.execute("""SELECT 1 FROM organizations WHERE id=? AND coalesce(last_activity_at,'')<?
                         AND date(?)>=date(?,'-18 months')""", (org,d.start,d.start,str(descubrir.today()))).fetchone():
         return
-    for field, value, quote in [('lastActivityAt',d.start,d.citation), ('activityTitle',name,name),
+    for field, value, quote in [('lastActivityAt',d.start,d.citation), ('activityTitle',name,name_quote or name),
                                 ('activityOrganizer',org,own)]:
         student.proof(c,'organization',org,doc,field,value,quote)
     c.execute("UPDATE organizations SET last_activity_at=?,activity_state='active' WHERE id=?", (d.start,org))
