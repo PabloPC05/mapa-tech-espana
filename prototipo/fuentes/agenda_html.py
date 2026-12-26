@@ -58,6 +58,7 @@ def details(e, data):
     fields.extend([('Organiza',escape(e.get('organizer') or 'Por confirmar')),
               ('Inscripción',escape(registration(e))), ('Fuentes',sources),
               ('Última comprobación',escape(checked or 'Pendiente'))])
+    if e.get('kind'):fields.insert(3,('Tipo de organización',escape(e['kind'])))
     if e.get('organizationId'):
         fields.insert(4,('Comunidad',link('../../../organizaciones/'+e['organizationId']+'/','Ver organización ↗')))
     if e.get('specialPartners'):
@@ -113,7 +114,7 @@ def generate(feed, root):
     def listing(rows, prefix):
         links = []
         for e in rows:
-            text = escape(location_label(e)+' · '+e['type'])
+            text = escape(' · '.join(filter(None,[location_label(e),e['type'],e.get('kind')])))
             terms = [e.get(k) for k in ('organizer','province','region','start','end','description')]
             terms.extend((e.get('place') or {}).values())
             keywords = escape(' '.join(t for t in terms if isinstance(t,str)))

@@ -832,7 +832,7 @@ function setupTicket(a){
   }
   if(a.organizer){
     const organizer=document.createElement('p')
-    organizer.textContent='Organiza · '+a.organizer
+    organizer.textContent=[a.kind,'Organiza',a.organizer].filter(Boolean).join(' · ')
     $('#actions').before(organizer)
   }
   if(a.communitySource&&a.communitySource!==a.url){

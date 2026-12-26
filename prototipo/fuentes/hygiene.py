@@ -63,6 +63,7 @@ def undated_expired(row, today):
 def maintain(c,stamp,mail=None):
     from operacion import STALE_DAYS
     from student import TABLE
+    import comunidades_red
     today=local_day(stamp)
     when=stamp.isoformat()
     errors=[]
@@ -84,6 +85,7 @@ def maintain(c,stamp,mail=None):
         SELECT max(day) FROM activity WHERE organization_id=organizations.id AND day<=?)
         WHERE EXISTS(SELECT 1 FROM activity WHERE organization_id=organizations.id
                      AND day<=? AND day>coalesce(organizations.last_activity_at,''))""",(today,today))
+    comunidades_red.expire(c,today)
     c.execute("""UPDATE organizations SET status_reason=CASE WHEN julianday(verified_at)<=julianday(?)
                     THEN 'stale_verification' END
         WHERE status='active' AND status_reason='activity_unverified'
@@ -95,12 +97,14 @@ def maintain(c,stamp,mail=None):
     # Caduca la confianza, no se declara disuelta a toda una promoción.
     c.execute("""UPDATE organizations SET status_reason='activity_unverified',activity_state='unknown'
         WHERE status='active' AND last_activity_at IS NULL AND date(created_at)<date(?,'-18 months')
+        AND NOT EXISTS(SELECT 1 FROM cb_registry WHERE organization_id=organizations.id)
         AND NOT EXISTS(SELECT 1 FROM directory_presence WHERE organization_id=organizations.id
                        AND date(seen)>=date(?,'-18 months'))
         AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=organizations.id AND status='active'
                        AND start IS NOT NULL)""",(today,today))
     c.execute("""UPDATE organizations SET status='archived',activity_state='dormant',status_reason='no_activity'
         WHERE status='active' AND date(last_activity_at)<date(?,'-18 months')
+        AND NOT EXISTS(SELECT 1 FROM cb_registry WHERE organization_id=organizations.id)
         AND NOT EXISTS(SELECT 1 FROM directory_presence WHERE organization_id=organizations.id
                        AND date(seen)>=date(?,'-18 months'))
         AND NOT EXISTS(SELECT 1 FROM events WHERE organization_id=organizations.id AND status='active')""",(today,today))

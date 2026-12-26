@@ -1,8 +1,20 @@
 """Fechas y estado comunes a las fichas y al marcado de Google Event."""
 from datetime import date, datetime
+import calendar
 import re
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+COMMUNITY = 'Comunidad tecnológica'
+CB_INDEX = 'https://directory.communitybuilders.dev/data/communities.json'
+CB_CREDIT = 'Community Builders (CC BY 4.0)'
+
+
+def review_cutoff(today):
+    day = date.fromisoformat(today)
+    year,month = divmod(day.year*12+day.month-1-18,12)
+    return date(year,month+1,min(day.day,calendar.monthrange(year,month+1)[1])).isoformat()
+
 
 MONTHS = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
 STATES = {
@@ -17,6 +29,13 @@ SIGNUP = {
     'preregistration': 'Preinscripción', 'interest': 'Lista de interés',
     'soldout': 'Plazas agotadas', 'waitlist': 'Lista de espera',
 }
+
+
+def activity_cutoff(today):
+    """Fecha límite exclusiva para los últimos doce meses civiles."""
+    day = date.fromisoformat(today)
+    try:return day.replace(year=day.year-1).isoformat()
+    except ValueError:return day.replace(year=day.year-1,day=28).isoformat()
 
 
 def _zone(item):

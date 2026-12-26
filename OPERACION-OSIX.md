@@ -24,6 +24,8 @@ Mantener el temporizador persistente de media hora para publicar, reparar y reci
 | Nuevos artículos | Ciclo siguiente al descubrimiento | Se añade una plaza por enlace descubierto. La aparición en la web puede preceder a su detección en el índice |
 | Canales verificados | 24 h | 12 h en régimen normal. Una caída prolongada espacia los intentos hasta siete días |
 | Directorios de asociaciones | 7 días | Cada seis días. Las fichas de colectivos individuales con cita propia siguen un circuito aparte |
+| Comunidades locales | 7 días para el índice y las candidatas, 24 h para las agendas verificadas | Hasta cuatro webs y tres documentos por web, más el índice vencido y el CSV ante una posible baja. Máximo de 12 s |
+| Comunidades de redes | 24 h para convocatorias, 7 días para índices de capítulos | Se comparte el índice GDG con campus. Hasta siete fichas y tres detalles por ciclo, además de índices vencidos. Máximo de 30 s dentro de los diez minutos |
 | Portadas | 30 días | Cada 29 días se vuelven a buscar canales y centros |
 
 El cupo divide el censo entre los turnos del intervalo de lectura, reservando dos turnos de margen y redondeando hacia arriba. Hay mínimos para colas pequeñas y plazas adicionales para reintentos y altas. A igualdad de prioridad se alternan universidades, agrupando alias y subdominios. Los intentos fallidos no renuevan la fecha de éxito. Los plazos miden el servicio que se intenta dar y no garantizan la disponibilidad de terceros.
@@ -31,6 +33,12 @@ El cupo divide el censo entre los turnos del intervalo de lectura, reservando do
 Hasta 16 lectores intercalan dominios con una petición en curso por host, robots y espera de cortesía en cada salto. Se revalida con ETag o Last-Modified si el servidor permite conservar la respuesta. Un descarte de noticia o agenda que conserva su huella no vuelve a pasar por extracción. La escritura sigue el orden de selección con una sola conexión. Las pistas de canales pendientes quedan en `channel_pending` con su canal de origen. Se eliminan si deja de estar autorizado.
 
 El rastreo reparte diez minutos entre los grupos y cede el sobrante a los siguientes. Consultar `rastreo.segundos` y `rastreo.aplazados` en el informe privado. Lo que quedó sin turno sigue pendiente. La plantilla del servicio limita todo el proceso a 15 minutos, incluidas las operaciones de cierre y publicación. Un corte duro puede dejar la publicación a medias hasta el siguiente tick. El cambio de plantilla requiere actualizar el servicio cuando se autorice. No se ha instalado ni activado nada.
+
+### Comunidades de ciudad
+
+Se publican de forma predeterminada. Para ocultarlas y retirar también su agenda y avisos, definir `OSIX_COMUNIDADES=0` en el entorno del trabajador y volver a publicar. Quitar el ajuste para recuperar las que sigan vigentes. El ajuste conserva el rastreo y las pruebas privadas. Sin convocatoria vigente ni registro válido, la retirada se aplica al cumplir doce meses sin encuentros. El registro de Community Builders se comprueba cada seis días y su revisión caduca a los dieciocho meses. Véanse [las reglas y la medición del lector local](prototipo/fuentes/comunidades-locales.md). Una sede universitaria nunca establece dependencia del centro.
+
+Consultar `rastreo.segundos.comunidades`, `monitored` y `community_pages` para distinguir fallos, espera de turno y capítulos que ya no reciben enlaces del índice. Las redes acreditan la actividad con datos públicos fechados. La clase por sí sola en una propuesta manual no permite activarla. Véase [la medición y los límites por red](MEDICIONES.md#comunidades-de-ciudad).
 
 ### Vigilancia
 
@@ -50,7 +58,7 @@ El trabajador hace una copia consistente por día UTC en `datos/backups/` y cons
 
 Un bloqueo de publicación se registra en el informe, conserva la versión previa ante una caída o auditoría fallida y se reevalúa en cada tick. Revisar la colección y los IDs indicados, recuperar las fichas o aportar la evidencia que falte mediante el adaptador y repetir el recorrido. No borrar la base de comparación. Los archivos son normales y se sustituyen de forma atómica uno a uno. La aplicación lee los JSON versionados de `manifest.json`, que se sustituye al final. Tras una interrupción puede haber páginas HTML, sitemap o JSON planos de distintas revisiones hasta que el siguiente tick complete la escritura, incluso sin rastreo.
 
-La poda semanal conserva todas las revisiones, las pruebas activas y al menos una prueba equivalente por campo, fuente y revisión archivada. A los 90 días elimina visitas antiguas, duplicados históricos y altas resueltas que ya tienen instantánea. A los 180 días compacta las respuestas del modelo conservando claves y errores. La caché HTTP conserva hasta 14 días y 256 MiB. Una convocatoria sin fecha deja de mostrarse al terminar el mes previsto explícito o, sin él, tras 180 días en seguimiento. Una organización sin fecha de actividad ni presencia acreditada en directorio durante 18 meses queda pendiente de reverificación y sigue visible.
+La poda semanal conserva todas las revisiones, las pruebas activas y al menos una prueba equivalente por campo, fuente y revisión archivada. A los 90 días elimina visitas antiguas, duplicados históricos y altas resueltas que ya tienen instantánea. A los 180 días compacta las respuestas del modelo conservando claves y errores. La caché HTTP conserva hasta 14 días y 256 MiB. Una convocatoria sin fecha deja de mostrarse al terminar el mes previsto explícito o, sin él, tras 180 días en seguimiento. Una organización estudiantil sin fecha de actividad ni presencia acreditada en directorio durante 18 meses queda pendiente de reverificación y sigue visible.
 
 ## Revisión local
 

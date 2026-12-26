@@ -1,0 +1,8 @@
+{
+  "comunidades": [
+    {"adapter": "cncf_index", "url": "https://ocgroups.dev/explore?entity=groups&community[0]=cncf&region=europe&limit=100"},
+    {"adapter": "aws_groups", "url": "https://awscommunity.es/events"},
+    {"adapter": "wp_past", "url": "https://events.wordpress.org/past-events/filtered/country/ES/format/in-person/type/meetup/"},
+    {"adapter": "wp_next", "url": "https://events.wordpress.org/upcoming-events/filtered/country/ES/format/in-person/type/meetup/"}
+  ]
+}

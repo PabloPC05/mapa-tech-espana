@@ -242,3 +242,183 @@ class Local(TestCase):
         self.assertEqual(self.count(),1)
         self.c.execute("UPDATE organization_channels SET enabled=0")
         self.assertEqual(self.crawl(12),[])
+
+    def registered(self,**changes):
+        item = dict(ROW,id=0,lastReviewed='25/12/2026',parentId=90,
+                    name='GDG Jaén',communityUrl='https://www.meetup.com/es-ES/jaen/')
+        return dict(item,**changes)
+
+    def test_credit_and_meetup_are_links_only(self):
+        import release
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        row = self.registered(contactInfo='persona@example.org')
+        self.pages[INDEX] = json.dumps([row])
+        self.assertEqual(self.crawl(),[INDEX])
+        self.assertEqual(self.count('organization_channels'),0)
+        data = release.rows(self.c)
+        item, = data['organizations']
+        self.assertIsNone(item['lastActivityAt'])
+        self.assertNotIn('activityDate',item['sources'][0]['fields'])
+        self.assertFalse(self.c.execute("SELECT 1 FROM documents WHERE body LIKE '%persona@%'").fetchone())
+        with TemporaryDirectory() as root:
+            path = Path(root)
+            meta = dict(schemaVersion=2,scope='student',updatedAt=student.now(),asOf='2026-12-26',revision='rev')
+            release.generate(path,data,meta,{},[])
+            html = (path/'organizaciones'/item['id']/'index.html').read_text()
+            self.assertIn('Community Builders (CC BY 4.0)',html)
+            self.assertIn(row['communityUrl'],html)
+            self.assertNotIn('Última actividad',html)
+            published, = json.loads((path/'organizaciones.json').read_text())['organizations']
+            self.assertEqual(published['communityBuilders'],dict(id=0,name='Community Builders (CC BY 4.0)',
+                url=INDEX,communityUrl=row['communityUrl'],lastReviewed='2026-12-25'))
+
+    def test_locations_and_exclusions(self):
+        for label,city in [('Coruña (Santiago de Compostela)','Santiago de Compostela'),
+                           ('Málaga (Fuengirola)','Fuengirola'),('Logroño La Rioja','Logroño'),
+                           ('Oviedo/Gijón (Asturias)',None),('Madrid, Barcelona',None),('Itinerante',None)]:
+            self.assertEqual(local.location(self.c,[dict(name=label)]),city)
+        for changes in (dict(name='Empresa Jaén'),dict(name='Club de inversión'),dict(name='Wikiproyecto Jaén'),
+                        dict(name='Bitcoin Jaén'),dict(name='Academia Jaén'),dict(name='Ayuntamiento de Jaén'),
+                        dict(communityType='conference'),dict(eventFormat='online'),dict(status='merged'),
+                        dict(lastReviewed='03/01/2027'),dict(lastReviewed='01/11/2025')):
+            local.directory(self.c,INDEX,[self.registered(**changes)])
+        self.assertEqual(self.count(),0)
+
+    def test_chapter_priority_in_both_orders(self):
+        import comunidades_red as red
+        for first in (True,False):
+            city = 'Jaén' if first else 'Barcelona'
+            name = 'GDG '+city
+            website = 'https://gdg.community.dev/gdg-'+estilos.norm(city)+'/'
+            row = self.registered(name=name,id=int(first),locations=[dict(name=city)],
+                                  communityUrl='https://www.meetup.com/'+estilos.norm(city)+'/')
+            if first:local.directory(self.c,INDEX,[row])
+            red.admit(self.c,name,city,website,(website,name,'chapter'),'2026-10-12')
+            if not first:local.directory(self.c,INDEX,[self.registered(id=1),row])
+            old = self.c.execute('SELECT * FROM organizations WHERE name=?',(name,)).fetchone()
+            self.assertEqual((old['source_url'],old['website'],old['last_activity_at']),(website,website,'2026-10-12'))
+        self.assertEqual(self.count(),2)
+        self.assertEqual(local.canonical('https://meetup.com/es-ES/jaen/?utm_source=test'),
+                         local.canonical('https://www.meetup.com/jaen'))
+        self.assertNotEqual(local.canonical('https://meetup.com/jaen'),local.canonical('https://meetup.com/barcelona'))
+
+    def test_twelve_eighteen_months_and_stale_activity(self):
+        import comunidades_red as red
+        import release
+        local.directory(self.c,INDEX,[self.registered(lastReviewed='01/01/2026')])
+        item, = release.rows(self.c)['organizations']
+        red.expire(self.c,'2027-07-01')
+        self.assertEqual(release.rows(self.c)['organizations'][0]['id'],item['id'])
+        red.expire(self.c,'2027-07-02')
+        self.assertFalse(release.rows(self.c)['organizations'])
+        self.assertTrue(release.explained(self.c,'organizations',item,datetime(2027,7,2,tzinfo=timezone.utc)))
+        self.clock = datetime(2027,7,2,tzinfo=timezone.utc)
+        self.pages[HOME] = '<title>XauenDevs</title><a href="/eventos">Agenda</a>'
+        # El grupo antiguo entra exclusivamente por la cita de su agenda.
+        local.directory(self.c,INDEX,[dict(ROW,id=2,lastReviewed='01/11/2024'),self.registered(lastReviewed='01/01/2026')])
+        self.pages[INDEX] = '[]'
+        self.crawl()
+        red.expire(self.c,'2027-07-02')
+        item, = release.rows(self.c)['organizations']
+        self.assertEqual(item['lastActivityAt'],'2026-11-20')
+
+    def test_two_valid_snapshots_and_partial_index(self):
+        import comunidades_red as red
+        import release
+        import csv,io
+        rows = [self.registered(id=i,name='Grupo '+str(i),communityUrl='https://meetup.com/'+str(i)) for i in range(12)]
+        def visit(records,csv_rows=None):
+            raw = io.StringIO()
+            writer = csv.DictWriter(raw,fieldnames=rows[0].keys())
+            writer.writeheader()
+            writer.writerows(csv_rows or records)
+            self.pages[INDEX] = json.dumps(records)
+            self.pages[INDEX.replace('.json','.csv')] = raw.getvalue()
+            self.crawl(168)
+            red.expire(self.c,str(self.clock.date()))
+            return release.rows(self.c)['organizations']
+        old = visit(rows)
+        self.assertEqual(len(old),12)
+        changed = [dict(rows[0],status='merged'),dict(rows[1],status='inactive')]+rows[2:-1]
+        self.assertEqual(len(visit(changed,rows)),12)
+        self.assertEqual(len(visit(changed)),12)
+        for invalid in ([],changed[:2],changed+[changed[0]]):
+            self.assertEqual(len(visit(invalid)),12)
+        self.assertEqual(len(visit(changed)),9)
+        reasons = {i:r for i,r in self.c.execute("SELECT id,status_reason FROM organizations WHERE status='archived'")}
+        self.assertEqual(set(reasons.values()),{'cb_inactive','cb_merged','cb_missing'})
+        for item in old:
+            if item['id'] in reasons:self.assertTrue(release.explained(self.c,'organizations',item,self.clock))
+        self.assertEqual(len(visit(rows)),12)
+
+    def test_ical_and_tribe_same_party_and_public_meeting(self):
+        src = dict(name='XauenDevs',host='xauendevs.io',url=HOME)
+        src['city'] = 'Jaén'
+        ics = """BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:42
+DTSTART:20270109T180000Z
+SUMMARY:Taller de inteligencia artificial
+DESCRIPTION:Entrada libre
+ORGANIZER;CN=XauenDevs:mailto:group@example.org
+URL:https://xauendevs.io/taller
+LOCATION:Centro Cultural\\, Jaén\\, España
+END:VEVENT
+END:VCALENDAR"""
+        tribe = json.dumps(dict(events=[dict(id=42,title='Taller de inteligencia artificial',
+            organizer=[dict(organizer='XauenDevs')],description='Entrada libre',url=HOME+'taller',
+            start_date='2027-01-09 19:00:00',venue=dict(city='Jaén',country='ES'))]))
+        for adapter,raw in [('ical',ics),('tribe',tribe)]:
+            def read(data):
+                return list(local.feed_events(src,(HOME+'agenda',data,adapter)))
+            with self.subTest(adapter=adapter):
+                self.assertEqual(len(read(raw)),1)
+                self.assertFalse(read(raw.replace('XauenDevs','Otro grupo')))
+                self.assertFalse(read(raw.replace('Entrada libre','Solo para socios')))
+
+    def test_rss_publication_is_not_a_meeting_and_dead_feed_keeps_home(self):
+        stale = self.registered(name=ROW['name'],communityUrl=HOME,lastReviewed='27/11/2024')
+        self.pages[INDEX] = json.dumps([stale])
+        self.pages[HOME] = '<title>XauenDevs</title><link rel="alternate" type="application/rss+xml" href="/rss.xml">'
+        self.pages['https://www.xauendevs.io/rss.xml'] = '<rss><channel><item><link>'+AGENDA+'</link></item></channel></rss>'
+        self.pages[AGENDA] = '''<title>XauenDevs</title><article>
+            <time itemprop="datePublished" datetime="2026-12-15">15/12/2026</time>
+            <p>Este jueves 17 de diciembre a las 20:00 nos vemos en la reunión de XauenDevs.</p></article>'''
+        self.assertEqual(self.crawl(),[INDEX,HOME,'https://www.xauendevs.io/rss.xml',AGENDA])
+        self.assertEqual(self.c.execute('SELECT last_activity_at FROM organizations').fetchone()[0],'2026-12-17')
+        self.pages[AGENDA] = self.pages[AGENDA].replace('17 de diciembre','24 de diciembre').replace('nos vemos','artículo')
+        self.crawl(168)
+        self.assertEqual(self.c.execute('SELECT last_activity_at FROM organizations').fetchone()[0],'2026-12-17')
+        self.pages[HOME] += MEETINGS.replace('20 nov','22 dic').replace('2026-11-20','2026-12-22')
+        self.pages['https://www.xauendevs.io/rss.xml'] = '<rss/>'
+        self.crawl(168)
+        self.assertEqual(self.c.execute('SELECT last_activity_at FROM organizations').fetchone()[0],'2026-12-22')
+
+    def test_luma_calendar_and_member_link(self):
+        self.pages[INDEX] = json.dumps([dict(ROW,id=0,lastReviewed='20/11/2026')])
+        calendar = 'https://luma.com/jaen'
+        target = 'https://luma.com/reunion'
+        self.pages[HOME] = ('<title>XauenDevs</title><a href="https://meetup.com/jaen/">Grupo</a>'
+                            '<a href="'+calendar+'">Luma</a>')
+        event = dict(EVENT,name='Taller de inteligencia artificial',startDate='2027-01-20',url=target,
+                     organizer=dict(GROUP,url=calendar),description='Entrada libre')
+        self.pages[calendar] = ld(event)
+        self.pages[target] = ld(event)
+        self.assertEqual(self.crawl(),[INDEX,HOME,calendar,target])
+        self.assertEqual(self.count('events'),1)
+
+    def test_before_and_after_network_retirement_and_alias(self):
+        import comunidades_red as red
+        import release
+        web = 'https://ocgroups.dev/cncf/group/39aenb6'
+        row = self.registered(name='Cloud Native (CNCF) Galicia',locations=[dict(name='Coruña, Galicia')],
+                              communityUrl='https://cloudnativegalicia.es/',urls=[dict(kind='eventsUrl',url=web)])
+        local.directory(self.c,INDEX,[row])
+        red.admit(self.c,'Cloud Native Galicia','Vigo',web,(web,'Galicia','chapter'),'2026-11-12')
+        local.directory(self.c,INDEX,[row])
+        item, = release.rows(self.c)['organizations']
+        self.assertEqual((item['website'],item['city'],item['name']),(web,'Vigo','Cloud Native Galicia'))
+        red.expire(self.c,'2027-11-13')
+        self.assertFalse(release.rows(self.c)['organizations'])
