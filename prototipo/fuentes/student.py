@@ -178,6 +178,7 @@ def gdg_rows(soup):
 
 
 def directories(c,src,doc):
+    import canales_propios
     url,text,soup=doc
     kind=src['adapter']
     import directorio
@@ -212,6 +213,8 @@ def directories(c,src,doc):
                            src.get('links',[]),src.get('id'))
         if kind in ('ritsi','branch'):
             directorio.own(c,ident,src['name'],doc)
+
+    canales_propios.collect(c,src,doc)
 
 def monitored(c,src,doc):
     url,adapter=src['url'],src['adapter']
@@ -336,6 +339,8 @@ def change(c,org,target,row,state,doc):
 
 
 def channels(c,config):
+    import canales_propios
+    canales_propios.refresh(c)
     import canales
     return canales.channels(c,config)
 

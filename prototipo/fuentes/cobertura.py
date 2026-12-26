@@ -83,11 +83,11 @@ def report(c, config, stamp):
                     WHERE kind NOT IN ('article','series','archive')"""):
                 add('portadas' if kind=='home' else 'noticias',url,day if result=='index' else None)
     if 'organization_channels' in tables:
-        for url,day,name in c.execute("""SELECT ch.url,ch.last_ok,u.name FROM organization_channels ch
+        for url,day,name,adapter in c.execute("""SELECT ch.url,ch.last_ok,u.name,ch.adapter FROM organization_channels ch
                 JOIN organizations o ON o.id=ch.organization_id LEFT JOIN universities u ON u.id=o.university_id
                 WHERE o.status='active' AND ch.enabled AND ch.verified_at IS NOT NULL
                 AND ch.kind NOT IN ('instagram','github','eventbrite')"""):
-            add('canales',url,day,name)
+            add('portadas' if adapter=='campus_portal' else 'canales',url,day,name)
     if 'events' in tables:
         for url,day,name in c.execute("""SELECT e.source_url,e.verified_at,u.name FROM events e
                 LEFT JOIN organizations o ON o.id=e.organization_id LEFT JOIN universities u ON u.id=o.university_id
