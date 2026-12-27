@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>El edificio · OSIX Action</title>
+  <link rel="icon" href="../../favicon.svg">
+  <link rel="preload" href="../../mapas/jakarta.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="edificio.css">
+  <script defer src="tinta.js"></script>
+  <script defer src="calle.js"></script>
+  <script defer src="pisos.js"></script>
+  <script defer src="eventos.js"></script>
+  <script defer src="escenarios.js"></script>
+  <script defer src="acciones.js"></script>
+  <script defer src="reparto.js"></script>
+  <script defer src="barrios.js"></script>
+  <script defer src="paseo.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <img src="../../propios/action.svg" alt="OSIX Action">
+    <strong>El edificio</strong>
+    <nav hidden>
+      <button id="province" data-icon="pin"></button>
+      <button id="outside" data-icon="left">Calle</button>
+    </nav>
+    <button id="search" aria-label="Buscar en el catálogo" data-icon="search"><span>Buscar evento, grupo o universidad</span><kbd>/</kbd></button>
+    <button id="list" aria-label="Ver lista" data-icon="list"><span>Lista</span></button>
+    <button id="sound" aria-label="Sonido" aria-pressed="false" data-icon="mute"></button>
+    <button id="edit" aria-label="Editar personaje" hidden><canvas width="96" height="96"></canvas></button>
+  </header>
+  <main>
+    <canvas id="world" aria-hidden="true"></canvas>
+    <section id="create" class="paper">
+      <small>PORTERÍA &nbsp; / &nbsp; FICHA DE ACCESO</small>
+      <h1>Tu personaje</h1>
+      <label id="nickname">Nombre<input id="alias" autocomplete="off" placeholder="Mote al azar" spellcheck="false"></label>
+      <div id="parts"></div>
+      <div class="actions">
+        <button id="roll" data-icon="dice">Al azar</button>
+        <button id="enter" class="black" data-icon="right">Entrar</button>
+      </div>
+      <button id="quick">Entrar con uno al azar</button>
+    </section>
+    <section id="tour" hidden>
+      <div id="blocks">
+        <button id="prev" data-icon="left" aria-label="Edificio anterior"></button>
+        <button id="building"></button>
+        <button id="next" data-icon="right" aria-label="Edificio siguiente"></button>
+      </div>
+      <div id="rooms"></div>
+      <button id="entrance" aria-label="Entrar al edificio"><span>Entrar ↗</span></button>
+      <aside>
+        <button id="up" aria-label="Subir una planta" data-icon="up"></button>
+        <button id="directory" aria-label="Abrir botonera del ascensor"><b></b><small>PLANTAS</small></button>
+        <button id="down" aria-label="Bajar una planta" data-icon="down"></button>
+      </aside>
+      <div class="paper" id="empty" hidden>Aún no hay nadie en el catálogo</div>
+    </section>
+    <section id="travel" hidden><h1></h1></section>
+    <button id="skip" hidden>Saltar <kbd>Esc</kbd></button>
+
+    <div id="status" role="status" class="sr"></div>
+  </main>
+  <dialog aria-labelledby="heading">
+    <div class="dialogHead"><h2 id="heading"></h2><button id="close" aria-label="Cerrar" data-icon="close"></button></div>
+    <input id="query" type="search" placeholder="Buscar por nombre o ciudad…" aria-label="Buscar">
+    <div id="tabs"></div>
+    <div id="results"></div>
+  </dialog>
+</body>
+</html>

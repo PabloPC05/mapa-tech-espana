@@ -1,0 +1,236 @@
+@font-face{font-family:Jakarta;src:url(../../mapas/jakarta.woff2);font-weight:200 800;font-display:swap}
+*{box-sizing:border-box}
+:root{--ink:#080808;--mono:ui-monospace,monospace;--bar:68px;--wall: min(calc(100vw - 407px),1120px)}
+body{margin:0;color:var(--ink);font:500 16px Jakarta,sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+button,a,input,select{font:inherit;color:inherit;touch-action:manipulation}
+button,a,select{cursor:pointer}
+button,a{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:800;border:2px solid;background:white;border-radius:6px;min-height:40px;padding:0 12px;text-decoration:none}
+button:hover,a:hover,select:hover{background:#e8e8e8}
+button:active,a:active{translate:1px 2px}
+button:disabled{opacity:.42;cursor:default}
+button svg{width:21px;height:21px;flex-shrink:0;pointer-events:none}
+:focus-visible{outline:3px dashed var(--ink);outline-offset:3px}
+.black{background:var(--ink);color:white;border-color:var(--ink)}
+.black:hover{background:#343434}
+header{height:var(--bar);display:flex;align-items:center;gap:12px;padding:0 clamp(16px,3vw,60px);border-bottom:3px solid}
+header img{width:156px}
+header strong{letter-spacing:-.7px;font-size:19px;border-left:2px solid;padding-left:17px;margin-left:5px}
+#search{width:min(36vw,495px);margin:0 auto;border-radius:30px;font-size:14px;font-weight:600;justify-content:flex-start;padding-inline:16px 10px}
+#search span{color:#454545;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+kbd{border:1px solid;padding:1px 6px;border-radius:4px;margin-left:auto;font:600 14px var(--mono)}
+#sound,#edit{width:42px;padding:0;border-radius:50%;height:42px;overflow:hidden}
+#edit canvas{width:39px}
+main,#world,#tour,#travel,#rooms{position:absolute;inset:0;overflow:hidden}
+main{top:var(--bar);isolation:isolate}
+#world{width:100%;height:100%;touch-action:none}
+#tour,#rooms,#travel{pointer-events:none}
+#tour :is(nav,aside,button){pointer-events:auto}
+.paper,dialog,article{background:white;border:3px solid;box-shadow:6px 6px 0 var(--ink);border-radius:8px;position:absolute}
+#create{width:clamp(394px,35vw,510px);left:56%;top:49%;translate:0 -50%;padding:clamp(20px,3.8vh,44px);text-align:center;max-height:96%;overflow:auto}
+small,label,footer,#summary,#switch span{font:700 12px var(--mono);letter-spacing:.05em}
+#create small{display:inline-block;background:var(--ink);color:white;padding:5px 12px;transform:rotate(-2deg)}
+h1,h2{font-weight:800;letter-spacing:-.065em;line-height:1.04;margin:0}
+h1{font-size:clamp(40px,4.2vw,66px);transform:skew(-8deg);margin:12px 0 26px}
+.part{display:grid;grid-template-columns:1fr 40px 32% 40px;align-items:center;height:clamp(45px,6.6vh,67px);border-top:1.5px solid}
+.part b{text-align:left;font-weight:800}
+.part button{padding:0;border:0}
+.part span{font-size:15px}
+.actions{display:flex;gap:12px;margin:22px 0 12px}
+.actions button{height:52px;flex:1;box-shadow:2px 3px var(--ink)}
+.actions #enter{flex:1.45;flex-direction:row-reverse;font-size:19px;justify-content:space-between;padding-inline:20px}
+#quick{border:0;font-size:13px;font-weight:700;text-decoration:underline;min-height:28px}#empty,#travel h1,#skip{position:absolute;left:50%;translate:-50% 0}
+#empty{top:40%;padding:24px;font-weight:800;text-align:center}
+#travel h1{top:8%;font-size:clamp(24px,4vw,70px);background:white;border:3px solid;padding:16px 30px;box-shadow:6px 6px;width:max-content;max-width:90%;text-align:center}
+#skip{bottom:8%;z-index:5;box-shadow:3px 3px}
+dialog{position:fixed;max-height:85dvh;width:min(680px,94vw);padding:22px;overflow:hidden;color:inherit}
+dialog[open]{display:flex;flex-direction:column;gap:14px}
+dialog::backdrop{background:#0009}
+.dialogHead{display:flex;align-items:center;justify-content:space-between}
+h2{font-size:32px}
+#query{width:100%;padding:10px 12px;border:2px solid;border-radius:5px}
+#tabs{display:flex;gap:4px;flex-wrap:wrap}
+#tabs button{font-size:14px;padding:0 9px;min-height:36px}
+#results{overflow:auto;overscroll-behavior:contain}
+#results button{width:100%;min-height:56px;padding:10px 4px;border:0;border-top:1px solid #999;border-radius:0;text-align:left;justify-content:space-between;overflow-wrap:anywhere}
+#results button:focus-visible,nav button:focus-visible{outline-offset:-4px}
+#results small{display:block;font-weight:500;line-height:1.5;margin-top:4px}@media(max-width:1100px){
+  header strong{display:none}
+  #create{left:auto;right:4%}  dialog{padding:14px}
+}
+@media(max-width:700px){
+  #create{left:50%;right:auto;translate:-50% 0;top:auto;bottom:10px;width:min(94%,440px);padding:14px 17px 6px;max-height:62%}
+  #create small{display:none}
+  h1{font-size:33px;margin:0 0 12px}
+  .part{font-size:14px;height:clamp(38px,5.4dvh,50px)}
+  .part button{min-height:34px}
+  .actions{margin:12px 0 4px}
+  .actions button{height:42px;font-size:14px}
+  #quick{font-size:12px}
+  #tabs button{font-size:12px;padding:0 5px}
+}
+
+@media(max-width:950px){
+  :root{--bar:58px}
+  header{gap:7px;padding:0 12px}
+  header img{width:125px;margin-right:auto}
+  header button,#search{width:38px;height:38px;min-height:38px;padding:0;justify-content:center;border-radius:50%;margin:0}
+  header span,header kbd,#summary{display:none}
+  #sound,#edit{width:38px;height:38px}
+  #create{right:2%;width:min(47%,390px);padding:16px}
+  .part{grid-template-columns:1fr 36px 34% 36px}
+  .part span{font-size:13px}
+}
+nav{display:flex;align-items:center;gap:8px;min-width:0}
+#province{background:var(--ink);color:white;min-width:0}
+#province:after{content:'';border:5px solid transparent;border-top-color:white;translate:0 3px}
+#province span{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#rooms{left:var(--shaft);display:flex}
+.set{position:relative;flex:1;min-width:0;min-height:0}
+aside{position:absolute;display:flex;align-items:center;justify-content:center;left:calc(var(--shaft) / 2);translate:-50% -50%;top:33%;gap:6px;border:6px double;box-shadow:4px 5px var(--ink);padding:10px;border-radius:20px 20px 6px 6px;background:white}
+aside.wood{background:repeating-linear-gradient(86deg,white,white 5px,#ccc 6px);border-radius:28px 28px 6px 6px}
+aside button{border-radius:50%;width:44px;min-height:44px;padding:0;box-shadow:1px 2px var(--ink)}
+aside button:active{box-shadow:none;background:var(--ink);color:white}
+#directory{border-radius:6px;flex-direction:column;gap:2px;height:58px;background:var(--ink);color:white;border-color:var(--ink);width:60px;font:800 21px var(--mono)}
+#directory small{font-size:10px}
+#directory:hover{color:var(--ink);background:white}
+dialog.controls{width:min(490px,92vw);border:8px double;border-radius:28px;padding:20px;background:#eee;animation:open .24s ease-out}
+.controls #results button{display:flex;background:white;margin:6px 0;gap:14px;justify-content:flex-start;border-radius:28px 7px 7px 28px;border:2px solid;padding:4px 10px 4px 4px;line-height:1.24}
+.controls #results b{flex:none;display:grid;place-items:center;min-width:47px;height:47px;border-radius:50%;border:5px double;box-shadow:1px 2px black;font:bold 17px var(--mono)}
+.controls #results button:is([aria-pressed=true],:hover,:active) b{background:black;color:white}
+@keyframes open{from{transform:translateX(-20%) scale(.8);opacity:0}to{transform:none;opacity:1}}
+.door{position:relative;display:flex;width:91%;font-size:clamp(16px,1.67vw,32px);padding:15px;justify-content:space-between;text-align:left;margin:24px auto}
+#empty{top:40%;padding:24px;font-weight:800;text-align:center}
+@media(max-width:1200px){
+  aside{flex-direction:column;top:39%;padding:5px}
+}
+@media(max-width:950px){
+  #province,#outside{padding:0 6px;font-size:13px;gap:3px}
+  #outside{font-size:0;gap:0}
+  header img{width:104px}
+  nav{gap:5px}
+  #province svg{display:none}
+  header button,#search,#sound,#edit{width:34px;height:34px;min-height:34px}
+  header{gap:4px;padding:0 7px}
+  #province{width:auto}
+  #building{padding:8px}
+  #blocks{gap:5px}
+  #blocks button{min-width:42px}
+  aside{top:48%;padding:4px;border-width:4px}
+  #directory{width:46px}
+  #directory small{font-size:8px}
+}
+@media(max-width:700px){
+  #create{width:min(94%,440px);padding:14px 17px 6px}
+  #rooms.several{flex-direction:column}
+  .door{font-size:14px;padding:8px;margin-top:10px}
+  #empty{padding:14px}
+  #province{max-width:25vw}
+}
+@media(max-width:380px){header img{width:78px}#province{max-width:21vw}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#nickname{font:800 16px Jakarta,sans-serif;letter-spacing:0;border-top:1.5px solid;display:flex;align-items:center;justify-content:space-between;padding:6px 0}
+#alias{color:inherit;border:2px solid;border-radius:4px;padding:6px 10px;width:62%;font-size:15px;text-align:center}
+@media(max-width:700px){#nickname{font-size:14px;padding:3px 0}#alias{padding:4px 6px;font-size:14px}.part{height:clamp(36px,4.9dvh,48px)}}
+
+
+#blocks{position:absolute;inset:0;pointer-events:none}
+#blocks button,#entrance{position:absolute}
+#building{left:var(--x);top:calc(var(--y) - 1.834 * var(--u));translate:-50% -50%;width:max-content;max-width:min(94vw,3.8 * var(--u));min-width:min(1.95 * var(--u),92vw);font-size:clamp(15px,2.52vh,26px);padding:5px 25px;letter-spacing:-.04em;border:5px double;box-shadow:2px 3px;border-radius:20px 4px;line-height:1.04}
+#building small{display:block;font-size:clamp(10px,1.4vh,14px);margin-top:4px}
+#building:before,#building:after{content:'';position:absolute;left:11px;width:5px;height:5px;border-radius:50%;background:currentColor}
+#building:after{left:auto;right:11px}
+#prev,#next{top:calc(var(--y) - .87 * var(--u));border:3px solid;box-shadow:3px 4px;border-radius:3px;min-height:51px;min-width:74px;padding:5px}
+#prev{left:calc(.66 * var(--u) - 36px);transform:rotate(-5deg)}
+#next{right:calc(.29 * var(--u) - 33px);transform:rotate(5deg)}
+#prev:after,#next:after{display:none;content:'';position:absolute;top:100%;height:calc(var(--u)*.5);width:5px;border:3px solid;background:white;left:44%;box-shadow:3px 1px}
+#prev svg,#next svg{width:37px;height:32px;stroke-width:3}
+#entrance{left:var(--x);top:var(--y);translate:-50% -100%;width:var(--u);height:calc(1.55 * var(--u));border:0;border-radius:50% 50% 0 0 / 32% 32% 0 0;background:none;padding:0;align-items:flex-end}
+#entrance span{margin-bottom:calc(var(--u) * .55);background:#080808;color:white;box-shadow:0 0 0 2px white,0 0 0 4px black;transform:rotate(-6deg);font-size:clamp(14px,2vh,22px);padding:5px 10px}
+#entrance:is(:hover,:focus-visible) span{color:black;background:white;transform:rotate(4deg)}
+#tour.far #blocks,#tour.far #entrance{visibility:hidden}
+@media(max-aspect-ratio: 6/5){
+ #prev{left:2%} #next{right:2%}
+ #prev,#next{top:calc(var(--y) - 1.24 * var(--u));min-width:51px}
+ #prev:after,#next:after{height:20px}
+ #building{max-width:76vw;font-size:16px;padding:6px 12px}
+ #building small{font-size:10px}
+}
+@media(max-width:950px){
+ #province span{display:block}
+ #province{border-radius:8px;max-width:26vw}
+ header:has(nav:not([hidden])) img{width:min(20vw,104px)}
+ header:has(nav:not([hidden])){gap:3px}
+}
+
+/* El contorno de cada objeto se completa en el lienzo con su peana, asa, cables o soporte. */
+.decor{position:absolute;inset:0;user-select:text;overflow-wrap:anywhere;line-height:1.08}
+.decor>*,.source{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:auto;font-weight:800;letter-spacing:-.032em;padding:5px 9px;border:3px solid var(--ink);background:white;gap:4px;line-height:1.09}
+.decor h1{margin:0;transform:none;font-weight:800;letter-spacing:-.055em;line-height:1.035;padding:8px 14px;text-wrap:balance}
+.decor small{display:block;letter-spacing:.025em;text-transform:uppercase;font-size:max(10px,.69em);line-height:1}
+.date,.host{flex-direction:column}
+.date b{font-size:1.42em;line-height:1.06}
+.where svg,.source svg{width:1.22em;height:1.22em;flex:none}
+.where span{min-width:0}
+.source{white-space:nowrap;min-height:0;box-shadow:3px 4px var(--ink);padding:4px;text-decoration:underline;text-underline-offset:3px;letter-spacing:-.04em}
+.source:hover{color:white;background:black;outline:2px solid white}
+.door{border:3px solid;box-shadow:4px 4px;transform:rotate(-1deg);z-index:1}
+.decor :is(.monitor,.scope,.score,.dial,.ticker,.capsule){background:var(--ink);color:white;border:3px solid white;border-radius:12px}
+.decor .monitor:before{content:'>_';font:800 .7em monospace;margin-right:.25em}
+.decor .scope{box-shadow:inset 0 0 0 3px black,inset 0 0 0 5px white;border-radius:36px}
+.decor .capsule{border-radius:100px;border:7px double;letter-spacing:-.04em}
+.decor :is(.score,.ticker){font-family:var(--mono);letter-spacing:-.06em;border:4px dotted}
+.decor .dial{border-block:7px double;font-style:italic}
+.decor :is(.cloth,.folio,.beam,.parcel,.awning){box-shadow:4px 5px var(--ink);border:4px solid}
+.decor .cloth{border-radius:0 2% 48% 13%/0 4% 19% 10%;transform:rotate(-2deg);border-bottom:7px double;animation:breeze 5s ease-in-out infinite alternate;transform-origin:10% 12%}
+@keyframes breeze{to{transform:rotate(1deg) skewX(-3deg)}}
+.decor .beam{background:repeating-linear-gradient(45deg,white,white 6px,black 6px,black 12px) left center/12px 100% no-repeat,white;padding-left:22px;border-width:2px 6px}
+.decor .folio{transform:rotate(-2deg);box-shadow:0 4px white,0 6px,0 11px white,0 14px}
+.decor .parcel,.crate{border:4px double;background:linear-gradient(90deg,white 0 45%,#ddd 45% 55%,white 55%);transform:rotate(1.5deg)}
+.decor .awning{background:black;color:white;border:6px double;border-radius:48% 48% 8px 8px/30% 30% 8px 8px;font-style:italic}
+.tear{border-radius:3px;transform:rotate(2deg)}
+.tear small{width:100%;padding:5px 0;background:black;color:white}
+.tear b{border:2px solid;border-radius:50%;padding:2px 6px;transform:rotate(-5deg)}
+.punch,.led{background:black;color:white;border:5px double;outline:2px solid black;font-family:var(--mono);border-radius:8px}
+.cake{border-radius:12% 12% 9% 9%;border-block:8px double}
+.vial{border-radius:10% 10% 35% 35%;background:repeating-linear-gradient(black,black 2px,white 2px,white 9px) left center/8px 100% no-repeat,white}
+.road{border-radius:9px 35px 35px 9px;border:6px double;transform:rotate(-2deg)}
+.ticket{border-inline:6px dotted;transform:rotate(2deg);box-shadow:2px 3px}
+.coat{border:3px dashed;outline:3px solid black;border-radius:4px 4px 30% 30%;padding-bottom:10px}
+.pass:after{content:'';position:absolute;top:-7px;left:42%;width:16%;height:8px;background:black;border:2px solid white;box-shadow:0 0 0 2px var(--ink);border-radius:4px}
+.pass{border:5px double;border-radius:9px;box-shadow:3px 4px;transform:rotate(2deg)}
+.mug{border-radius:5px 5px 24% 24%;border-bottom-width:6px}
+.bookplate{border-left:11px double;border-right:6px solid;box-shadow:1px 3px white,1px 6px}
+.stamp{overflow-wrap:normal;font:800 .9em var(--mono);line-height:1.02;text-transform:uppercase}
+.stampInk{transform:rotate(-5deg);border:4px double;border-radius:48%}
+.led{font-weight:bold;border-radius:50px}
+.phoneLink{border-radius:21px;border:7px solid;outline:2px solid white;animation:ring 4s ease-in-out infinite}
+@keyframes ring{0%,83%,92%,100%{transform:none}85%,89%{transform:rotate(3deg)}87%,91%{transform:rotate(-3deg)}}
+.phoneLink:before{content:'';position:absolute;left:36%;width:28%;top:0;height:5px;background:black;border-radius:0 0 6px 6px}
+.phoneLink:after{content:'';position:absolute;left:43%;width:14%;bottom:4px;height:2px;background:currentColor}
+.mailLink{border:5px double;transform:rotate(-3deg)}
+.laptopLink{border-radius:8px 8px 0 0;border:6px solid}
+.upright .decor>*,.upright .source{padding:3px 5px;gap:3px;border-width:2px}
+.upright .decor h1{padding:8px}
+.upright .where svg{width:13px}
+.upright .stamp{border-radius:9px}
+.upright .source{border-width:3px}
+.upright .date b{font-size:1.24em}
+.upright .beam{padding-left:17px}
+@media(max-height:520px) and (orientation:landscape){
+  .decor>*{padding:1px 5px;gap:1px;border-width:2px}
+  .decor small{font-size:9px;padding:1px}
+  .decor .date b{padding:1px 4px;font-size:1.16em}
+  .decor .pass:after{display:none}
+  .decor .beam{padding-left:16px}
+  .source{border-width:3px}
+  #tour aside{top:29%;flex-direction:row;gap:2px;padding:4px}
+  #tour aside button{width:44px;min-height:44px}
+  #tour #directory small{display:none}
+}
+@media(max-height:520px) and (max-width:760px) and (orientation:landscape){
+  .where.road{padding:1px 3px;border-radius:4px 12px 12px 4px;line-height:1}
+  .where.road svg{display:none}
+}
