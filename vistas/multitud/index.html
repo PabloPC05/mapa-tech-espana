@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>La multitud · OSIX Action</title>
+  <link rel="icon" href="../../favicon.svg">
+  <link rel="preload" href="../../mapas/jakarta.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header>
+    <a href="#" id="home"><img src="../../propios/action.svg" alt="OSIX Action · España"></a>
+    <form role="search">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input type="search" aria-label="Buscar" id="query" placeholder="Busca ciudad, universidad, grupo o evento" autocomplete="off">
+      <kbd>/</kbd>
+    </form>
+    <button id="agenda"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18"/></svg>Eventos <span></span></button>
+  </header>
+  <main>
+    <div id="title" aria-live="polite">
+      <button id="back" hidden>← España</button>
+      <h1>España</h1>
+      <p id="count">Reuniendo a la multitud…</p>
+    </div>
+    <div id="picker" hidden>
+      <button id="prev" aria-label="Anterior">←</button>
+      <span id="place"></span>
+      <button id="choice"></button>
+      <button id="next" aria-label="Siguiente">→</button>
+    </div>
+    <section>
+      <canvas tabindex="0" aria-label="Multitud de organizaciones. Usa las flechas para moverte, más y menos para el zoom y la barra para buscar."></canvas>
+      <div id="flags"></div>
+      <div id="hint" hidden></div>
+      <article id="banner" hidden></article>
+    </section>
+  </main>
+  <footer>
+    <div id="legend">Municipio aproximado · Figuras redistribuidas <span>≈ Ciudad estimada</span><span>○ Actividad sin confirmar</span></div>
+    <div class="tools">
+      <button id="replay" aria-label="Repetir entrada" title="Repetir entrada"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+      <button id="minus" aria-label="Alejar">−</button>
+      <button id="fit" aria-label="Encuadrar" title="Encuadrar"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+      <button id="plus" aria-label="Acercar">+</button>
+    </div>
+  </footer>
+</body>
+</html>
