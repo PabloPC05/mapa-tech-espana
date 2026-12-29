@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Carteles · OSIX Action</title>
+  <link rel="icon" href="../../favicon.svg">
+  <link rel="preload" as="font" href="../../mapas/jakarta.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="cartel.css">
+  <script type="module" src="cartel.js"></script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Inicio"><img src="../../propios/action.svg" alt="OSIX Action"></a>
+    <nav aria-label="Catálogo">
+      <button id="posters" aria-pressed="true">Carteles<sup></sup></button>
+      <button id="wall" aria-pressed="false">Mural<sup></sup></button>
+    </nav>
+    <label class="search">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>
+      <input id="query" type="search" maxlength="120" autocomplete="off" placeholder="Buscar evento, grupo o ciudad" aria-label="Buscar evento, grupo, universidad, red o ciudad">
+      <kbd>/</kbd>
+    </label>
+    <button id="clear" hidden aria-label="Borrar búsqueda">×</button>
+  </header>
+  <main>
+    <article id="poster" hidden>
+      <div id="edition" class="mono">
+        <span id="kind"></span><span id="state"></span>
+      </div>
+      <h1 class="sr" id="title" aria-live="polite"></h1>
+      <div id="stage"><canvas aria-hidden="true"></canvas></div>
+      <section id="credits" aria-label="Ficha del evento">
+        <div><strong id="date"></strong><small id="time"></small></div>
+        <div><strong id="city"></strong><small id="venue"></small></div>
+        <div><small>Organiza</small><span id="org"></span></div>
+        <div id="source"></div>
+      </section>
+      <div id="transport">
+        <output></output>
+        <input type="range" min="1" value="1" id="scrub" aria-label="Número de cartel">
+        <button id="prev" aria-label="Cartel anterior"><svg viewBox="0 0 32 32"><path d="M16 29V3M4 15 16 3 28 15"/></svg></button>
+        <button id="next" aria-label="Cartel siguiente"><svg viewBox="0 0 32 32"><path d="M16 3v26M4 17 16 29 28 17"/></svg></button>
+      </div>
+    </article>
+    <section id="mural" hidden aria-label="Mural de organizaciones">
+      <div id="grouping">
+        <span id="total" class="mono" aria-live="polite"></span>
+        <div id="groups" role="group" aria-label="Agrupar por">
+          <button data-key="city">Ciudad</button><button data-key="university">Universidad</button><button data-key="network">Red</button>
+        </div>
+        <small>≈ Ciudad aproximada · ○ Actividad sin confirmar</small>
+      </div>
+      <div id="paper" tabindex="0"></div>
+    </section>
+    <p id="message" role="status">Cargando catálogo…</p>
+  </main>
+</body>
+</html>
