@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>España de noche · OSIX Action</title>
+  <link rel="icon" href="../../favicon.svg">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="../../mapas/jakarta.woff2">
+  <link rel="stylesheet" href="noche.css">
+  <script type="module" src="noche.js"></script>
+</head>
+<body>
+  <canvas id="earth" tabindex="0" aria-label="Mapa de organizaciones y eventos. Flechas para moverte, más y menos para acercar o alejar."></canvas>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header>
+    <button id="home" aria-label="Volver a España"><img src="../../propios/action.svg" alt="OSIX Action"></button>
+    <div id="finder">
+      <div id="field">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 6 6"/></svg>
+        <input id="query" type="search" autocomplete="off" placeholder="Ciudad, universidad, grupo o evento" aria-label="Buscar ciudad, universidad, grupo o evento" aria-controls="results" aria-expanded="false" role="combobox">
+        <button id="clear" aria-label="Cerrar búsqueda">×</button>
+        <kbd>/</kbd>
+      </div>
+      <section id="results" hidden aria-label="Resultados"></section>
+    </div>
+    <button id="help" class="pill" aria-label="Leyenda y ayuda"><span>i</span> Leyenda</button>
+  </header>
+  <section id="area">
+    <button id="region" aria-label="Ver organizaciones de la zona"><span id="title">España</span><span class="arrow">↗</span></button>
+    <div id="totals"></div>
+  </section>
+  <button id="islands" hidden><canvas aria-hidden="true" width="360" height="154"></canvas><span>Canarias ↗</span></button>
+  <div id="controls">
+    <button id="fit" aria-label="Volver a la órbita" title="Volver a la órbita">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+    </button>
+    <button id="plus" aria-label="Acercar">+</button>
+    <button id="minus" aria-label="Alejar">−</button>
+  </div>
+  <section id="agenda" aria-label="Línea temporal de eventos">
+    <div class="row">
+      <button id="dates" title="Mostrar eventos de la selección"></button>
+      <button id="reset" hidden>Próximos</button>
+      <button id="remote" title="Eventos en línea o sin municipio"></button>
+    </div>
+    <div id="scale">
+      <div id="ticks"></div>
+      <input id="time" type="range" min="0" value="0" step="1" aria-label="Filtrar focos por fecha">
+    </div>
+    <div id="months"></div>
+  </section>
+  <output id="hint" hidden></output>
+  <dialog id="sheet" aria-labelledby="heading">
+    <button id="close" aria-label="Cerrar">×</button>
+    <div id="content"></div>
+  </dialog>
+  <noscript>Activa JavaScript para explorar el mapa.</noscript>
+</body>
+</html>
